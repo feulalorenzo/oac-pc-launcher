@@ -34,6 +34,7 @@ EFFECTS = {r[0]: r for r in tables.load("spell_effect")[1]}
 ITEMS = {r[0]: r for r in tables.load("items")[1]}
 SKILLSET_MOUNT, SKILLSET_RIDING = 101, 102
 SPEED_FIELD = 20
+SPEEDUP = 16                    # spell_effect col 7
 MOUNT, DISMOUNT = 0x900, 0x901
 
 # race (character_race) -> (permit spell, word in the names)
@@ -190,23 +191,32 @@ class Mounts:
             self.mount(spell)
         return True
 
-    def mount(self, spell):
+    def bonus_speed(self):
+        """% speed of the mount plus the buffs on the hero (pets, blessings)."""
+        fight = getattr(self.s, "combat", None)
+        buffs = fight.auras.active_buffs() if fight is not None else []
+        return (MOUNT_SPELLS[self.mounted][1] if self.mounted else 0) + \
+            sum(e[9] for sp in buffs for e in _effects(sp) if e[7] == SPEEDUP)
+
+    def send_speed(self):
         import combat
+        self.s.send(0x9e, combat.value_update(self.s.hero_guid, {SPEED_FIELD: f2u(self.bonus_speed() / 100)}))
+
+    def mount(self, spell):
         proto, speed = MOUNT_SPELLS[spell]
         g = self.s.hero_guid
         self.mounted = spell
         self.s.send(MOUNT, struct.pack("<QIIIII", g, proto, 0, 0, 0, 0))
-        self.s.send(0x9e, combat.value_update(g, {SPEED_FIELD: f2u(speed / 100)}))
+        self.send_speed()
         log(f"GS on {SPELLS[spell][3]} (model {proto}, +{speed}% speed)")
 
     def dismount(self, why=""):
-        import combat
         if not self.mounted:
             return
         g = self.s.hero_guid
         spell, self.mounted = self.mounted, None
         self.s.send(DISMOUNT, struct.pack("<Q", g))
-        self.s.send(0x9e, combat.value_update(g, {SPEED_FIELD: f2u(0.0)}))
+        self.send_speed()
         log(f"GS off {SPELLS[spell][3]}" + (f" ({why})" if why else ""))
 
 
@@ -238,9 +248,10 @@ def capture(s, target, chance):
         log("GS trap: the mount is too far")
         return False
     spell = PROTO_SPELL[cr.entry]
+    who = wildmounts.name(cr.entry)
     bond = BOND_ITEM.get(spell)
     if bond is None:
-        log(f"GS trap: no bond item for {SPELLS[spell][3]}")
+        log(f"GS trap: no bond item for {who}")
         return False
     chance = int(os.environ.get("OAC_TEST_CAPTURE", chance))    # tests: forced % chance
     import items
@@ -249,13 +260,13 @@ def capture(s, target, chance):
         return False
     roll = random.randint(1, 100)
     if roll > chance:
-        log(f"GS trap: {SPELLS[spell][3]} got away ({roll} > {chance}%)")
+        log(f"GS trap: {who} got away ({roll} > {chance}%)")
         return True
     # the 4.2.5 client does not let us loot the friendly mount (1.3: it lay there, sparkling), so
     # the bond goes straight to the bag and the mount goes away
     items.give(s, bond)
     wildmounts.on_captured(cr)
     import chat
-    chat.system(s, f"You caught a {SPELLS[spell][3]}! Use the bond in your bag to learn it.")
-    log(f"GS trap: caught {SPELLS[spell][3]} ({roll} <= {chance}%), bond item {bond}")
+    chat.system(s, f"You caught a {who}! Use the bond in your bag to learn it.")
+    log(f"GS trap: caught {who} ({roll} <= {chance}%), bond item {bond}")
     return True

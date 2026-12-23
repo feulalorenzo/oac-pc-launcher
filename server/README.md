@@ -45,6 +45,7 @@ e metti l'indirizzo del server (manda tutti i `*.gameloft.com` lì e rimappa 80/
 | `dungeon.py` | modalità dei dungeon (Team > Dungeon): Normal/Legend, mostri leggendari nei dungeon, Swamp Eye leggendario, progresso settimanale dei boss leggendari |
 | `mail.py` | posta: cassette delle lettere (oggetti di tipo 8), lettura, invio e risposta, allegati e soldi, eliminazione; lettere in data/mail.json per 30 giorni |
 | `mounts.py` | cavalcature: permesso della razza, oggetti "Bond" che le insegnano, Use nella scheda Mount per salire/scendere (+velocità) |
+| `pets.py` | pet: l'oggetto li insegna (valgono per tutto l'account), scheda Pets → Use li evoca o li congeda, uno alla volta, seguono l'eroe; i bonus vengono dagli incantesimi "(trigger)" delle tabelle. Drop rarissimi dalle creature della stessa specie (lupi, orsi, lucertole, tartarughe, cinghiali, uomini pesce, demoni) e dai boss in modalità Legend; pet selvatici catturabili con le trappole. Stimate da noi: probabilità di drop (1 su 1000 / 1 su 2000, boss 1 su 50, crescono fino a 3 volte con le uccisioni) e velocità dei selvatici. Non fanno ancora effetto: colpire/velocità magie, resilienza e resistenza allo stordimento |
 | `wildmounts.py` | cavalcature selvatiche ("Trappable Mount"): una per mappa, varianti rare annunciate in chat, camminano nel loro giro; la "Capture Trap" le cattura e mette il Bond nello zaino |
 | `bosses.py` | boss: fasi a soglie di vita (rinforzi, rabbia), abilità con barra di lancio da schivare, veleni, stordimento dell'eroe (niente attacchi né abilità per qualche secondo), grida in chat |
 | `crafting.py` | mestieri (Garment, Leather, Foundry): manuali che insegnano mestiere e ricette, "Produce" con materiali e barra di lancio, punti e grado nella pagina del mestiere |
@@ -64,7 +65,7 @@ combatte, si raccoglie il bottino, si equipaggia, si usano le pozioni, si compra
 (Barbara al villaggio), si muore e si rinasce sul posto o al cimitero.
 
 Non ancora: banca (il client 4.2.5 non ha la finestra); fuochi d'artificio, bacchette di trasformazione,
-cuccioli e aquiloni (gli oggetti restano nello zaino); l'animazione seduta mentre si mangia;
+aquiloni (gli oggetti restano nello zaino); l'animazione seduta mentre si mangia;
 le ricariche e i tempi di lancio sono del client (il server non li controlla).
 I teletrasportatori dei villaggi funzionano: fumetto giallo accanto al ritratto dell'NPC → "Yes".
 

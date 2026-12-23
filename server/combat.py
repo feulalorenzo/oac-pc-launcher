@@ -355,7 +355,13 @@ class Combat:
         return stats.crit_pct(self.hero, self.mods()) / 100
 
     def dodge_chance(self):
-        return stats.dodge_pct(self.hero, self.mods()) / 100
+        """Dodge and parry (a parried hit shows as dodged)."""
+        m = self.mods()
+        return (stats.dodge_pct(self.hero, m) + stats.flat(m, "parry_lv") * stats.LEVEL_PCT) / 100
+
+    def swing(self):
+        """Seconds between two hits, with the haste levels of the buffs."""
+        return SWING_S * 100 / (100 + stats.flat(self.mods(), "haste_lv") * stats.LEVEL_PCT)
 
     # ------------------------------------------------------------------ attacco automatico
     def start_auto(self, guid):
@@ -383,7 +389,7 @@ class Combat:
                     crit = random.random() < self.crit_chance()
                     self.hit(cr, int(self.damage() * (stats.CRIT_MULT if crit else 1)), crit)
                     procs.fire(self, procs.MELEE_DONE, cr)
-                await asyncio.sleep(SWING_S)
+                await asyncio.sleep(self.swing())
         except asyncio.CancelledError:
             return
         self.task = None

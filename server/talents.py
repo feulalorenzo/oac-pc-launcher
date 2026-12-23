@@ -48,8 +48,13 @@ for _r in tables.load("spell_talent_skills")[1]:
         SKILLS.setdefault(_r[1], []).append(_r[2])
 
 FLAT, PCT = 4, 14                       # spell_effect col 7: Modifier Attribute / ... by PCT (or Percent)
-ATTR = {0: "armor", 1: "max_hp", 25: "str", 26: "agi", 27: "sta", 28: "wis", 83: "taken", 18: "attack", 29: "attack", 30: "attack",
-        32: "crit", 40: "crit", 90: "crit", 77: "damage", 78: "damage", 84: "healing", 82: "kill_xp"}
+ATTR = {0: "armor", 1: "max_hp", 25: "str", 26: "agi", 27: "sta", 28: "wis", 83: "taken", 29: "attack", 30: "attack",
+        32: "crit", 40: "crit", 90: "crit", 77: "damage", 78: "damage", 84: "healing", 82: "kill_xp",
+        38: "spell_power", 41: "heal_power"}
+# flat points: 18 / 90 % of critical chance (melee, spells); the "Levels", 0.1% each (wiki, Attributes)
+ATTR_FLAT = {18: "crit_melee", 90: "crit_spell", 31: "hit_lv", 32: "crit_lv", 36: "dodge_lv", 37: "parry_lv",
+             39: "spell_hit_lv", 40: "spell_crit_lv", 92: "haste_lv", 94: "spell_haste_lv"}
+EXTRA_DAMAGE = 63                       # "Extra Damage": base = % of the damage taken
 
 
 def trees(c):
@@ -90,9 +95,13 @@ def stat_effects(spell):
     out = []
     for e in (r[33:38] if r else []):
         e = EFFECTS.get(e)
-        if e is None or e[7] not in (FLAT, PCT) or e[11] not in ATTR or e[4] not in (1, 6, 11):
+        if e is None or e[4] not in (1, 6, 11) or not isinstance(e[9], (int, float)) or not e[9]:
             continue
-        if isinstance(e[9], (int, float)) and e[9]:
+        if e[7] == EXTRA_DAMAGE:
+            out.append(("taken", PCT, e[9]))
+        elif e[7] == FLAT and e[11] in ATTR_FLAT:
+            out.append((ATTR_FLAT[e[11]], FLAT, e[9]))
+        elif e[7] in (FLAT, PCT) and e[11] in ATTR:
             out.append((ATTR[e[11]], e[7], e[9]))
     return out
 

@@ -82,6 +82,8 @@ def nearest_graveyard(map_id, pos):
 def go(s, map_id, pos, then=None):
     """Sends the hero to map_id/pos; then() runs when the client reports the place is loaded."""
     import dungeon
+    import pets
+    pets.of(s).dismiss("teleport")
     map_id, pos = dungeon.entry(s.hero, map_id, pos)
     c = s.hero
     same = map_id == c.get("map", 1)

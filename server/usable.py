@@ -25,7 +25,7 @@ spell_effect: col 9 base value, col 10 random extra, col 11 misc, col 22 kind:
                           0x24e), then the hero goes to teleport_spot misc. The scroll is used up on arrival.
 Items of class 12 (items col 1: Combatant's Truncheon, "(Permanent)" teleports) are not used up.
   "Reset Talent"          talents.on_reset
-  "Learn Spell"           bonds, permits, handbooks (mounts.learn_spells_of)
+  "Learn Spell"           bonds, permits, handbooks (mounts.learn_spells_of), pets (pets.learn)
   "Capture mount"         traps, base = % chance, on the targeted wild mount (mounts.capture)
 Other kinds (fireworks, change wands, summons, kites...) are not handled: the item stays in the bag.
 The 1.3 sitting animation while eating (S->C 0x252 / 0x253) has no known 4.2.5 opcode yet.
@@ -113,7 +113,9 @@ class Usable:
         import mounts
         teach = mounts.learn_spells_of(it["entry"])
         if teach:
-            if mounts.learn(s, teach, it["entry"]):
+            import pets
+            pet = any(x in pets.PETS for x in teach)
+            if pets.learn(s, teach) if pet else mounts.learn(s, teach, it["entry"]):
                 items.take(s, it, 1)
             return
         if row[items.C_LEVEL] > c.get("level", 1):

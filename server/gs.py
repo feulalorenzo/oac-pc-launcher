@@ -32,6 +32,7 @@ import mail
 import lottery
 import revive
 import mounts
+import pets
 import stats
 import storage
 import wildmounts
@@ -152,6 +153,7 @@ def leave_world(s):
     cb = getattr(s, "combat", None)
     if cb is not None:
         cb.close()
+    pets.of(s).close()
     chat.leave(s)
     c = getattr(s, "hero", None)
     if c is not None and "pos" in c:
@@ -408,6 +410,7 @@ def on_load_map_finish(s, p):
     log(f"GS abilita': {[skills.name(x) for x in skills.bar(c)]}")
     # di nuovo quando l'interfaccia di gioco e' pronta (il primo puo' arrivare prima della HUD)
     asyncio.get_running_loop().call_later(6, lambda: s.send(0x246, skills.spell_init(c)))
+    pets.of(s).dismiss("load screen", gone=True)
     s.creatures = {}
     s.objects = set()
     refresh_view(s)
@@ -737,7 +740,7 @@ def on_cast(s, p):
         return
     spell, tgt = struct.unpack_from("<IQ", p)
     log(f"GS lancio {skills.name(spell)} ({spell}) su {tgt:#x}")
-    if mounts.of(s).on_cast(spell) or crafting.of(s).on_cast(spell):
+    if mounts.of(s).on_cast(spell) or pets.of(s).on_cast(spell) or crafting.of(s).on_cast(spell):
         return
     mounts.of(s).dismount("spell cast")
     fight(s).cast(spell, tgt)

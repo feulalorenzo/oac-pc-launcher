@@ -26,6 +26,7 @@ EFFECTS = {r[0]: r for r in tables.load("spell_effect")[1]}
 AURA_ADD, AURA_REMOVE, MODEL = 0x2b6, 0x2b8, 0x2ba
 BUFF_TARGETS = (1, 6, 11)  # spell_effect col 4 of modifiers on the caster (6: item scrolls)
 MORPH = 17                # spell_effect col 7: "META: Aura state metamorphoses", col 11 = creaturedisplayinfo
+SPEEDUP = 16              # spell_effect col 7: base = % speed
 UNLIMITED = 9999999      # Energy Field base: not a shield, a change of the damage taken
 
 
@@ -138,13 +139,30 @@ class Auras:
 
     def start_buff(self, spell, secs):
         """A buff on the hero for secs (also the ones of used items, saved by usable.py)."""
+        renewed = self.buffs.get(spell, 0) > time.monotonic()
         self.buffs[spell] = self.active[spell] = time.monotonic() + secs
         self.show(self.s.hero_guid, spell, secs * 1000)
-        log(f"GS   {SPELLS[spell][3]}: buff for {secs:.0f} s")
-        self.s.combat.on_stats_changed()
-        if any(e[7] == MORPH for e in aura_effects(spell)):
-            self.send_model()
+        if not renewed:
+            log(f"GS   {SPELLS[spell][3]}: buff for {secs:.0f} s")
+            self.changed(spell)
         self.spawn(self.end_buff(spell, secs))
+
+    def changed(self, spell):
+        """A buff came or went: attributes, speed and look again."""
+        kinds = [e[7] for e in aura_effects(spell)]
+        self.s.combat.on_stats_changed()
+        if SPEEDUP in kinds:
+            import mounts
+            mounts.of(self.s).send_speed()
+        if MORPH in kinds:
+            self.send_model()
+
+    def stop_buff(self, spell):
+        """The buff ends now."""
+        if self.buffs.pop(spell, None) is not None:
+            self.active.pop(spell, None)
+            self.hide(self.s.hero_guid, spell)
+            self.changed(spell)
 
     def spawn(self, coro):
         self.tasks = [t for t in self.tasks if not t.done()]
@@ -153,12 +171,8 @@ class Auras:
     async def end_buff(self, spell, secs):
         try:
             await asyncio.sleep(secs)
-            if self.buffs.get(spell, 0) <= time.monotonic():
-                self.buffs.pop(spell, None)
-                self.hide(self.s.hero_guid, spell)
-                self.s.combat.on_stats_changed()
-                if any(e[7] == MORPH for e in aura_effects(spell)):
-                    self.send_model()
+            if spell in self.buffs and self.buffs[spell] <= time.monotonic():
+                self.stop_buff(spell)
         except asyncio.CancelledError:
             pass
 

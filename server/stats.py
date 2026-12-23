@@ -45,6 +45,7 @@ BASE_CRIT = 5.0
 BASE_SPELL_CRIT, SPELL_CRIT_PER_WIS = 1.0, 0.0162  # % (wiki, Attributes)
 SPELL_CRIT_MULT = 1.5                              # "Spell Crit dmg is 150% of normal (noncrit) dmg"
 HEAL_PER_WIS = 2
+LEVEL_PCT = 0.1                                    # % per "Level" of hit, critical, dodge, parry (wiki)
 CRIT_MULT = 2.0                                    # "Critical damage does 200% normal damage"
 
 
@@ -105,12 +106,20 @@ def crit_pct(c, m=None):
     if m is None:
         m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
-    return BASE_CRIT + CRIT_PER_AGI * a[AGI] + RACE_CRIT.get(c.get("race", 0), 0) + m.get("crit", (0, 0))[1]
+    return BASE_CRIT + CRIT_PER_AGI * a[AGI] + RACE_CRIT.get(c.get("race", 0), 0) + m.get("crit", (0, 0))[1] \
+        + flat(m, "crit_melee") + flat(m, "crit_lv") * LEVEL_PCT
 
 
 def dodge_pct(c, m=None):
+    import talents
+    if m is None:
+        m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
-    return DODGE_PER_AGI * a[AGI] + RACE_DODGE.get(c.get("race", 0), 0)
+    return DODGE_PER_AGI * a[AGI] + RACE_DODGE.get(c.get("race", 0), 0) + flat(m, "dodge_lv") * LEVEL_PCT
+
+
+def flat(m, stat):
+    return m.get(stat, (0, 0))[0]
 
 
 def attributes(c):
@@ -135,13 +144,20 @@ ITEM_AP, ITEM_RAP, ITEM_SPELL_POWER, ITEM_HEAL_POWER = 15, 16, 24, 27
 def spell_power(c, m=None):
     """Spell power: only from gear and buffs. Wiki, Attributes and Mage/Hybrid-Guide: wisdom gives mana,
     mana restore and spell critical, not spell damage."""
-    return buffed(c, m).get(ITEM_SPELL_POWER, 0)
+    import talents
+    if m is None:
+        m = talents.mods(c, combat_buffs(c))
+    return talents.apply(buffed(c, m).get(ITEM_SPELL_POWER, 0), m, "spell_power")
 
 
 def healing_power(c, m=None):
     """Healing power: the gear's, and for monks 2 per wisdom (wiki, Monk)."""
+    import talents
+    if m is None:
+        m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
-    return a.get(ITEM_HEAL_POWER, 0) + (HEAL_PER_WIS * a[WIS] if c.get("kind") == 4 else 0)
+    return talents.apply(a.get(ITEM_HEAL_POWER, 0) + (HEAL_PER_WIS * a[WIS] if c.get("kind") == 4 else 0),
+                         m, "heal_power")
 
 
 def spell_crit_pct(c, m=None):
@@ -149,7 +165,8 @@ def spell_crit_pct(c, m=None):
     import talents
     if m is None:
         m = talents.mods(c, combat_buffs(c))
-    return BASE_SPELL_CRIT + SPELL_CRIT_PER_WIS * buffed(c, m)[WIS] + m.get("crit", (0, 0))[1]
+    return BASE_SPELL_CRIT + SPELL_CRIT_PER_WIS * buffed(c, m)[WIS] + m.get("crit", (0, 0))[1] \
+        + flat(m, "crit_spell") + flat(m, "spell_crit_lv") * LEVEL_PCT
 
 
 def combat_buffs(c):
@@ -181,6 +198,8 @@ def values(c):
     v[7], v[8], v[9] = lo, hi, int(combat.SWING_S * 1000)
     v[23] = int(crit_pct(c, m))
     v[51] = int(dodge_pct(c, m))
+    v[21], v[25], v[52] = flat(m, "hit_lv"), flat(m, "haste_lv"), flat(m, "parry_lv")
+    v[44], v[46] = flat(m, "spell_hit_lv"), flat(m, "spell_haste_lv")
     sp = spell_power(c, m)
     v[37:43] = [sp] * 6
     v[43] = healing_power(c, m)

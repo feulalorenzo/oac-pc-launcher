@@ -15,6 +15,7 @@ import struct
 import combat
 import creaturedb
 import items
+import pets
 import tables
 from common import log
 
@@ -69,7 +70,7 @@ def db_roll(d, level):
     out = []
     for e in d["drops"]:
         r = ITEMS.get(e)
-        if r is None:
+        if r is None or e in pets.PET_ITEMS:       # pets: much rarer, pets.drop
             continue
         if r[1] == 4 and r[16] == 0 and r[15] == 0:
             ch = VANITY_CHANCE
@@ -129,6 +130,9 @@ class Loot:
         import quests
         its = [(e, n) for e, n in its if e not in quests.QUEST_ITEMS]   # only while a quest needs them
         its += quests.of(self.s).extra_loot(cr)
+        pet = pets.drop(self.s, cr)
+        if pet:
+            its.append((pet, 1))
         d = DB.get(getattr(cr, "entry", None))
         for e in (d["given"] if d else []):
             if e not in ITEMS:
