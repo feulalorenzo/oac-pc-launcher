@@ -29,6 +29,7 @@ import equipment
 import usable
 import merchants
 import mail
+import lottery
 import mounts
 import stats
 import storage
@@ -820,6 +821,17 @@ def on_nick_shop(s, p):
     """C->S 0x32d: 5 u32, a purchase from the old web shop. The launcher sends it empty when the game opens it."""
     if getattr(s, "hero", None) is not None:
         merchants.of(s).open(merchants.RUNE_SHOP)
+
+
+def _lottery(op):
+    @handler(op)
+    def on_lottery(s, p):
+        if getattr(s, "hero", None) is not None:
+            lottery.of(s).on_packet(op, p)
+
+
+for _op in lottery.REQUESTS:
+    _lottery(_op)
 
 
 @handler(0x328)
