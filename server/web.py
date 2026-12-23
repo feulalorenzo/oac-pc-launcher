@@ -11,6 +11,7 @@ import asyncio
 import json
 import ssl
 import urllib.parse
+from email.utils import formatdate
 
 import glblob
 from common import CERT, KEY, hexdump, log
@@ -76,8 +77,11 @@ def response(status=200, body=b"", ctype="text/plain", extra=None):
         ctype = "application/json"
     if isinstance(body, str):
         body = body.encode("utf-8")
-    head = [f"HTTP/1.1 {status} {REASONS.get(status, 'OK')}", f"Content-Type: {ctype}",
-            f"Content-Length: {len(body)}", "Connection: close"]
+    # Date: Gaia takes the server time from the "locate?service=auth" answer (libGame 0x102efd0,
+    # "%a, %d %b %Y %H:%M:%S"); without it the time is -1 (1969), the age check of the character select
+    # screen fails (legal terms popup every time) and the client keeps asking pandora again.
+    head = [f"HTTP/1.1 {status} {REASONS.get(status, 'OK')}", f"Date: {formatdate(usegmt=True)}",
+            f"Content-Type: {ctype}", f"Content-Length: {len(body)}", "Connection: close"]
     for k, v in (extra or {}).items():
         head.append(f"{k}: {v}")
     return ("\r\n".join(head) + "\r\n\r\n").encode() + body

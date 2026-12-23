@@ -183,6 +183,31 @@ def config_service(req, name, rest):
     return generic_service(req, name, rest)
 
 
+# ------------------------------------------------------------------ storage (Seshat profile)
+# The character select screen reads "birthdate" (u-u-u) from the player's profile and compares it with
+# today's date (libGame 0x611a5c, 0x319264): without it the client shows the age group popup and the
+# legal terms every time. A fixed adult birthdate answers the check.
+PROFILE = {"birthdate": "1990-01-01"}
+
+
+@service("storage")
+def storage_service(req, name, rest):
+    if rest.startswith("profiles/me/myprofile"):
+        return response(200, PROFILE)
+    return generic_service(req, name, rest)
+
+
+# ------------------------------------------------------------------ message (Gaia inbox)
+# The inbox is a JSON list of messages: an empty object was read as one message with no body, saved as
+# "remote_msg_..._content" and shown at every character select screen as an empty "!" popup
+# (libGame 0x57a4fc stores them, 0x6116d8 shows them).
+@service("message")
+def message_service(req, name, rest):
+    if rest.startswith("messages/inbox"):
+        return response(200, [])
+    return generic_service(req, name, rest)
+
+
 # ------------------------------------------------------------------ resto: risposta vuota ma valida
 def generic_service(req, name, rest):
     log(f"SERVIZIO {name} non ancora implementato: {req.method} /{rest}")
