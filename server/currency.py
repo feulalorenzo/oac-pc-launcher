@@ -1,7 +1,9 @@
 """Currencies other than money (client 4.2.5).
 
 Hero Emblems: hero field 80 (seen in the "You are dead!" window with OAC_TEST_FIELDS; 1.3: 72).
-Runes (the diamond) come from the web service's credit, not from a hero field.
+Runes (the diamond) belong to the account, not to a hero field: S->C 0x23 u32 balance (libGame 0x563924,
+"HandleRuneStoneCount"), the answer to C->S 0x26 u64 hero, sent when the store opens. The bag shows the
+balance of the web request getconsumedinfo (gllive.py), asked at login and each time the bag opens.
 
 How emblems are earned (the game sold them: our rule for playing alone, as in the 1.3 server):
   EMBLEMS_PER_QUEST for each quest done, EMBLEM_DROP_CHANCE of finding 1 on each monster killed.
@@ -9,13 +11,18 @@ They pay for reviving where the hero died (death window) and the last bag steps 
 """
 import random
 
+import struct
+
+import accounts
 import characters
 import combat
 from common import log
 
 COPPER, EMBLEMS = 0, 8
+RUNES = "runes"      # kept on the account; no table prices anything in runes
+RUNE_COUNT = 0x23
 FIELDS = {EMBLEMS: 80}
-NAMES = {0: "copper", 8: "Hero Emblems"}
+NAMES = {0: "copper", 8: "Hero Emblems", RUNES: "runes"}
 EMBLEMS_PER_QUEST = 2
 EMBLEM_DROP_CHANCE = 0.05
 
@@ -27,6 +34,8 @@ def name(cur):
 def get(c, cur):
     if cur == COPPER:
         return c.get("money", 0)
+    if cur == RUNES:
+        return (accounts.by_uid(c.get("account")) or {}).get("runes", 0)
     return c.get("currency", {}).get(str(cur), 0)
 
 
@@ -34,11 +43,21 @@ def hero_fields(c):
     return {f: get(c, cur) for cur, f in FIELDS.items()}
 
 
+def send_runes(s):
+    s.send(RUNE_COUNT, struct.pack("<I", get(s.hero, RUNES)))
+
+
 def give(s, cur, amount, why=""):
     """Adds (or takes, if negative) a currency and updates the client."""
     if cur == COPPER:
         import loot
         loot.give_money(s, amount)
+        return
+    if cur == RUNES:
+        n = max(0, get(s.hero, RUNES) + amount)
+        accounts.update(s.hero["account"], runes=n)
+        send_runes(s)
+        log(f"GS runes {amount:+d}{' (' + why + ')' if why else ''}: now {n}")
         return
     if cur not in FIELDS:
         log(f"GS {name(cur)}: the client has no field for it")

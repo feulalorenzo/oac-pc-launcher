@@ -25,8 +25,8 @@ The numbers were checked against the spells' own texts (String_Spell, the toolti
   32 Power Recover by PCT    max resource x base%
   9 / 30 Trigger Spell / EtherealAOE  base% chance (EtherealAOE: always) of the spell misc on the same target
 An effect with a radius hits every monster within it (around the target, or around the hero for
-spells without an enemy target). Physical damage can be a critical hit (stats.crit_pct), spells use
-the same chance. Talents change damage through talents.modify (talents.DAMAGE). The server also keeps
+spells without an enemy target). Physical damage can be a critical hit (stats.crit_pct, 200%); spells
+of a magic school have their own chance (stats.spell_crit_pct, 150%). Talents change damage through talents.modify (talents.DAMAGE). The server also keeps
 the cooldown (col 17, talents.COOLDOWN) and refuses a cast that comes too early.
 """
 import random
@@ -44,7 +44,7 @@ TARGET_ENEMY, TARGET_ALLY = 1, 4
 SELF_CENTRED = (1, 4, 6, 11)       # spell_effect col 4: effects centred on the caster
 MELEE_RANGE = 5.0
 LATENCY_S = 0.5                    # a cast may come this much before the cooldown ends
-PHYSICAL = ("Physics Mellee", "Physics Range")
+MAGIC = range(1, 7)                # schools: 1 fire, 2 frost, 3 poison, 4 lightning, 5 holy, 6 shadow; 0 / 7 physical
 
 DMG_PLAIN, DMG_WEAPON, DMG_POWER, DMG_ARMOR, DMG_OFFHAND, DMG_RANGED, DMG_SHIELD = 1, 23, 21, 22, 27, 28, 31
 DMG_WEAPON_POWER, DMG_SPELL, DMG_BASE = 56, 66, 68
@@ -176,9 +176,11 @@ class Cast:
                 if victim.dead or victim.hp <= 0:
                     continue
                 dmg = talents.modify(self.c, self.spell, talents.DAMAGE, n)
-                crit = random.random() < self.f.crit_chance()
+                magic = e[8] in MAGIC and e[7] not in (DMG_WEAPON, DMG_OFFHAND, DMG_RANGED)
+                chance = stats.spell_crit_pct(self.c, self.m) / 100 if magic else self.f.crit_chance()
+                crit = random.random() < chance
                 if crit:
-                    dmg = int(dmg * stats.CRIT_MULT)
+                    dmg = int(dmg * (stats.SPELL_CRIT_MULT if magic else stats.CRIT_MULT))
                 self.f.hit(victim, max(1, dmg), crit)
                 hit.append(victim)
         return hit

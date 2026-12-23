@@ -80,7 +80,7 @@ def target_struct(guid, pos):
 LEVEL, XP, XP_NEXT = 3, 57, 58   # seen on the Attributes page (1.3: 52, 53)
 MAX_LEVEL = 75
 # experience to the next level: Order & Chaos wiki, "Experience" (levels 1..69); the wiki stops at 70,
-# 70..74 continue its growth (our guess: +7% a level)
+# 70..74 are our guess (not found in any source): levels 61..69 grow by a step that rises about 4000 a level
 XP_TABLE = [250, 600, 1050, 1600, 2250, 3000, 3850, 4800, 5850, 7000, 8150, 9400, 10750, 12100, 13500,
             14900, 16350, 17800, 19300, 20800, 22250, 23700, 25150, 26600, 27950, 29300, 30650, 31850,
             33050, 34200, 41300, 48700, 56350, 64250, 72450, 80850, 89550, 98500, 107700, 117200, 126900,
@@ -88,7 +88,7 @@ XP_TABLE = [250, 600, 1050, 1600, 2250, 3000, 3850, 4800, 5850, 7000, 8150, 9400
             263950, 277050, 290450, 304050, 317950, 332100, 346500, 808000, 883500, 962450, 1044950,
             1131050, 1220850, 1314400, 1411750, 1513000, 1618200]
 while len(XP_TABLE) < MAX_LEVEL - 1:
-    XP_TABLE.append(int(XP_TABLE[-1] * 1.07 / 50) * 50)
+    XP_TABLE.append(2 * XP_TABLE[-1] - XP_TABLE[-2] + 4000)
 GRAY_LEVELS = 6        # wiki, Monsters: 6 or more levels below the hero = gray, no experience
 
 
@@ -97,16 +97,16 @@ def xp_next(level):
     return XP_TABLE[level - 1] if 1 <= level < MAX_LEVEL else 0
 
 
-def kill_xp(hero_level, mob_level):
-    """Experience of a kill (our formula: the wiki only says gray monsters give nothing). About 10 + 1.5
-    x level kills of a monster of the same level make a level, a bit more above, less below."""
+def kill_xp(hero_level, mob_level, elite=False):
+    """Experience of a kill: 50 + 5 x the hero's level, double for elites. It matches the monster tables of
+    the wiki (The Great Desert, Sinskaald Rift): 245 at level 39 also from level 43 monsters, 295 at 49,
+    320 at 54, 345 at 59 from a level 60 one, elites 500 / 540 / 600 / 640 / 680. Gray monsters give
+    nothing (wiki, Monsters); how much the green ones (3..5 levels below) lose is our guess."""
     diff = mob_level - hero_level
     if diff <= -GRAY_LEVELS:
         return 0
-    lvl = max(1, min(mob_level, MAX_LEVEL - 1))
-    base = XP_TABLE[lvl - 1] / (10 + 1.5 * lvl)
-    mult = max(0.2, min(1.5, 1 + 0.1 * diff))
-    return max(1, int(base * mult))
+    xp = (50 + 5 * hero_level) * (2 if elite else 1)
+    return xp if diff > -3 else xp * (GRAY_LEVELS + diff) // 4
 
 
 # money lost dying (wiki, Death): nothing up to level 10, then 5 / 15 / 30 / 50 / 80 silver
@@ -411,7 +411,7 @@ class Combat:
         reward = not bosses.is_boss(cr) or dungeon.on_boss_killed(self.s, cr)
         has_loot = reward and loot.of(self.s).on_kill(cr, LOOT_TEST)
         asyncio.ensure_future(self.corpse(cr, loot.CORPSE_LOOT_S if has_loot else CORPSE_S))
-        self.give_xp(kill_xp(self.hero.get("level", 1), cr.level))
+        self.give_xp(kill_xp(self.hero.get("level", 1), cr.level, getattr(cr, "rank", 0) >= 1))
         import quests
         quests.on_kill(self.s, cr)
         import currency

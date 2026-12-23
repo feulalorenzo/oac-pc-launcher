@@ -57,6 +57,18 @@ def login(username, password):
         return dict(acc)
 
 
+def update(uid, **fields):
+    """Saves fields of an account (e.g. runes)."""
+    with _lock:
+        db = _load()
+        for acc in db["accounts"].values():
+            if str(acc["uid"]) == str(uid):
+                acc.update(fields)
+                _save(db)
+                return dict(acc)
+    return None
+
+
 def by_token(token):
     with _lock:
         for acc in _load()["accounts"].values():

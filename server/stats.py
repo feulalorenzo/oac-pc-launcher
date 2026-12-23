@@ -42,6 +42,9 @@ HP_PER_LEVEL, MP_START, MP_PER_LEVEL = 89, 100, 60
 HP_PER_STA, MP_PER_WIS = 10, 15
 CRIT_PER_AGI, DODGE_PER_AGI = 0.03, 0.04          # % per point of agility (wiki, Attributes)
 BASE_CRIT = 5.0
+BASE_SPELL_CRIT, SPELL_CRIT_PER_WIS = 1.0, 0.0162  # % (wiki, Attributes)
+SPELL_CRIT_MULT = 1.5                              # "Spell Crit dmg is 150% of normal (noncrit) dmg"
+HEAL_PER_WIS = 2
 CRIT_MULT = 2.0                                    # "Critical damage does 200% normal damage"
 
 
@@ -130,14 +133,23 @@ ITEM_AP, ITEM_RAP, ITEM_SPELL_POWER, ITEM_HEAL_POWER = 15, 16, 24, 27
 
 
 def spell_power(c, m=None):
-    """Spell power: the gear's plus 1 per wisdom (our guess: the wiki has no 4.x formula)."""
-    a = buffed(c, m)
-    return a.get(ITEM_SPELL_POWER, 0) + a[WIS]
+    """Spell power: only from gear and buffs. Wiki, Attributes and Mage/Hybrid-Guide: wisdom gives mana,
+    mana restore and spell critical, not spell damage."""
+    return buffed(c, m).get(ITEM_SPELL_POWER, 0)
 
 
 def healing_power(c, m=None):
+    """Healing power: the gear's, and for monks 2 per wisdom (wiki, Monk)."""
     a = buffed(c, m)
-    return a.get(ITEM_HEAL_POWER, 0) + a[WIS]
+    return a.get(ITEM_HEAL_POWER, 0) + (HEAL_PER_WIS * a[WIS] if c.get("kind") == 4 else 0)
+
+
+def spell_crit_pct(c, m=None):
+    """Critical chance of spells: 1% + 0.0162% per wisdom (wiki, Attributes: 182 wisdom = 2.9%)."""
+    import talents
+    if m is None:
+        m = talents.mods(c, combat_buffs(c))
+    return BASE_SPELL_CRIT + SPELL_CRIT_PER_WIS * buffed(c, m)[WIS] + m.get("crit", (0, 0))[1]
 
 
 def combat_buffs(c):
@@ -156,10 +168,12 @@ def values(c):
     import talents
     m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
-    v[1] = 2 * a[STA] + lvl * 2 // 3          # life restored every 8 s: 2 per stamina (wiki) + a base
+    # life and mana restored every 8 s (wiki, Attributes: the level-70 monk has 47 + 1.205 per stamina
+    # life, and 303 mana with 182 wisdom); the bases of the other levels are in proportion
+    v[1] = int(1.205 * a[STA] + 47 * lvl / 70)
     import power
     if power.kind_of(c) == power.MANA:
-        v[0] = 2 * a[WIS] + lvl * 2           # mana restored every 8 s: 2 per wisdom
+        v[0] = int(0.9404 * a[WIS] + 0.00221 * a[WIS] ** 2 + 59 * lvl / 70)
     v[2], v[3], v[4], v[5] = a[STR], a[AGI], a[STA], a[WIS]
     v[6] = talents.apply(equipment.armor(c), m, "armor")
     v[19], v[35] = attack_power(c, m)
@@ -170,6 +184,7 @@ def values(c):
     sp = spell_power(c, m)
     v[37:43] = [sp] * 6
     v[43] = healing_power(c, m)
+    v[45] = int(spell_crit_pct(c, m))
     return v
 
 

@@ -156,11 +156,16 @@ UNLOCK_ALL_CLASSES = True
 @webapi("getconsumedinfo")
 def api_consumed_info(req):
     import characters
+    acc = accounts.by_uid(req.arg("user")) or {}
     best = max([c.get("level", 1) for c in characters.of_account(req.arg("user"))] + [0])
     if UNLOCK_ALL_CLASSES:
         best = max(best, 70)
     return {"status": "0", "msg": "", "characters": [], "gold_amount": "0", "max_user_chars_level": str(best),
-            "slots": {"available": "4", "cost": "0"}, "credit": {"gold": "0", "rune": "0"},
+            # parser at libGame 0xdfcbc0: rune and gold are read at the top level, and only when "slots" (the
+            # extra character slots) is a non-empty list the rune balance is shown (bag, 0x6c656c)
+            # available 0 = already unlocked, 1 = still locked (the plus with the blue gem)
+            "slots": [{"id": str(i), "available": "0", "cost": "0", "credit": "rune"} for i in (1, 2, 3)],
+            "rune": str(acc.get("runes", 0)), "gold": "0",
             "sub_expired": "2099-12-31 00:00:00", "time": now(), "game_master_level": "0",
             "subscription_status": "1", "rmb_to_runes_rate": "1", "disabled_races": ""}
 

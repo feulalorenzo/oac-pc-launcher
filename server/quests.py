@@ -53,7 +53,7 @@ C_CHOICE, C_CHOICE_COUNTS, C_FIXED, C_FIXED_COUNTS = 75, 81, 87, 91
 C_MONEY, C_XP = 108, 109
 NO_CHOICE = 0xffffffff
 OBJECT_TYPE = 0x12
-DROP_CHANCE = 0.6           # chance that a source creature leaves a needed quest item (our guess)
+DROP_CHANCE = 0.6           # chance that a source creature leaves a needed quest item (our guess: neither the wiki nor the client tables give one)
 ZONE_MARGIN = 15.0          # metres past the objective zone where monsters still count
 USE_RANGE = 8.0             # metres from a ground object to pick it up
 

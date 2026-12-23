@@ -372,6 +372,12 @@ def on_char_logout(s, p):
     s.send(0x46)
 
 
+@handler(0x26)  # u64 hero: a window with the rune counter opened (libGame 0x5762e8, from 0x5b7738)
+def on_rune_count(s, p):
+    if getattr(s, "hero", None) is not None:
+        currency.send_runes(s)
+
+
 @handler(0x4e)  # mappa caricata: u16 mappa, u32, u32 (ora del client?)
 def on_load_map_finish(s, p):
     c = getattr(s, "hero", None)
