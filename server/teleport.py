@@ -44,8 +44,15 @@ def route_price(src, dst):
     return None
 
 
-def on_ask(s, src, dst):
+def travel_price(s, src, dst):
+    """The route's price; 0 with a Teleport Pass in the bag ("All teleports ... are paid")."""
+    import items
     price = route_price(src, dst)
+    return 0 if price and items.has_pass(s) else price
+
+
+def on_ask(s, src, dst):
+    price = travel_price(s, src, dst)
     log(f"GS travel {src} -> {dst}: price {price}")
     if price is not None and dst in SPOTS:
         s.send(0x230, struct.pack("<III", src, dst, price))
@@ -53,7 +60,7 @@ def on_ask(s, src, dst):
 
 def on_confirm(s, src, dst):
     import loot
-    price, spot = route_price(src, dst), SPOTS.get(dst)
+    price, spot = travel_price(s, src, dst), SPOTS.get(dst)
     if price is None or spot is None:
         log(f"GS travel {src} -> {dst}: no route")
         return

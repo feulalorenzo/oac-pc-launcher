@@ -34,7 +34,7 @@ cp "$ROOT/dist-files/oac.desktop" "$DIST/OaC-PC-linux-x64/"
 # bundled private server: only the files it runs (no accounts, logs or certificates: made at first start)
 for d in "$DIST/OaC-PC-linux-x64" "$DIST/OaC-PC-windows-x64"; do
     mkdir -p "$d/server"
-    cp "$ROOT"/server/*.py "$ROOT/server/README.md" "$ROOT/server/hosts.txt.example" "$d/server/"
+    cp "$ROOT"/server/*.py "$ROOT/server/creature_loot.txt" "$ROOT/server/README.md" "$ROOT/server/hosts.txt.example" "$d/server/"
 done
 cp -r "$DEPS/python-embed-win64" "$DIST/OaC-PC-windows-x64/server/python"
 

@@ -20,7 +20,7 @@ passive ones (col 43 = 1028) are permanent auras whose effects (spell_effect, co
 change the hero's numbers:
   'Modifier Attribute' (col 7 = 4, flat) / 'Modifier Attribute by PCT' (col 7 = 14), col 11 =
   attribute: 0 armor, 1 max life, 27 stamina, 29/30/18 attack power, 32/40/90 critical,
-  77/78 damage dealt, 83 damage taken, 84 healing received; 25..28 strength, agility, stamina,
+  77/78 damage dealt, 82 experience from monsters, 83 damage taken, 84 healing received; 25..28 strength, agility, stamina,
   wisdom; col 9 = value.
 Spell modifiers ('Modifier Spell Flat' col 7 = 8, '... by PCT' col 7 = 9, both 'Aura'): they change
 the spells whose family mask (spell_new col 44..60) shares a bit with the talent spell's mask
@@ -49,7 +49,7 @@ for _r in tables.load("spell_talent_skills")[1]:
 
 FLAT, PCT = 4, 14                       # spell_effect col 7: Modifier Attribute / ... by PCT (or Percent)
 ATTR = {0: "armor", 1: "max_hp", 25: "str", 26: "agi", 27: "sta", 28: "wis", 83: "taken", 18: "attack", 29: "attack", 30: "attack",
-        32: "crit", 40: "crit", 90: "crit", 77: "damage", 78: "damage", 84: "healing"}
+        32: "crit", 40: "crit", 90: "crit", 77: "damage", 78: "damage", 84: "healing", 82: "kill_xp"}
 
 
 def trees(c):

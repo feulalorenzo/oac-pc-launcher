@@ -30,6 +30,7 @@ import usable
 import merchants
 import mail
 import lottery
+import revive
 import mounts
 import stats
 import storage
@@ -288,9 +289,19 @@ def on_login(s, p):
     s.send(0x05, struct.pack("<II", LOGIN_OK, 0))
 
 
-@handler(0x2c)  # dopo il login, senza dati -> 0x2d (libGame 0x563f48): u32 quanti + voci (lista vuota)
+@handler(0x2c)  # after the login, empty: the revive prices
 def on_2c(s, p):
-    s.send(0x2d, struct.pack("<I", 0))
+    revive.send_prices(s)
+
+
+@handler(0x2a)
+def on_rune_service(s, p):
+    """C->S 0x2a u32 kind: something paid with runes (2 = "Revive here for N rune(s)!")."""
+    kind = struct.unpack_from("<I", p)[0] if len(p) >= 4 else 0
+    if kind == 2 and getattr(s, "hero", None) is not None:
+        revive.on_revive(s, fight(s), True)
+    else:
+        log(f"GS rune service {kind}: not handled")
 
 
 @handler(0x32)  # dopo il login, senza dati -> 0x33 (libGame 0x56416c): u32
@@ -908,10 +919,9 @@ def on_revive_cemetery(s, p):
 
 @handler(0xaca)
 def on_revive_here(s, p):
-    """C->S 0xaca u32 0: "Revive here for N Hero Emblems!" (the window shows a cost of 0: free here)."""
-    cb = fight(s)
-    if cb.dead:
-        cb.revive(1.0)
+    """C->S 0xaca u32 0: "Revive here for N Hero Emblems!"."""
+    if getattr(s, "hero", None) is not None:
+        revive.on_revive(s, fight(s), False)
 
 
 @handler(0x310)

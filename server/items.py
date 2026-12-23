@@ -8,6 +8,7 @@ Unlike 1.3 the item prototype is not sent: the client reads it from its own tabl
 items.tbl: 1 class (2 weapon, 4 armour), 3 name text, 5 quality, 11 slot type, 15 required level.
 """
 import struct
+import time
 
 import characters
 import tables
@@ -22,6 +23,8 @@ NAMES = {r[0]: r[-1] for r in tables.load("String_Item_en")[1]}
 # items.tbl columns (same as 1.3 up to 112): 1 class (0 consumable, 2 weapon, 4 armour, 6 material),
 # 3 name text, 5 quality, 8/9 buy/sell price, 11 slot type, 16 required level, 25 max stack
 C_CLASS, C_NAME, C_QUALITY, C_BUY, C_SELL, C_SLOT, C_LEVEL, C_STACK = 1, 3, 5, 8, 9, 11, 16, 25
+C_DURATION = 86         # seconds the item lasts (0 = for ever)
+PASS = 11               # class of the Teleport Passes
 STARTER_WEAPON = 3907   # one-handed weapon, required level (col 15) 1
 
 
@@ -114,6 +117,8 @@ def give(s, entry, count=1):
             return False
         n = min(count, stack)
         it = {"id": c.get("next_item", 2), "entry": entry, "count": n, "slot": slot}
+        if ITEMS[entry][C_DURATION]:
+            it["until"] = time.time() + ITEMS[entry][C_DURATION]
         c["next_item"] = it["id"] + 1
         c["bag"].append(it)
         send_item(s, it)
@@ -130,6 +135,18 @@ def quest_hook(s, entry, gained=True):
     if entry in quests.QUEST_ITEMS or (gained and entry in quests.START_ITEMS):
         q = quests.of(s)
         q.on_item(entry) if gained else q.update_items()
+
+
+def has_pass(s):
+    """A Teleport Pass (class 11) still valid in the bag; the expired ones go away."""
+    ok = False
+    for it in [x for x in bag(s.hero) if ITEMS[x["entry"]][C_CLASS] == PASS and x["slot"] in bag_range(s.hero)]:
+        if it.get("until", float("inf")) > time.time():
+            ok = True
+        else:
+            log(f"GS {name(it['entry'])} expired")
+            take(s, it)
+    return ok
 
 
 def take(s, it, n=None):

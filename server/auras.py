@@ -23,8 +23,9 @@ from common import log
 
 SPELLS = {r[0]: r for r in tables.load("spell_new")[1]}
 EFFECTS = {r[0]: r for r in tables.load("spell_effect")[1]}
-AURA_ADD, AURA_REMOVE = 0x2b6, 0x2b8
+AURA_ADD, AURA_REMOVE, MODEL = 0x2b6, 0x2b8, 0x2ba
 BUFF_TARGETS = (1, 6, 11)  # spell_effect col 4 of modifiers on the caster (6: item scrolls)
+MORPH = 17                # spell_effect col 7: "META: Aura state metamorphoses", col 11 = creaturedisplayinfo
 UNLIMITED = 9999999      # Energy Field base: not a shield, a change of the damage taken
 
 
@@ -69,6 +70,18 @@ class Auras:
     def active_buffs(self):
         now = time.monotonic()
         return [sp for sp, end in self.buffs.items() if end > now]
+
+    def morph(self):
+        """creaturedisplayinfo id of the hero's transformation (spell_effect col 7 = 17), 0 without one."""
+        return next((e[11] for sp in self.active_buffs() for e in aura_effects(sp) if e[7] == MORPH), 0)
+
+    def send_model(self):
+        """S->C 0x2ba (0x558068) u64 unit, u32 creaturedisplayinfo, u8 own look (0 = transformed)."""
+        import gs
+        c = self.s.hero
+        morph = self.morph()
+        model = morph or gs.race_model(c.get("race", 0), c.get("sex", 0))
+        self.s.send(MODEL, struct.pack("<QIB", self.s.hero_guid, model, 0 if morph else 1))
 
     def show(self, unit, spell, ms):
         self.s.send(AURA_ADD, struct.pack("<QQIIIIBII", unit, self.s.hero_guid, spell, 0, int(ms), 0, 0, 1, 0))
@@ -129,6 +142,8 @@ class Auras:
         self.show(self.s.hero_guid, spell, secs * 1000)
         log(f"GS   {SPELLS[spell][3]}: buff for {secs:.0f} s")
         self.s.combat.on_stats_changed()
+        if any(e[7] == MORPH for e in aura_effects(spell)):
+            self.send_model()
         self.spawn(self.end_buff(spell, secs))
 
     def spawn(self, coro):
@@ -142,6 +157,8 @@ class Auras:
                 self.buffs.pop(spell, None)
                 self.hide(self.s.hero_guid, spell)
                 self.s.combat.on_stats_changed()
+                if any(e[7] == MORPH for e in aura_effects(spell)):
+                    self.send_model()
         except asyncio.CancelledError:
             pass
 

@@ -16,6 +16,7 @@ spell_effect: col 9 base value, col 10 random extra, col 11 misc, col 22 kind:
                           numbers come from talents.mods). misc 25 strength, 26 agility, 27 stamina,
                           28 wisdom, 0 armor, 77/78 damage... Buffs are saved in hero["buffs"] (end
                           time) and come back after a new login.
+  "META..." (col 7 = 17)  transformation (Lord Wardin's Armor): misc = the new look, for col 31 ms
   "Product"               spell_creation row of the spell (crafting.RECIPES): gift bags and Energy
                           Packets (no materials: the products, the bag is used up), synthesis books
                           and recipes (materials -> product; the book stays)
@@ -174,6 +175,9 @@ class Usable:
                 eat = eat or desc.startswith(("Eat", "Drink"))
                 done = "now"
             elif e[7] in BUFF_KINDS and r[31] > 0 and base:
+                buff = True
+                done = "now"
+            elif e[7] == 17 and r[31] > 0:          # transformation (auras.Auras.morph)
                 buff = True
                 done = "now"
             elif desc.startswith("Product"):
