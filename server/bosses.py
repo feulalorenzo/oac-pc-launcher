@@ -13,8 +13,8 @@ and their shouts (creature_shout). The rules are ours, built on that data:
 - shouts from creature_shout: col 6-10 on aggro, 11-15 on death, 16-20 during the fight.
 Damage is a multiple of the boss's attack (already lowered for solo play in world.py).
 
-4.2.5 packets: shouts on the chat (0x421, Yell), cast bar 0x24a, spell 0x24b, cast cancelled 0x24e
-(u64 unit, u32 spell), auras 0x2b6/0x2b8 (auras.py), hits 0x13e, helpers 0x94 / 0x9d.
+4.2.5 packets: shouts on the chat (0x421, Yell), casts (castfx.py),
+auras 0x2b6/0x2b8 (auras.py), hits 0x13e, helpers 0x94 / 0x9d.
 """
 import asyncio
 import math
@@ -22,6 +22,7 @@ import random
 import struct
 import time
 
+import castfx
 import tables
 import world
 from common import log
@@ -267,11 +268,11 @@ class Fight:
             c.hero_died(self.cr)
 
     def anim(self, spell, x=None):
-        self.s.send(0x24b, struct.pack("<QIIf", self.cr.guid, spell, 0, 0.0)
-                    + (x if x is not None else self.hero_target()) + b"\0")
+        castfx.go(self.s, self.cr.guid, spell, x if x is not None else self.hero_target(),
+                  [self.c.hero_guid()] if x is None else [])
 
     async def cast_bar(self, ab, tgt):
-        self.s.send(0x24a, struct.pack("<QIII", self.cr.guid, ab["spell"], ab["cast"], 0) + tgt)
+        castfx.start(self.s, self.cr.guid, ab["spell"], ab["cast"], tgt)
         await asyncio.sleep(ab["cast"] / 1000 + CAST_WARN)
         return not self.cr.dead and not self.c.dead
 
@@ -283,7 +284,7 @@ class Fight:
         if not await self.cast_bar(ab, self.hero_target()):
             return
         if self.c_dist() > (ab["radius"] + 3) ** 2:
-            self.s.send(0x24e, struct.pack("<QI", self.cr.guid, ab["spell"]))
+            castfx.stop(self.s, self.cr.guid, ab["spell"])
             return
         self.anim(ab["spell"])
         self.hit_hero(ab, self.damage(ab), self.sname(ab))

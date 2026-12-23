@@ -30,6 +30,7 @@ e metti l'indirizzo del server (manda tutti i `*.gameloft.com` lì e rimappa 80/
 | `gs.py` | game server (TCP 9001 in chiaro): login, lista, controllo nome, creazione dei personaggi e ingresso nel mondo |
 | `characters.py` | personaggi salvati in `data/characters.json` (per account) |
 | `combat.py` | combattimento: attacco automatico, abilità, mostri che contrattaccano, morte, rinascita, rigenerazione |
+| `castfx.py` | ciò che si vede di un lancio: gesto, effetti, proiettili e barra (id visivo e velocità dalle tabelle), per eroe, boss e mestieri |
 | `auras.py` | effetti nel tempo delle abilità con le icone: danno e cura nel tempo, stordimento, scudo |
 | `items.py`, `loot.py` | borsa (oggetti, pile, riordino), bottino dei mostri e denaro |
 | `creaturedb.py`, `creature_loot.txt` | i 1634 mostri del database oac-global.com: monete (min-max), danno di un colpo, oggetti che lasciano (la probabilità è nostra, per qualità: grigio 12%, bianco 8%, verde 3%, blu 1%, viola 0,3%, costumi 0,2%) e oggetti dati all'uccisione (nello zaino); i mostri che non ci sono usano le regole di prima |
@@ -44,7 +45,7 @@ e metti l'indirizzo del server (manda tutti i `*.gameloft.com` lì e rimappa 80/
 | `objects.py` | oggetti a terra (banca, cassette della posta, minerali, decorazioni delle feste nel loro periodo) |
 | `dungeon.py` | modalità dei dungeon (Team > Dungeon): Normal/Legend, mostri leggendari nei dungeon, Swamp Eye leggendario, progresso settimanale dei boss leggendari |
 | `mail.py` | posta: cassette delle lettere (oggetti di tipo 8), lettura, invio e risposta, allegati e soldi, eliminazione; lettere in data/mail.json per 30 giorni |
-| `mounts.py` | cavalcature: permesso della razza, oggetti "Bond" che le insegnano, Use nella scheda Mount per salire/scendere (+velocità) |
+| `mounts.py` | cavalcature: permesso della razza, oggetti "Bond" che le insegnano, Use nella scheda Mount per salire/scendere (+velocità); si sale dopo il lancio originale (2-3 s, muoversi lo annulla) |
 | `pets.py` | pet: l'oggetto li insegna (valgono per tutto l'account), scheda Pets → Use li evoca o li congeda, uno alla volta, seguono l'eroe; i bonus vengono dagli incantesimi "(trigger)" delle tabelle. Drop rarissimi dalle creature della stessa specie (lupi, orsi, lucertole, tartarughe, cinghiali, uomini pesce, demoni) e dai boss in modalità Legend; pet selvatici catturabili con le trappole. Stimate da noi: probabilità di drop (1 su 1000 / 1 su 2000, boss 1 su 50, crescono fino a 3 volte con le uccisioni) e velocità dei selvatici. Non fanno ancora effetto: colpire/velocità magie, resilienza e resistenza allo stordimento |
 | `wildmounts.py` | cavalcature selvatiche ("Trappable Mount"): una per mappa, varianti rare annunciate in chat, camminano nel loro giro; la "Capture Trap" le cattura e mette il Bond nello zaino |
 | `bosses.py` | boss: fasi a soglie di vita (rinforzi, rabbia), abilità con barra di lancio da schivare, veleni, stordimento dell'eroe (niente attacchi né abilità per qualche secondo), grida in chat |

@@ -10,6 +10,8 @@ How it works in the game:
   3. Summon: casting the mount spell (needs the permit of the hero's race; horses for humans, deer
      for elves, lions for orcs, dogs for undead, chinchillas for Mendel; the rest for everybody).
      Effect "MOUNT: <base..., misc: model" misc = mountprototype, "MOUNT: Speedup" base = % speed.
+     The casting time is spell_new col 16: S->C 0x24a (bar and gesture), 0x24b when done, 0x24d if the
+     hero moves (castfx.py).
   Casting it again, attacking or dying gets the hero off.
 
   Catching: a "Capture Trap" (effect "Capture mount", base = % chance) used on a wild mount
@@ -22,9 +24,11 @@ Packets (4.2.5):
   hero field 20 (S->C 0x9e) = extra speed (float; speed = 6 x (1 + field))
   learned spells: the whole spell list again (0x246)
 """
+import asyncio
 import os
 import struct
 
+import castfx
 import characters
 import tables
 from common import log
@@ -36,6 +40,7 @@ SKILLSET_MOUNT, SKILLSET_RIDING = 101, 102
 SPEED_FIELD = 20
 SPEEDUP = 16                    # spell_effect col 7
 MOUNT, DISMOUNT = 0x900, 0x901
+CAST_MS = 16                    # spell_new: casting time (3, 2.5 or 2 s for the mounts)
 
 # race (character_race) -> (permit spell, word in the names)
 PERMITS = {0: (6995, "Human"), 1: (6996, "Elf"), 2: (6997, "Orc"), 3: (6998, "Undead"), 7: (7393, "Mendel")}
@@ -167,10 +172,18 @@ def items_name(entry):
     return items.name(entry)
 
 
+def spell_go(s, spell):
+    """The spell is done (its gesture and visual effect, on the hero)."""
+    import combat
+    g = s.hero_guid
+    castfx.go(s, g, spell, combat.target_struct(g, tuple(s.hero["pos"])), [g])
+
+
 class Mounts:
     def __init__(self, s):
         self.s = s
         self.mounted = None
+        self.casting = None      # the mount being summoned: (spell, x, z, task)
 
     def on_cast(self, spell):
         """True if the spell is a mount (handled here)."""
@@ -178,6 +191,8 @@ class Mounts:
             return False
         if self.mounted:
             self.dismount("cast again")
+            return True
+        if self.casting:
             return True
         c = self.s.hero
         race, known = c.get("race", 0), learned(c)
@@ -188,8 +203,47 @@ class Mounts:
         elif family(spell) not in (None, race):
             log(f"GS {SPELLS[spell][3]}: a mount of another race")
         else:
-            self.mount(spell)
+            self.start_cast(spell)
         return True
+
+    def start_cast(self, spell):
+        """The summoning: cast bar and gesture (0x24a), then the mount. Moving cancels it."""
+        x, _, z = self.s.hero["pos"]
+        ms = SPELLS[spell][CAST_MS]
+        if not ms:
+            spell_go(self.s, spell)
+            self.mount(spell)
+            return
+        import combat
+        g = self.s.hero_guid
+        castfx.start(self.s, g, spell, ms, combat.target_struct(g, tuple(self.s.hero["pos"])))
+        self.casting = (spell, x, z, asyncio.ensure_future(self.finish_cast(spell, ms / 1000)))
+        log(f"GS summoning {SPELLS[spell][3]} ({ms / 1000:.1f} s)")
+
+    async def finish_cast(self, spell, secs):
+        await asyncio.sleep(secs)
+        self.casting = None
+        fight = getattr(self.s, "combat", None)
+        if fight is not None and fight.dead:
+            return
+        spell_go(self.s, spell)
+        self.mount(spell)
+
+    def cancel_cast(self, why, tell=True):
+        if self.casting is None:
+            return
+        spell, _, _, task = self.casting
+        self.casting = None
+        task.cancel()
+        if tell:
+            castfx.stop(self.s, self.s.hero_guid, spell)
+        log(f"GS summoning of {SPELLS[spell][3]} cancelled ({why})")
+
+    def on_move(self):
+        if self.casting:
+            x, _, z = self.s.hero["pos"]
+            if (x - self.casting[1]) ** 2 + (z - self.casting[2]) ** 2 > 1.0:
+                self.cancel_cast("the hero moved")
 
     def bonus_speed(self):
         """% speed of the mount plus the buffs on the hero (pets, blessings)."""
@@ -211,6 +265,7 @@ class Mounts:
         log(f"GS on {SPELLS[spell][3]} (model {proto}, +{speed}% speed)")
 
     def dismount(self, why=""):
+        self.cancel_cast(why)
         if not self.mounted:
             return
         g = self.s.hero_guid

@@ -153,6 +153,7 @@ def leave_world(s):
     cb = getattr(s, "combat", None)
     if cb is not None:
         cb.close()
+    mounts.of(s).cancel_cast("left", tell=False)
     pets.of(s).close()
     chat.leave(s)
     c = getattr(s, "hero", None)
@@ -520,6 +521,7 @@ def on_move(s, p, moving):
         if getattr(s, "usable", None):
             s.usable.on_move()
         teleport.on_move(s)
+        mounts.of(s).on_move()
         if not moving:
             characters.update(c["id"], pos=c["pos"], facing=o)
 

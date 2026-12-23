@@ -14,12 +14,13 @@ spell_creation.tbl (id = the recipe's spell, spell_new col 16 = cast time):
   col 41      profession (1 tailor, 2 leatherworker, 3 smith), col 42 points x10, col 43 handbook
 
 Packets (4.2.5): Produce sends the recipe as a cast (C->S 0x247); S->C 0x24a cast bar, 0x24b done,
-0x24e cancelled (u64 unit, u32 spell).
+0x24d cancelled (castfx.py).
 """
 import asyncio
 import random
 import struct
 
+import castfx
 import characters
 import items
 import tables
@@ -105,7 +106,7 @@ class Crafting:
             self.fail(spell)
             return True
         ms = SPELLS[spell][16] or 1000
-        self.s.send(0x24a, struct.pack("<QIII", self.s.hero_guid, spell, ms, 0) + self.target())
+        castfx.start(self.s, self.s.hero_guid, spell, ms, self.target())
         x, _, z = c.get("pos", [0, 0, 0])
         self.pos, self.spell = (x, z), spell
         self.task = asyncio.ensure_future(self.finish(spell, ms / 1000))
@@ -113,7 +114,7 @@ class Crafting:
         return True
 
     def fail(self, spell):
-        self.s.send(0x24e, struct.pack("<QI", self.s.hero_guid, spell))
+        castfx.stop(self.s, self.s.hero_guid, spell)
 
     async def finish(self, spell, secs):
         try:
@@ -127,7 +128,7 @@ class Crafting:
             return
         for e, n in reag:
             take_count(self.s, e, n)
-        self.s.send(0x24b, struct.pack("<QIIf", self.s.hero_guid, spell, 0, 0.0) + self.target() + b"\0")
+        castfx.go(self.s, self.s.hero_guid, spell, self.target())
         made = []
         for e, n, chance in prod:
             if random.randint(1, 10000) <= (chance or 10000):

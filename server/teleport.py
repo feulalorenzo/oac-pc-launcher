@@ -83,6 +83,8 @@ def go(s, map_id, pos, then=None):
     """Sends the hero to map_id/pos; then() runs when the client reports the place is loaded."""
     import dungeon
     import pets
+    import mounts
+    mounts.of(s).cancel_cast("teleport")
     pets.of(s).dismiss("teleport")
     map_id, pos = dungeon.entry(s.hero, map_id, pos)
     c = s.hero

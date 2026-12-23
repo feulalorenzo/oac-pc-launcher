@@ -137,6 +137,7 @@ class Pets:
             self.dismiss("cast again")
         else:
             self.dismiss("another pet")
+            mounts.spell_go(self.s, spell)       # no casting time: gesture and effect at once
             self.summon(spell)
         return True
 

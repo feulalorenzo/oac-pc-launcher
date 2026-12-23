@@ -22,7 +22,7 @@ spell_effect: col 9 base value, col 10 random extra, col 11 misc, col 22 kind:
                           and recipes (materials -> product; the book stays)
   "Mod Currency"          currency misc + base (currency.py; only the ones the client shows)
   "Teleport Spot"         teleport scrolls: cast bar (col 16, 6 s: S->C 0x24a; moving cancels it with
-                          0x24e), then the hero goes to teleport_spot misc. The scroll is used up on arrival.
+                          0x24d), then the hero goes to teleport_spot misc. The scroll is used up on arrival.
 Items of class 12 (items col 1: Combatant's Truncheon, "(Permanent)" teleports) are not used up.
   "Reset Talent"          talents.on_reset
   "Learn Spell"           bonds, permits, handbooks (mounts.learn_spells_of), pets (pets.learn)
@@ -35,6 +35,7 @@ import random
 import struct
 import time
 
+import castfx
 import characters
 import items
 import tables
@@ -46,7 +47,6 @@ ON_USE = 1
 CAPTURE = "Capture mount"
 OVER_TIME = ("Eat", "Drink", "Periodic Health")
 BUFF_KINDS = (4, 14)        # spell_effect col 7: attribute modifier flat / PCT
-SPELL_START, SPELL_GO, SPELL_CANCEL = 0x24a, 0x24b, 0x24e
 TOOL = 12                   # items col 1: reusable (Combatant's Truncheon, Teleport: Greenmont (Permanent))
 
 
@@ -258,7 +258,7 @@ class Usable:
         import combat
         tgt = combat.target_struct(s.hero_guid, tuple(s.hero["pos"]))
         if cast_ms:
-            s.send(SPELL_START, struct.pack("<QIII", s.hero_guid, spell, cast_ms, 0) + tgt)
+            castfx.start(s, s.hero_guid, spell, cast_ms, tgt)
         x, _, z = s.hero["pos"]
         self.cast_pos, self.cast_spell = (x, z), spell
         log(f"GS   teleport to {spot[1]} in {cast_ms / 1000:.0f} s")
@@ -269,7 +269,7 @@ class Usable:
             except asyncio.CancelledError:
                 return
             self.casting = None
-            s.send(SPELL_GO, struct.pack("<QIIf", s.hero_guid, spell, 0, 0.0) + tgt + b"\0")
+            castfx.go(s, s.hero_guid, spell, tgt)
             if it in s.hero.get("bag", []) and items.ITEMS[it["entry"]][items.C_CLASS] != TOOL:
                 items.take(s, it, 1)
             import teleport
@@ -284,7 +284,7 @@ class Usable:
             if (x - self.cast_pos[0]) ** 2 + (z - self.cast_pos[1]) ** 2 > 1.0:
                 self.casting.cancel()
                 self.casting = None
-                self.s.send(SPELL_CANCEL, struct.pack("<QI", self.s.hero_guid, self.cast_spell))
+                castfx.stop(self.s, self.s.hero_guid, self.cast_spell)
                 log("GS teleport cancelled (the hero moved)")
         if self.over_time is not None and getattr(self.over_time, "eat", False) and self.eat_pos:
             if (x - self.eat_pos[0]) ** 2 + (z - self.eat_pos[1]) ** 2 > 1.0:

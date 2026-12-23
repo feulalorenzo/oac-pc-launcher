@@ -14,7 +14,7 @@ Pacchetti (libGame 4.2.5; tra parentesi il numero 1.3):
   S->C 0x9d  REMOVE_OBJECT      u64 oggetto (0x554a20 -> vtable+0x98) (0x10c)
   S->C 0x9e  VALUE_UPDATE       u64 oggetto, u32 numero bit, maschera (u32 ogni 32 bit), poi un u32
                                 per ogni campo (0x55b014 -> vtable+0x28 = 0x3055a0; 0x10e). Campo 7 vita.
-  S->C 0x24a SPELL_START        u64 lanciatore, u32 abilità, u32 ms, u32, bersaglio (0x246)
+  S->C 0x24a SPELL_START        u64 lanciatore, u32 abilità, u32 ms, u32, bersaglio (0x246), see castfx.py
   S->C 0x24b SPELL_GO           u64 lanciatore, u32 abilità, u32, f32, bersaglio, u8 (0x247)
        bersaglio (0x33afc0): u32 0, u64 guid, 3f posizione
 """
@@ -26,6 +26,7 @@ import time
 
 import characters
 import auras
+import castfx
 import equipment
 import power
 import procs
@@ -499,21 +500,22 @@ class Combat:
         level = self.hero.get("level", 1)
         if auras.self_buff(spell) or (row is not None and row[30] == TARGET_ALLY):
             # e.g. Battle Cry, Bottomless Void: on the hero, whatever the target
-            self.s.send(0x24b, struct.pack("<QIIf", self.hero_guid(), spell, 0, 0.0)
-                        + target_struct(self.hero_guid(), tuple(self.hero["pos"])) + b"\0")
+            castfx.go(self.s, self.hero_guid(), spell, target_struct(self.hero_guid(), tuple(self.hero["pos"])),
+                      [self.hero_guid()])
             if row is not None:
                 spells.Cast(self, spell).run(None)          # heals, resource
             self.auras.apply(spell, None, level)
             procs.fire(self, procs.SPELL_CAST, None, spell)
             return
         tgt = target_struct(cr.guid, cr.pos) if cr else target_struct(self.hero_guid(), tuple(self.hero["pos"]))
-        self.s.send(0x24b, struct.pack("<QIIf", self.hero_guid(), spell, 0, 0.0) + tgt + b"\0")
+        reached = cr is not None and cr.hp > 0 and self.in_range(cr, spells.spell_range(spell) + 1.5)
+        castfx.go(self.s, self.hero_guid(), spell, tgt, [cr.guid] if reached else [])
         spell = TEST_AURA or spell
         if row is None:
             return
         if cr is not None and cr.hp > 0:
             self.target = cr.guid
-            if self.in_range(cr, spells.spell_range(spell) + 1.5):
+            if reached:
                 spells.Cast(self, spell).run(cr)
                 self.auras.apply(spell, cr if cr.hp > 0 else None, level)
                 procs.fire(self, procs.SPELL_CAST | procs.SPELL_HIT, cr, spell)

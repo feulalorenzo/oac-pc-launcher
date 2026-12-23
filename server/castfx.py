@@ -1,0 +1,41 @@
+"""What the others see of a spell being cast: gesture, effects, cast bar (client 4.2.5).
+
+  S->C 0x24a SPELL_START  0x556e28  u64 unit, u32 spell, u32 ms (cast bar), u32 visual, target
+  S->C 0x24b SPELL_GO     0x557308  u64 unit, u32 spell, u32 visual, f32 projectile speed, target,
+                                    u8 n + n u64 units hit (effect on them), u8 m + m u64 that resisted
+  S->C 0x24d SPELL_STOP   0x556d04  u64 unit, u32 spell, u32: bar, gesture and effects end (0x24e does
+                                    nothing in this client)
+visual = c_spellvisual id = spell_new col 26 (500 "Mount", 259 "Pet(ALL)", 68 "Charge"...). With 0 the
+client shows the bar but no gesture and no effect. Projectile speed = spell_new col 21.
+"""
+import struct
+
+import tables
+
+START, GO, STOP = 0x24a, 0x24b, 0x24d
+C_SPEED, C_VISUAL = 21, 26
+SPELLS = {r[0]: r for r in tables.load("spell_new")[1]}
+VISUALS = {r[0] for r in tables.load("c_spellvisual")[1]}
+
+
+def visual(spell):
+    r = SPELLS.get(spell)
+    return r[C_VISUAL] if r and r[C_VISUAL] in VISUALS else 0
+
+
+def speed(spell):
+    r = SPELLS.get(spell)
+    return float(r[C_SPEED] or 0) if r else 0.0
+
+
+def start(s, unit, spell, ms, target):
+    s.send(START, struct.pack("<QIII", unit, spell, ms, visual(spell)) + target)
+
+
+def go(s, unit, spell, target, hit=()):
+    s.send(GO, struct.pack("<QIIf", unit, spell, visual(spell), speed(spell)) + target
+           + struct.pack(f"<B{len(hit)}QB", len(hit), *hit, 0))
+
+
+def stop(s, unit, spell):
+    s.send(STOP, struct.pack("<QII", unit, spell, 0))
