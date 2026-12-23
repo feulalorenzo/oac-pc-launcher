@@ -215,3 +215,4 @@ def generic_service(req, name, rest):
 
 
 import gllive  # noqa: E402,F401  (route XPlayer)
+import store   # noqa: E402,F401  (asset, crm_iap)

@@ -7,7 +7,24 @@
 #include <thread>
 #include <unordered_map>
 
-struct HMutex { std::recursive_timed_mutex m; };
+// Recursive mutex that ignores an unlock when it is not locked, as bionic does. With
+// std::recursive_timed_mutex that extra unlock (the game does it at times during start-up) drove the
+// count to -1 and every later lock waited forever: a frozen game.
+struct GuestMutex {
+    std::mutex g; std::condition_variable cv; size_t count = 0; std::thread::id owner;
+    bool take(std::thread::id me) {
+        if (count && owner != me) return false;
+        owner = me; count++; return true;
+    }
+    void lock() { auto me = std::this_thread::get_id(); std::unique_lock<std::mutex> lk(g); cv.wait(lk, [&] { return take(me); }); }
+    bool try_lock() { std::lock_guard<std::mutex> lk(g); return take(std::this_thread::get_id()); }
+    void unlock() {
+        std::lock_guard<std::mutex> lk(g);
+        if (!count) return;
+        if (--count == 0) { owner = {}; cv.notify_one(); }
+    }
+};
+struct HMutex { GuestMutex m; };
 struct HCond { std::condition_variable_any cv; };
 
 static HMutex* get_mutex(u64 p) {

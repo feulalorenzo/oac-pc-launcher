@@ -83,6 +83,8 @@ or set `OAC_NO_SERVER=1`.
 | `OAC_JUMP` / `OAC_JUMP_AT` | scripted jump key for tests (`frame@frames;...`) / jump button position (`x,y`, game coordinates) |
 | `OAC_FDLOG=1` | log `socket()`/`close()` |
 | `OAC_JAVALOG=1` | log every call from native code into the emulated Java side |
+| `OAC_HOOK="off/rN,..."` | log the calls that pass at `libGame.so+off`, with register N as a number (`/rN`), C string (`/sN`) or libc++ string (`/lN`) |
+| `OAC_HOOK_DUMP=<file>` | also append the hooked strings, whole, to a file |
 | `OAC_SHOT_EVERY=N` | dump every N-th frame as `.rgba` (convert with `tools/rgba2png.py`) |
 
 ## Layout

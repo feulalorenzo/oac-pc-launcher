@@ -25,7 +25,7 @@ const LoadedModule* elf_module_for(u64 a) {
     return nullptr;
 }
 
-// OAC_HOOK="off,off,..." (debug): logs every call of the code at these library offsets, with x0..x3
+// OAC_HOOK="off,off,..." (debug; OAC_HOOK_DUMP=<file> keeps the hooked strings): logs every call of the code at these library offsets, with x0..x3
 // and the return address. The instruction at each offset is moved to a trampoline (SVC hook; original
 // instruction; B back), so it must not be PC-relative: use function entries (stp/sub sp/mov).
 static void install_hooks(LoadedModule& m, u64 area) {
@@ -33,9 +33,9 @@ static void install_hooks(LoadedModule& m, u64 area) {
     for (const char* p = getenv("OAC_HOOK"); p && *p;) {
         char* end; u64 off = strtoull(p, &end, 0);
         if (end == p) break;
-        int sreg = -1, rreg = -1;               // "off/sN": xN points to a C string, print it
-        while (*end == '/' && (end[1] == 's' || end[1] == 'r')) {   // "off/rN": print xN too
-            int& r = end[1] == 's' ? sreg : rreg;
+        int sreg = -1, rreg = -1, lreg = -1;    // "off/sN": xN points to a C string, "off/lN": to a libc++ std::string
+        while (*end == '/' && (end[1] == 's' || end[1] == 'r' || end[1] == 'l')) {   // "off/rN": print xN too
+            int& r = end[1] == 's' ? sreg : end[1] == 'l' ? lreg : rreg;
             r = (int)strtol(end + 2, &end, 10);
         }
         p = *end ? end + 1 : end;
@@ -45,12 +45,15 @@ static void install_hooks(LoadedModule& m, u64 area) {
                      (ins & 0xff000010u) == 0x54000000u || (ins & 0x7e000000u) == 0x34000000u ||
                      (ins & 0x7e000000u) == 0x36000000u || (ins & 0x3b000000u) == 0x18000000u;
         if (pcrel) { logf("[hook] lib+%llx: PC-relative instruction %08x, not hooked", (unsigned long long)off, ins); continue; }
-        u64 stub = hle_make_stub("hook", [off, sreg, rreg, base = (u64)m.base](JitCtx& c) {
+        u64 stub = hle_make_stub("hook", [off, sreg, rreg, lreg, base = (u64)m.base](JitCtx& c) {
             const char* str = sreg >= 0 && c.x(sreg) ? (const char*)c.x(sreg) : "";
-            logf("[hook] lib+%llx x0=%llx x1=%llx x2=%llx x3=%llx lr=lib+%llx x%d=%llx %.80s", (unsigned long long)off,
+            if (lreg >= 0 && c.x(lreg)) { auto* q = (const u8*)c.x(lreg); str = (q[0] & 1) ? *(const char* const*)(q + 16) : (const char*)q + 1; }
+            logf("[hook] lib+%llx x0=%llx x1=%llx x2=%llx x3=%llx lr=lib+%llx x%d=%llx %.*s", (unsigned long long)off,
                  (unsigned long long)c.x(0), (unsigned long long)c.x(1), (unsigned long long)c.x(2), (unsigned long long)c.x(3),
                  (unsigned long long)(c.x(30) - base), rreg >= 0 ? rreg : 0,
-                 (unsigned long long)(rreg >= 0 ? c.x(rreg) : 0), str);
+                 (unsigned long long)(rreg >= 0 ? c.x(rreg) : 0), lreg >= 0 ? 900 : 80, str);
+            static const char* dump = getenv("OAC_HOOK_DUMP");       // whole strings, appended to this file
+            if (dump && *str) if (FILE* f = fopen(dump, "a")) { fprintf(f, "lib+%llx lr=lib+%llx %s\n", (unsigned long long)off, (unsigned long long)(c.x(30) - base), str); fclose(f); }
         });
         tramp[0] = *reinterpret_cast<u32*>(stub);          // SVC #n of the stub
         tramp[1] = ins;
@@ -147,6 +150,13 @@ bool elf_load(const std::string& path, LoadedModule& m, const ImportResolver& re
     }
     for (u64 i = 0; i < fasz / 8; i++) m.fini_array.push_back(reinterpret_cast<u64*>(m.base + fa)[i]);
     m.name = path;
+    // The store library checks the shop server's replies against Gameloft's RSA key (header X-InApp-Hash).
+    // The private server cannot have that key: take the "signature valid" branch (cbz w0 -> b).
+    if (m.size > 0xc76848) {
+        u32* at = reinterpret_cast<u32*>(m.base + 0xc76844);
+        if (*at == 0x34000220u) *at = 0x14000011u;
+        else logf("elf: store signature check not found, rune purchases will fail");
+    }
     if (hook_area) install_hooks(m, hook_area);
     g_modules.push_back(&m);
     logf("elf: loaded %s at %p (size %zx, %zu exports, %zu init)", path.c_str(), m.base, m.size, m.exports.size(), m.init_array.size());

@@ -2,12 +2,14 @@
 #include "jni.h"
 #include "hle.h"
 #include "platform.h"
+#include <chrono>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <random>
 #include <sstream>
 #include <filesystem>
+#include <thread>
 #include "miniz.h"
 
 static std::string P(const char* c) { return std::string(kPkg) + "/" + c; }
@@ -96,10 +98,72 @@ static void copy_assets(const std::string& dst_guest) {
     mz_zip_reader_end(&z);
 }
 
+// ------------------------------------------------------------- in-app billing
+// The store library drives Google Play through InAppBilling.getData(Bundle) and gets its answers
+// through nativeSendData(Bundle). There is no payment here: every pack costs nothing, a "purchase"
+// succeeds at once and the private server credits the content.
+static u64 bundle_new() { auto* o = new JObject(); o->cls = jclass_get("android/os/Bundle"); return (u64)o; }
+static void bput(u64 b, const char* k, u64 v) { ((JObject*)b)->fields[k] = v; }
+static u64 bget(u64 b, const std::string& k) { auto& f = ((JObject*)b)->fields; auto it = f.find(k); return it == f.end() ? 0 : it->second; }
+static std::string bstr(u64 b, const char* k) {
+    auto* o = (JObject*)bget(b, k);
+    if (auto* a = dynamic_cast<JArray*>(o)) return std::string((const char*)a->data.data(), a->len);
+    return o ? jstr_val((u64)o) : std::string();
+}
+static std::string jesc(const std::string& s) { std::string o; for (char c : s) { if (c == '"' || c == '\\') o += '\\'; o += c; } return o; }
+
+static void iab_answer(int op, std::string list, std::string item, std::string chr, std::string region) {
+    u64 b = bundle_new();
+    bput(b, "LIST", bytes(list)); bput(b, "CHAR_ID", bytes(chr)); bput(b, "REGION_ID", bytes(region));
+    if (op == 10) {                                     // product details of {"content_id_list":[...]}
+        std::string js; size_t p = list.find('[');
+        while (p != std::string::npos && (p = list.find('"', p)) != std::string::npos) {
+            size_t e = list.find('"', p + 1); if (e == std::string::npos) break;
+            std::string id = jesc(list.substr(p + 1, e - p - 1)); p = e + 1;
+            js += (js.empty() ? "" : ",") + ("{\"productId\":\"" + id + "\",\"type\":\"inapp\",\"price\":\"Free\",\"price_amount_micros\":0,"
+                  "\"price_currency_code\":\"USD\",\"title\":\"" + id + "\",\"description\":\"" + id + "\"}");
+        }
+        bput(b, "O", 15); bput(b, "I", 1); bput(b, "R", bytes("{\"store_items\":[" + js + "]}"));
+    } else if (op == 11 || op == 12) {                  // no subscriptions
+        bput(b, "O", op + 5); bput(b, "I", op == 11 ? 1 : 2); bput(b, "R", bytes("{\"error\":-3}"));
+    } else {                                            // op 2: purchase
+        u64 now = (u64)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        std::string order = "OAC." + std::to_string(now), token = "oac-" + std::to_string(now);
+        std::string js = "{\"orderId\":\"" + order + "\",\"packageName\":\"com.gameloft.android.ANMP.GloftMMHM\",\"productId\":\"" + jesc(item) +
+                         "\",\"purchaseTime\":" + std::to_string(now) + ",\"purchaseState\":0,\"purchaseToken\":\"" + token + "\"}";
+        bput(b, "O", 6); bput(b, "I", 2); bput(b, "R", 2); bput(b, "TS", now);
+        bput(b, "ITEM", bytes(item)); bput(b, "SKU", bytes(item)); bput(b, "SHOP", bytes("googleplay"));
+        bput(b, "NTFY_ID", bytes(order + "|" + token)); bput(b, "TPCERT", bytes(js)); bput(b, "TPSIGN", bytes("oac"));
+    }
+    jni_call_native("Java_com_gameloft_android_ANMP_GloftMMHM_iab_InAppBilling_nativeSendData", (u64)jclass_get(P("iab/InAppBilling")), {b});
+}
+
+static void billing_register() {
+    const std::string B = "android/os/Bundle", Str = "Ljava/lang/String;";
+    auto put = [](JObject* o, const A& a) { o->fields[sarg(a, 0)] = a[1].i; return (u64)0; };
+    auto get = [](JObject* o, const A& a) { return bget((u64)o, sarg(a, 0)); };
+    for (const char* k : {"<init>", "clear"}) java_reg(B, k, "()V", [](JObject* o, const A&) { o->fields.clear(); return 0; });
+    java_reg(B, "containsKey", "(" + Str + ")Z", [](JObject* o, const A& a) { return (u64)o->fields.count(sarg(a, 0)); });
+    java_reg(B, "putString", "(" + Str + Str + ")V", put); java_reg(B, "putByteArray", "(" + Str + "[B)V", put);
+    java_reg(B, "putInt", "(" + Str + "I)V", put); java_reg(B, "putLong", "(" + Str + "J)V", put);
+    java_reg(B, "getString", "(" + Str + ")" + Str, get); java_reg(B, "getByteArray", "(" + Str + ")[B", get);
+    java_reg(B, "getInt", "(" + Str + ")I", get); java_reg(B, "getLong", "(" + Str + ")J", get);
+    java_reg(P("iab/InAppBilling"), "getData", "(Landroid/os/Bundle;)Landroid/os/Bundle;", [](JObject*, const A& a) {
+        u64 in = a[0].i, out = bundle_new(); int op = (int)bget(in, "O");
+        if (op == 13) bput(out, "R", 0);                                    // no tampering tools installed
+        else if (op == 8) bput(out, "R", bytes(""));
+        else if (op == 9) bput(out, "R", bytes("en_US@currency="));
+        else if (op == 2 || op == 10 || op == 11 || op == 12)
+            std::thread(iab_answer, op, bstr(in, "LIST"), bstr(in, "ITEM"), bstr(in, "CHAR_ID"), bstr(in, "REGION_ID")).detach();
+        if (op != 13) logf("billing: op %d %s%s", op, bstr(in, "ITEM").c_str(), bstr(in, "LIST").c_str());
+        return out;
+    });
+}
+
 static u64 jint_array(std::initializer_list<i32> v) { auto* a = jarray_new('I', v.size()); memcpy(a->data.data(), v.begin(), v.size() * 4); return (u64)a; }
 
 void java_register_all() {
-    prefs_load();
+    prefs_load(); billing_register();
     for (auto [f, v] : {std::pair{"MODEL", "PC"}, {"MANUFACTURER", "OaCPort"}, {"DEVICE", "pc"}, {"BRAND", "OaCPort"},
                         {"PRODUCT", "pc"}, {"BOARD", "pc"}, {"HARDWARE", "pc"}, {"FINGERPRINT", "oac/pc/pc:9/OAC/1:user/release-keys"},
                         {"SERIAL", "OACPC0001"}, {"ID", "OAC1"}, {"DISPLAY", "OAC1"}, {"CPU_ABI", "arm64-v8a"}, {"CPU_ABI2", ""},
