@@ -160,6 +160,18 @@ static void billing_register() {
     });
 }
 
+// The merchant window (libGame 4.2.5) opens when the goods list arrives, but only for a merchant that is in the
+// world (0x69294c). For a shop without an NPC the hero stands in: UI manager *0x1644628, selected NPC +0x950,
+// window +0x358 with its merchant at +0xd8; world *0x1644638, hero 0x2c3100(world), id at +8.
+static bool shop_window_prepare() {
+    u64 base = g_modules.empty() ? 0 : (u64)g_modules[0]->base, ui = base ? *(u64*)(base + 0x1644628) : 0;
+    u64 win = ui ? *(u64*)(ui + 0x358) : 0, world = base ? *(u64*)(base + 0x1644638) : 0;
+    u64 hero = win && world ? call_guest(base + 0x2c3100, {world}) : 0;
+    if (!hero) { logf("shop: the merchant window is not ready"); return false; }
+    *(u64*)(ui + 0x950) = 0; *(u64*)(win + 0xd8) = *(u64*)(hero + 8);
+    return true;
+}
+
 static u64 jint_array(std::initializer_list<i32> v) { auto* a = jarray_new('I', v.size()); memcpy(a->data.data(), v.begin(), v.size() * 4); return (u64)a; }
 
 void java_register_all() {
@@ -262,4 +274,12 @@ void java_register_all() {
     Jbool("InitPopUps", false);
     J("GetDeviceToken", "(I)I", [](JObject*, const A&) { return (u64)0; });
     Jstr("IsAppLaunchedFromPN", "");
+    // Nick's shop was a web page (offline now). The game's own merchant window takes its place: the private
+    // server sends the list when it gets the page's purchase message with no item.
+    J("openWebShop", "(IIIIII)V", [](JObject*, const A& a) {
+        logf("shop: openWebShop %d %d", (int)a[0].i, (int)a[5].i);
+        if (!shop_window_prepare()) return 0;
+        jni_call_native("Java_com_gameloft_android_ANMP_GloftMMHM_MainActivity_nativeSendNickBuyItem", (u64)jclass_get(P("MainActivity")), {0, 0, 0, 0, 0});
+        return 0; });
+    J("isWebShopPromo", "()I", [](JObject*, const A&) { return (u64)0; });
 }

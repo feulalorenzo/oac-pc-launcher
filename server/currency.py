@@ -3,7 +3,8 @@
 Hero Emblems: hero field 80 (seen in the "You are dead!" window with OAC_TEST_FIELDS; 1.3: 72).
 Runes (the diamond) belong to the account, not to a hero field: S->C 0x23 u32 balance (libGame 0x563924,
 "HandleRuneStoneCount"), the answer to C->S 0x26 u64 hero, sent when the store opens. The bag shows the
-balance of the web request getconsumedinfo (gllive.py), asked at login and each time the bag opens.
+balance of the web request getconsumedinfo (gllive.py), asked at login and each time the bag opens; the
+launcher also stores there the balance of 0x23, so the rune shop (merchants.py) updates after a purchase.
 
 How emblems are earned (the game sold them: our rule for playing alone, as in the 1.3 server):
   EMBLEMS_PER_QUEST for each quest done, EMBLEM_DROP_CHANCE of finding 1 on each monster killed.
@@ -19,7 +20,7 @@ import combat
 from common import log
 
 COPPER, EMBLEMS = 0, 8
-RUNES = "runes"      # kept on the account; no table prices anything in runes
+RUNES = "runes"      # kept on the account; prices: items col 103 (merchants.py)
 RUNE_COUNT = 0x23
 FIELDS = {EMBLEMS: 80}
 NAMES = {0: "copper", 8: "Hero Emblems", RUNES: "runes"}

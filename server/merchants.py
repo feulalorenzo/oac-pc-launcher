@@ -1,12 +1,20 @@
-"""Merchants for the 4.2.5 client: the goods list, buying and selling (copper only for now).
+"""Merchants for the 4.2.5 client: the goods list, buying and selling, and the rune shop.
 
 Client tables:
   creature_proto col 55             the NPC's sell programs, e.g. "121,118," (one per tab, max 4)
+  creature_proto col 70..73         name of each tab (String_Creature: "New", "Cons.", "Mount", "Other")
   creature_machant_sell_program_item  id, program, item, count, ...
   items col 8 / col 9               buy / sell price in copper
+  items col 103                     price in every other currency (the client multiplies it by the count)
+
+Rune shop ("Ubiquitous Nick"). The shop buttons of the 4.2.5 client and the NPCs with flag 0x100 open a web
+page (Java openWebShop, libGame 0x324448) that no longer exists. The older in-game shop is still in the
+tables: NPC 2612 with four tabs. The launcher answers openWebShop with an empty C->S 0x32d (the page's own
+purchase request: 5 u32) and the server sends that NPC's list, priced in runes (mode 5).
 
 Packets (the 1.3 ones + 0x15, from the item tip dlgGoodsDesc 0x3e3xxx and dlgSell 0x47xxxx):
-  S->C 0x32a (1.3 0x315)  u32 tabs; per tab: u32 title (0 = normal), u32 n, u32 mode (currency),
+  S->C 0x32a (1.3 0x315)  u32 tabs; per tab: u32 title (String_Creature id), u32 n, u32 mode
+                          (currency icon, libGame 0x369c8c: 0 money, 1..4, 5 runes, 6, 8, 9),
                           n x (u64 item, item data)
   C->S 0x326 (1.3 0x311)  u64 npc, u32 0, u32 position in the tab, u32 entry, u32 quantity: buy
   S->C 0x329 (1.3 0x314)  u32 result (0x6000 = done; libGame 0x55d71c: text 0x2c / 0x2d)
@@ -16,6 +24,7 @@ Tapping the merchant sends C->S 0x138 like any NPC: the server answers with the 
 """
 import struct
 
+import currency
 import items
 import loot
 import tables
@@ -27,7 +36,9 @@ for _r in tables.load("creature_machant_sell_program_item")[1]:
 PROTO = {r[0]: r for r in tables.load("creature_proto")[1]}
 LIST, BUY_RESULT, SELL_RESULT = 0x32a, 0x329, 0x327
 OK, FAIL = 0x6000, 0x6001
-COPPER = 0
+COPPER, RUNES = 0, 5       # mode of a tab
+C_PRICE = 103               # items: price when the mode is not COPPER
+RUNE_SHOP = 2612
 VENDOR_ID = 0x40000000      # ids of the goods: VENDOR_ID + program row
 
 
@@ -39,13 +50,17 @@ def programs(entry):
 
 
 def tabs(entry):
-    """[[program row, ...] per tab] of what the NPC sells (only items with an icon in this client)."""
+    """[(title, [program row, ...]) per tab] of what the NPC sells (only items with an icon in this client)."""
     out = []
-    for pr in programs(entry):
+    for i, pr in enumerate(programs(entry)):
         rows = [r for r in PROGRAM_ITEMS.get(pr, []) if r[2] in items.ITEMS and items.has_icon(r[2])]
         if rows:
-            out.append(rows)
+            out.append((PROTO[entry][70 + i] or 0, rows))
     return out
+
+
+def mode(entry):
+    return RUNES if entry == RUNE_SHOP else COPPER
 
 
 def is_merchant(entry):
@@ -55,8 +70,8 @@ def is_merchant(entry):
 def list_packet(entry):
     ts = tabs(entry)
     d = struct.pack("<I", len(ts))
-    for tab in ts:
-        d += struct.pack("<III", 0, len(tab), COPPER)
+    for title, tab in ts:
+        d += struct.pack("<III", title, len(tab), mode(entry))
         for i, r in enumerate(tab):
             it = {"id": VENDOR_ID + r[0], "entry": r[2], "count": max(r[3], 1), "slot": i}
             d += struct.pack("<Q", items.guid(it)) + items.data(it)
@@ -66,33 +81,39 @@ def list_packet(entry):
 class Merchant:
     def __init__(self, s):
         self.s = s
+        self.entry = None       # merchant whose list is on screen
 
-    def open(self, cr):
-        ts = tabs(cr.entry)
-        log(f"GS merchant {cr.entry}: programs {programs(cr.entry)}, {sum(map(len, ts))} goods")
-        self.s.send(LIST, list_packet(cr.entry))
+    def open(self, entry):
+        self.entry = entry
+        log(f"GS merchant {entry}: programs {programs(entry)}, {sum(len(t) for _, t in tabs(entry))} goods")
+        if mode(entry) == RUNES:
+            currency.send_runes(self.s)
+        self.s.send(LIST, list_packet(entry))
 
     def on_buy(self, npc, pos, entry, n):
         cr = getattr(self.s, "creatures", {}).get(npc)
-        found = [(i, r) for t in (tabs(cr.entry) if cr else []) for i, r in enumerate(t) if r[2] == entry]
+        shop = self.entry if self.entry == RUNE_SHOP or cr is None else cr.entry
+        found = [(i, r) for _, t in (tabs(shop) if shop else []) for i, r in enumerate(t) if r[2] == entry]
         r = next((r for i, r in found if i == pos), found[0][1] if found else None)
         if r is None:
             log(f"GS buy: {entry} not sold here")
             self.s.send(BUY_RESULT, struct.pack("<I", FAIL))
             return
         count = max(r[3], 1) * max(n, 1)
-        price = items.ITEMS[entry][items.C_BUY] * count
-        if loot.money(self.s.hero) < price:
-            log(f"GS buy {items.name(entry)}: needs {price} copper")
+        runes = mode(shop) == RUNES
+        cur = currency.RUNES if runes else currency.COPPER
+        price = items.ITEMS[entry][C_PRICE if runes else items.C_BUY] * count
+        if currency.get(self.s.hero, cur) < price or (runes and price <= 0):
+            log(f"GS buy {items.name(entry)}: needs {price} {currency.name(cur)}")
             self.s.send(BUY_RESULT, struct.pack("<I", FAIL))
             return
         if not items.give(self.s, entry, count):
             log(f"GS buy {items.name(entry)}: bag full")
             self.s.send(BUY_RESULT, struct.pack("<I", FAIL))
             return
-        loot.give_money(self.s, -price)
+        currency.give(self.s, cur, -price, items.name(entry))
         self.s.send(BUY_RESULT, struct.pack("<I", OK))
-        log(f"GS bought {items.name(entry)} x{count} for {price} copper")
+        log(f"GS bought {items.name(entry)} x{count} for {price} {currency.name(cur)}")
 
     def on_sell(self, npc, pos, item_id):
         c = self.s.hero

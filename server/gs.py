@@ -803,7 +803,7 @@ def on_merchant(s, p):
     creature proto has flag 0x100 (+0x658): answer with the goods list."""
     cr = getattr(s, "creatures", {}).get(struct.unpack_from("<Q", p)[0]) if len(p) >= 8 else None
     if cr is not None and merchants.is_merchant(cr.entry):
-        merchants.of(s).open(cr)
+        merchants.of(s).open(cr.entry)
 
 
 @handler(0x326)
@@ -813,6 +813,13 @@ def on_buy(s, p):
         return
     npc, _, pos, entry, n = struct.unpack_from("<QIIII", p)
     merchants.of(s).on_buy(npc, pos, entry, n)
+
+
+@handler(0x32d)
+def on_nick_shop(s, p):
+    """C->S 0x32d: 5 u32, a purchase from the old web shop. The launcher sends it empty when the game opens it."""
+    if getattr(s, "hero", None) is not None:
+        merchants.of(s).open(merchants.RUNE_SHOP)
 
 
 @handler(0x328)

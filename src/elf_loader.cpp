@@ -157,6 +157,14 @@ bool elf_load(const std::string& path, LoadedModule& m, const ImportResolver& re
         if (*at == 0x34000220u) *at = 0x14000011u;
         else logf("elf: store signature check not found, rune purchases will fail");
     }
+    // The merchant window shows the rune balance of the last web request (0x165456c), so it did not change after
+    // a purchase. S->C 0x23 brings the new balance (w19) but only logs it: store it instead of the printf.
+    if (m.size > 0x165456c) {
+        static const u32 was[4] = {0xd00060e0u, 0x91163000u, 0x2a1303e1u, 0x97f3441du}, now[4] = {0xb0008788u, 0xb9056d13u, 0xd503201fu, 0xd503201fu};   // adrp x8; str w19; nop; nop
+        u32* at = reinterpret_cast<u32*>(m.base + 0x563950);
+        if (!memcmp(at, was, sizeof was)) memcpy(at, now, sizeof now);
+        else logf("elf: rune balance handler not found");
+    }
     if (hook_area) install_hooks(m, hook_area);
     g_modules.push_back(&m);
     logf("elf: loaded %s at %p (size %zx, %zu exports, %zu init)", path.c_str(), m.base, m.size, m.exports.size(), m.init_array.size());
