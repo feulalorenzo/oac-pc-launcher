@@ -22,6 +22,7 @@ import random
 import struct
 import time
 
+import auras
 import castfx
 import players
 import tables
@@ -206,14 +207,14 @@ class Fight:
         cr = self.cr
         cr.attack_ms, cr.dmg = self.base_attack_ms, self.base_dmg
         if self.enraged:
-            self.s.send(0x2b8, struct.pack("<QQII", cr.guid, cr.guid, self.enrage_spell, 0))
+            auras.remove(self.s, cr.guid, cr.guid, self.enrage_spell)
         self.despawn_adds()
         log(f"boss: {name(cr)} resets")
 
     def on_death(self):
         shout(self.s, self.cr, "death")
         if self.enraged:
-            self.s.send(0x2b8, struct.pack("<QQII", self.cr.guid, self.cr.guid, self.enrage_spell, 0))
+            auras.remove(self.s, self.cr.guid, self.cr.guid, self.enrage_spell)
         self.despawn_adds()
         self.cr.attack_ms, self.cr.dmg = self.base_attack_ms, self.base_dmg
         log(f"boss: {name(self.cr)} defeated")
@@ -265,7 +266,7 @@ class Fight:
             self.enraged = True
             cr.attack_ms = max(800, int(cr.attack_ms * 0.7))
             cr.dmg = (int(cr.dmg[0] * 1.3), int(cr.dmg[1] * 1.3))
-            self.s.send(0x2b6, struct.pack("<QQIIIIBII", cr.guid, cr.guid, self.enrage_spell, 0, 600000, 0, 0, 1, 0))
+            auras.add(self.s, cr.guid, cr.guid, self.enrage_spell, 600000)
             yell(self.s, cr, f"{name(cr)} becomes enraged!")
             log(f"boss: {name(cr)} enraged")
         elif action == "stronger":
@@ -351,7 +352,7 @@ class Fight:
         self.anim(ab["spell"])
         secs, every = 10, 2
         g = self.c.hero_guid()
-        self.s.send(0x2b6, struct.pack("<QQIIIIBII", g, self.cr.guid, ab["spell"], 0, secs * 1000, 0, 0, 1, 0))
+        auras.add(self.s, g, self.cr.guid, ab["spell"], secs * 1000)
         log(f"boss: {self.sname(ab)} on the hero")
         asyncio.ensure_future(self.dot_ticks(ab, secs, every))
 
@@ -366,7 +367,7 @@ class Fight:
                 if self.c.dead:
                     return
         finally:
-            self.s.send(0x2b8, struct.pack("<QQII", g, g, ab["spell"], 0))
+            auras.remove(self.s, g, g, ab["spell"])
 
     def sname(self, ab):
         import skills

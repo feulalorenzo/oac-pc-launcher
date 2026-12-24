@@ -246,6 +246,10 @@ class Cooldowns:
         r = SPELLS.get(spell)
         return (-r[29] or spell) if r else spell
 
+    def sharing(self, key):
+        """The spells of the hero that this cooldown stops."""
+        return [key] if key > 0 else [x for x in skills.known(self.s.hero) if self.key(x) == key]
+
     def left(self, spell):
         """Seconds before the spell can be cast again."""
         r = SPELLS.get(spell)
@@ -269,7 +273,8 @@ class Cooldowns:
         cd = talents.modify(c, spell, talents.COOLDOWN, int(r[17] or 0))
         if cd > 0:
             self.until[self.key(spell)] = time.monotonic() + cd / 1000
-            castfx.cooldown(self.s, spell, cd, r[29])
+            for x in {spell, *self.sharing(self.key(spell))}:
+                castfx.cooldown(self.s, x, cd)
 
     def show(self):
         """The cooldowns still running, for a client that has just loaded a map."""
@@ -278,13 +283,13 @@ class Cooldowns:
             if end <= now:
                 del self.until[k]
                 continue
-            sp = k if k > 0 else next((x for x in skills.known(self.s.hero) if self.key(x) == k), None)
-            if sp:
-                castfx.cooldown(self.s, sp, int((end - now) * 1000), -k if k < 0 else 0)
+            for x in self.sharing(k):
+                castfx.cooldown(self.s, x, int((end - now) * 1000))
 
     def clear(self):
         """All of them end now (arena, battlefield)."""
         for k in self.until:
-            castfx.ready(self.s, k, -k if k < 0 else 0)
+            for x in self.sharing(k):
+                castfx.ready(self.s, x)
         self.until.clear()
         self.gcd = 0.0

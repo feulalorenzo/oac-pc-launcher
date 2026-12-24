@@ -11,8 +11,9 @@ description, spell_effect col 22):
                            while the aura lasts (buffs, talents.mods)
 Icons (4.2.5):
   S->C 0x2b6 AURA_ADD (0x557d70 -> 0x3053c0)  u64 unit, u64 caster, u32 spell, u32 0, u32 ms,
-             u32 0, u8 0, u32 1, u32 0   (1.3 0x291 plus a last u32)
-  S->C 0x2b8 AURA_REMOVE (0x557e70)  u64 caster, u64 unit, u32 spell, u32 0   (1.3 0x293)
+             u32 0, u8 0, u32 1, f32 size of the unit from now on   (1.3 0x291 plus the size)
+  S->C 0x2b8 AURA_REMOVE (0x557e70)  u64 caster, u64 unit, u32 spell, f32 size   (1.3 0x293)
+             the size goes in field 51 (creatures: with 0 they disappear) or 55 (heroes: 0 as in gs.unit_data)
 """
 import asyncio
 import struct
@@ -20,6 +21,7 @@ import time
 
 import pvp
 import tables
+import world
 from common import log
 
 SPELLS = {r[0]: r for r in tables.load("spell_new")[1]}
@@ -35,6 +37,22 @@ UNLIMITED = 9999999      # Energy Field base: not a shield, a change of the dama
 def aura_effects(spell):
     r = SPELLS.get(spell)
     return [EFFECTS[e] for e in (r[33:38] if r else []) if e in EFFECTS and EFFECTS[e][6] == 1]
+
+
+def size(s, unit):
+    """The size of a unit for the aura packets."""
+    if unit >> 32 != world.CREATURE_TYPE:
+        return 0.0
+    cr = s.creatures.get(unit)
+    return cr.size if cr is not None else 1.0
+
+
+def add(s, unit, caster, spell, ms):
+    s.send(AURA_ADD, struct.pack("<QQIIIIBIf", unit, caster, spell, 0, int(ms), 0, 0, 1, size(s, unit)))
+
+
+def remove(s, unit, caster, spell):
+    s.send(AURA_REMOVE, struct.pack("<QQIf", caster, unit, spell, size(s, unit)))
 
 
 def self_buff(spell):
@@ -90,7 +108,7 @@ class Auras:
         self.s.send(MODEL, struct.pack("<QIB", self.s.hero_guid, model, 0 if morph else 1))
 
     def show(self, unit, spell, ms):
-        self.s.send(AURA_ADD, struct.pack("<QQIIIIBII", unit, self.s.hero_guid, spell, 0, int(ms), 0, 0, 1, 0))
+        add(self.s, unit, self.s.hero_guid, spell, ms)
 
     def show_on(self, cr, spell, ms):
         if isinstance(cr, pvp.Rival):
@@ -99,13 +117,14 @@ class Auras:
             self.show(cr.guid, spell, ms)
 
     def hide(self, unit, spell):
-        self.s.send(AURA_REMOVE, struct.pack("<QQII", self.s.hero_guid, unit, spell, 0))
+        remove(self.s, unit, self.s.hero_guid, spell)
 
     def apply(self, spell, cr, level):
         """Effects over time of a spell that just landed (cr = its target, if any)."""
         r = SPELLS.get(spell)
         if r is None or r[31] <= 0:
             return
+        import chase
         import talents
         hero = self.s.hero
         dur = talents.modify(hero, spell, talents.DURATION, r[31])
@@ -123,9 +142,12 @@ class Auras:
                 else:
                     pvp.slow(self.s.combat, cr, spell, int(base or CHILL_PCT), dur / 1000)
             elif k == "slow":
-                on_cr = on_cr or cr is not None      # monsters do not walk: only the icon
+                if cr is not None:
+                    cr.slowed = (time.monotonic() + dur / 1000, int(base or CHILL_PCT))      # chase.py
+                    on_cr = True
             elif k == "disable" and cr is not None:
                 cr.disabled_until = time.monotonic() + dur / 1000
+                chase.halt(cr)
                 on_cr = True
                 log(f"GS   {r[3]}: creature {cr.guid & 0xffffffff} stunned for {dur / 1000:.0f} s")
             elif k == "hot" and base > 0:
@@ -169,14 +191,14 @@ class Auras:
         """Another player slows the hero down (pvp.slow)."""
         import mounts
         self.slows[spell] = (time.monotonic() + secs, pct)
-        self.s.send(AURA_ADD, struct.pack("<QQIIIIBII", self.s.hero_guid, caster, spell, 0, int(secs * 1000), 0, 0, 1, 0))
+        add(self.s, self.s.hero_guid, caster, spell, secs * 1000)
         mounts.of(self.s).send_speed()
 
         async def end():
             await asyncio.sleep(secs)
             if self.slows.get(spell, (0,))[0] <= time.monotonic() + 0.05:
                 self.slows.pop(spell, None)
-                self.s.send(AURA_REMOVE, struct.pack("<QQII", caster, self.s.hero_guid, spell, 0))
+                remove(self.s, self.s.hero_guid, caster, spell)
                 mounts.of(self.s).send_speed()
         self.spawn(end())
 

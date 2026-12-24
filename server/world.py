@@ -19,6 +19,7 @@ SOLO_BOSS_HP, SOLO_BOSS_DMG = 0.25, 0.15
 
 _proto = {r[0]: r for r in tables.load("creature_proto")[1]}
 _appearance = {r[0]: r for r in tables.load("creature_appearance")[1]}
+_looks = {r[0]: r for r in tables.load("creaturedisplayinfo")[1]}
 _spawns = [r for r in tables.load("creature_spawns")[1] if r[0] not in lostbosses.OUT] + lostbosses.rows()
 
 
@@ -44,7 +45,6 @@ class Creature:
         self.level = p[4] if p else 1
         self.max_hp = (p[7] + p[8]) // 2 if p and p[8] else 50
         self.hp = self.max_hp
-        self.scale = p[10] if p and p[10] > 0 else 1.0   # creature_proto col 10
         self.attack_ms = p[12] if p and p[12] else 2000   # col 12: time between two attacks
         self.dmg = (p[14], p[15]) if p and p[15] else (2, 4)   # col 14/15: min/max damage
         # the oac-global database gives the damage of a hit for each monster (about col 14/15 x the
@@ -88,6 +88,12 @@ class Creature:
     def guid(self):
         return (CREATURE_TYPE << 32) | self.id
 
+    @property
+    def size(self):
+        """How big the client draws it: at creation it takes creaturedisplayinfo col 3 (%), whatever the field says."""
+        r = _looks.get(self.display)
+        return r[3] / 100 if r and r[3] > 0 else 1.0
+
     def data(self):
         """Data after the object id in packet 0x94 (libGame 0x2c3afc)."""
         f = [0] * 0x34
@@ -98,7 +104,7 @@ class Creature:
         f[7], f[8] = self.hp, self.max_hp
         f[19] = fl(3.0)
         f[21] = fl(3.0)
-        f[51] = fl(self.scale)   # model scale (1.3: field 50; here shifted by one, to be checked)
+        f[51] = fl(self.size)    # model size (1.3: field 50), also in the aura packets
         x, y, z = self.pos
         o = self.facing
         d = struct.pack("<IQ6fI", self.map, 0, x, y, z, math.sin(o), 0.0, -math.cos(o), 0)  # 0x2c6cb0

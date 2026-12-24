@@ -357,12 +357,12 @@ class Combat:
         self.interrupt("stunned")
         self.stun_icon = (by.guid, spell)
         g = self.hero_guid()
-        self.s.send(auras.AURA_ADD, struct.pack("<QQIIIIBII", g, by.guid, spell, 0, int(secs * 1000), 0, 0, 1, 0))
+        auras.add(self.s, g, by.guid, spell, secs * 1000)
         log(f"GS the hero is stunned for {secs:.1f} s ({spell})")
 
         async def wake():
             await asyncio.sleep(secs)
-            self.s.send(auras.AURA_REMOVE, struct.pack("<QQII", by.guid, g, spell, 0))
+            auras.remove(self.s, g, by.guid, spell)
         self.auras.spawn(wake())
 
     def hero_died(self, killer):

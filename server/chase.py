@@ -115,6 +115,18 @@ def lost(fight, cr):
     return flat(cr.pos, cr.home) > (BOSS_LEASH if bosses.is_boss(cr) else LEASH) or flat(cr.pos, s.hero["pos"]) > LEASH
 
 
+def speed(cr):
+    """Slower under a chill (auras.py)."""
+    end, pct = getattr(cr, "slowed", (0, 0))
+    return SPEED * max(0.1, 1 - pct / 100) if end > time.monotonic() else SPEED
+
+
+def halt(cr):
+    """Stunned on the way: it stops where it is."""
+    if cr in world.AWAY:
+        walk(cr, cr.pos, SPEED)
+
+
 async def step(fight, cr):
     """One step towards the hero. False: the monster gives up."""
     if lost(fight, cr):
@@ -123,11 +135,12 @@ async def step(fight, cr):
     d = flat(cr.pos, hero)
     f = max(0.0, d - STOP) / d if d > 0.01 else 0.0
     dest = tuple(a + (b - a) * f for a, b in zip(cr.pos, hero))
-    walk(cr, dest, SPEED)
+    v = speed(cr)
+    walk(cr, dest, v)
     t = time.monotonic()
     await asyncio.sleep(TICK)
     if not cr.dead:
-        advance(cr, dest, SPEED * (time.monotonic() - t))
+        advance(cr, dest, v * (time.monotonic() - t))
     return True
 
 
