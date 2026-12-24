@@ -36,16 +36,18 @@ static std::string hosts_for(const std::string& ip) {
     return "*.gameloft.com " + ip + "\ngameloft.com " + ip + "\nport 80 8080\nport 443 8443\n";
 }
 
-// first line of gamedata/server.txt that is not empty nor a comment
-static std::string server_address(const std::string& root) {
+// lines of gamedata/server.txt that are not empty nor a comment: the first server that answers is used (a PC
+// in the same house as the server may reach it only by its address at home)
+static std::vector<std::string> server_addresses(const std::string& root) {
     std::ifstream f(fs::u8path(root + "/server.txt"));
+    std::vector<std::string> out;
     std::string ln;
     while (std::getline(f, ln)) {
         if (ln.compare(0, 3, "\xef\xbb\xbf") == 0) ln.erase(0, 3);   // Notepad
         size_t a = ln.find_first_not_of(" \t\r"), b = ln.find_last_not_of(" \t\r");
-        if (a != std::string::npos && ln[a] != '#') return ln.substr(a, b - a + 1);
+        if (a != std::string::npos && ln[a] != '#') out.push_back(ln.substr(a, b - a + 1));
     }
-    return {};
+    return out;
 }
 
 // does the server's HTTPS port answer within some seconds?
@@ -80,29 +82,33 @@ bool remote_server(const std::string& root, bool& used, std::string& error) {
     std::error_code ec;
     used = false;
     if (fs::exists(fs::u8path(root + "/hosts.txt"), ec)) return true;    // the redirects written by hand win
-    std::string addr = server_address(root);
-    if (addr.empty()) return true;
+    auto addrs = server_addresses(root);
+    if (addrs.empty()) return true;
     used = true;
 #ifdef _WIN32
     WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd);
 #endif
-    addrinfo hints{}, *res = nullptr;
-    hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(addr.c_str(), nullptr, &hints, &res) != 0 || !res) {
-        error = "The server \"" + addr + "\" was not found.\nCheck your connection and the address in gamedata/server.txt.";
-        return false;
-    }
-    in_addr ip = ((sockaddr_in*)res->ai_addr)->sin_addr;
-    freeaddrinfo(res);
-    char text[INET_ADDRSTRLEN] = "";
-    inet_ntop(AF_INET, &ip, text, sizeof text);
-    logf("remote server: %s (%s)", addr.c_str(), text);
-    if (!reachable(ip)) {
+    for (auto& addr : addrs) {
+        addrinfo hints{}, *res = nullptr;
+        hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
+        if (getaddrinfo(addr.c_str(), nullptr, &hints, &res) != 0 || !res) {
+            logf("remote server: %s not found", addr.c_str());
+            if (error.empty()) error = "The server \"" + addr + "\" was not found.\nCheck your connection and the address in gamedata/server.txt.";
+            continue;
+        }
+        in_addr ip = ((sockaddr_in*)res->ai_addr)->sin_addr;
+        freeaddrinfo(res);
+        char text[INET_ADDRSTRLEN] = "";
+        inet_ntop(AF_INET, &ip, text, sizeof text);
+        bool ok = reachable(ip);
+        logf("remote server: %s (%s)%s", addr.c_str(), text, ok ? "" : " does not answer");
+        if (ok) {
+            g_default_hosts = hosts_for(text);      // an address, not the name: the ports are changed only for addresses
+            return true;
+        }
         error = "The server \"" + addr + "\" does not answer.\nIt may be closed for a moment: try again later.";
-        return false;
     }
-    g_default_hosts = hosts_for(text);      // an address, not the name: the ports are changed only for addresses
-    return true;
+    return false;
 }
 
 static std::string find_server(const std::string& exe_dir) {

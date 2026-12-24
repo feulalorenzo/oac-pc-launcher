@@ -7,7 +7,7 @@ Wants=network-online.target
 User=oac
 WorkingDirectory=/opt/oac-server
 Environment=OAC_LISTEN=0.0.0.0 OAC_LOG=brief PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 -E -s /opt/oac-server/server.py
+ExecStart=/usr/bin/env python3 -E -s /opt/oac-server/server.py
 Restart=always
 RestartSec=5
 TimeoutStopSec=30

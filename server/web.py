@@ -130,13 +130,15 @@ def log_request(req, headers, body):
 
 
 TLS_CTX = None
+START_TLS = hasattr(asyncio.StreamWriter, "start_tls")       # Python 3.11; before, start_server does it
 
 
 async def handle_https(reader, writer, port):
     """TLS done by hand (start_tls) so that handshake errors can be logged."""
     peer = writer.get_extra_info("peername")
     try:
-        await asyncio.wait_for(writer.start_tls(TLS_CTX), 15)
+        if START_TLS:
+            await asyncio.wait_for(writer.start_tls(TLS_CTX), 15)
     except Exception as e:  # noqa: BLE001
         log(f"WEB https:{port} {peer}: TLS handshake failed ({e!r})")
         try:
@@ -249,7 +251,8 @@ async def start_web(host=LISTEN):
         pass
     global TLS_CTX
     TLS_CTX = ctx
-    servers = [await asyncio.start_server(guard.guarded(lambda r, w: handle_https(r, w, HTTPS_PORT)), host, HTTPS_PORT),
+    servers = [await asyncio.start_server(guard.guarded(lambda r, w: handle_https(r, w, HTTPS_PORT)), host, HTTPS_PORT,
+                                          ssl=None if START_TLS else ctx),
                await asyncio.start_server(guard.guarded(lambda r, w: handle_http(r, w, "http", HTTP_PORT)), host, HTTP_PORT)]
     for p in EXTRA_HTTP_PORTS:
         servers.append(await asyncio.start_server(guard.guarded(lambda r, w, p=p: handle_http(r, w, "http", p)), host, p))

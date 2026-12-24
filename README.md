@@ -69,7 +69,7 @@ not check it). See [server/README.md](server/README.md) for the protocol notes.
 
 To play on a server that is always on, write its address (or name) in `gamedata/server.txt`: the
 launcher then starts none of its own. `./package-server.sh` makes the package for that machine
-(any Linux with Python 3.12, x86 or ARM) and `SERVER=<address> ./package.sh` the players' ones: see
+(any Linux with systemd and Python 3.10, x86 or ARM) and `SERVER=<address> ./package.sh` the players' ones: see
 [dist-files/SERVER.txt](dist-files/SERVER.txt).
 
 To redirect the hosts by hand instead, put a `gamedata/hosts.txt` (see `dist-files/hosts.txt.example`)

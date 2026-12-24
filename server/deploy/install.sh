@@ -1,5 +1,6 @@
 #!/bin/sh
-# Installs or updates the server on a Linux machine with systemd (Ubuntu 24.04, Debian 13; x86 or ARM):
+# Installs or updates the server on a Linux machine with systemd and Python 3.10 or later (Ubuntu and Mint
+# since 2022, Debian 12, Fedora, Arch...; x86 or ARM):
 #   sudo ./install.sh
 # It goes in /opt/oac-server, runs as the user "oac", starts with the machine and again if it falls.
 # Accounts and characters (data/), certs/ and backups/ of an installed server are never touched; those in
@@ -10,11 +11,16 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 DEST=/opt/oac-server
 PORTS="8080 8443 9001 9002 20001"
 
-command -v python3 >/dev/null || { apt-get update && apt-get install -y python3; }
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "Python 3.12 or later is needed (Ubuntu 24.04, Debian 13)."; exit 1; }
+[ -d /run/systemd/system ] || [ -n "$OAC_NO_SYSTEMD_CHECK" ] || { echo "This Linux does not use systemd: start server/server.py by hand."; exit 1; }
+command -v python3 >/dev/null || { echo "Python 3 is missing: install it with the package manager (python3)."; exit 1; }
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "Python 3.10 or later is needed, this is $(python3 -V)."; exit 1; }
 [ -f "$SRC/server/tables.bin" ] || { echo "server/tables.bin is missing: make the package with package-server.sh."; exit 1; }
 
-id oac >/dev/null 2>&1 || useradd --system --home-dir "$DEST" --shell /usr/sbin/nologin oac
+# does it all load with the Python of this machine? Before touching the server that is running
+(cd "$SRC/server" && python3 -E -s -c "import gs, web, services, store") || { echo "The server does not start with $(python3 -V): nothing was changed."; exit 1; }
+rm -rf "$SRC/server/logs"
+
+id oac >/dev/null 2>&1 || useradd --system --home-dir "$DEST" --shell "$(command -v nologin || echo /bin/false)" oac
 systemctl stop oac-server 2>/dev/null || true
 mkdir -p "$DEST/tools"
 rm -f "$DEST"/*.py
@@ -34,6 +40,9 @@ systemctl start oac-server
 # the machine's own firewall; the provider's one is opened from its web site
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
     for p in $PORTS; do ufw allow "$p/tcp" >/dev/null; done
+elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+    for p in $PORTS; do firewall-cmd --quiet --permanent --add-port="$p/tcp"; done
+    firewall-cmd --quiet --reload
 elif command -v iptables >/dev/null && iptables -S INPUT 2>/dev/null | grep -Eq -- "-j (REJECT|DROP)|-P INPUT DROP"; then
     # Oracle Cloud's Ubuntu images come with everything closed but SSH
     for p in $PORTS; do
@@ -48,7 +57,7 @@ fi
 
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
     if python3 -c 'import socket; [socket.create_connection(("127.0.0.1", p), 1) for p in (8080, 8443, 9001, 9002, 20001)]' 2>/dev/null; then
-        echo "The server is running. Open TCP ports $PORTS on the provider's firewall too."
+        echo "The server is running. Open TCP ports $PORTS on the router (or the provider's firewall) too."
         exit 0
     fi
     sleep 2
