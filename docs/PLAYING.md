@@ -76,13 +76,22 @@ you use nowhere else: like the original, the game's connection is not encrypted.
 
 ## Controls
 
-| Input | Effect |
+**F11 shows all the keys and changes them**: click an action, or a place of the bar on the right, then press the new key.
+
+| Default keys | Effect |
 |---|---|
-| Mouse click / drag | tap / swipe, as with a finger; drag turns the camera |
-| WASD or arrow keys | move the hero |
-| Space | jump |
-| Mouse wheel | camera closer or farther |
-| Keyboard | types in the game's text fields, Enter confirms |
+| Mouse click / drag / wheel | tap / swipe, as with a finger; drag turns the camera; the wheel moves it closer or farther |
+| WASD or arrow keys, Space, R | move the hero, jump, walk by itself |
+| C, I, L, K, O, H, P, F12 | character, bag, quests, spells, social, activities, team, options |
+| M, G, U, J, Y, N, T | map, guild, dungeons, league, events, daily bonus, shop |
+| Tab, Shift+Tab, X, E | next enemy, next friend, no target, talk to or loot the target |
+| 1-6 | the spells of the wheel |
+| V, Shift+V | opens the bar on the right (drag spells and items there), turns its page |
+| 7 8 9 0 - =, Shift+1 to Shift+=, F1-F10 | the 28 places of that bar, also while it is closed |
+| Enter | chat: write at once, Enter sends |
+| Esc | closes the window on top |
+
+Where the game asks for text a box shows what you write: Enter confirms, Esc cancels, Tab shows the password.
 
 ## If something goes wrong
 

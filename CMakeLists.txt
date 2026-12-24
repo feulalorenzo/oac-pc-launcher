@@ -29,7 +29,7 @@ endif()
 
 add_executable(oac
     src/main.cpp src/cpu.cpp src/elf_loader.cpp src/format.cpp src/hle_libc.cpp src/hle_abi.cpp src/hle_win.cpp src/hle_stdio.cpp
-    src/hle_pthread.cpp src/hle_gles.cpp src/hle_android.cpp src/hle_sles.cpp src/jni.cpp src/java.cpp src/platform.cpp src/local_server.cpp
+    src/hle_pthread.cpp src/hle_gles.cpp src/hle_android.cpp src/hle_sles.cpp src/jni.cpp src/java.cpp src/platform.cpp src/keys.cpp src/overlay.cpp src/local_server.cpp
     ${MINIZ_DIR}/miniz.c)
 target_include_directories(oac PRIVATE src ${MINIZ_DIR} ${DYNARMIC_DIR}/src ${SDL2_INCLUDE})
 target_compile_options(oac PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_SOURCE_DIR}/src/prelude.h>" -Wno-deprecated-declarations)

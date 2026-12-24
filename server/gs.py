@@ -841,12 +841,14 @@ def on_travel_go(s, p):
 
 @handler(0x242)
 def on_bar_button(s, p):
-    """C->S 0x242: u32 button, u32 spell, u8, u16 (a spell dragged on the bar)."""
+    """C->S 0x242: u32 button, u32 spell, u8, u16 (a spell or an item dragged on a bar)."""
     if getattr(s, "hero", None) is None or len(p) < 8:
         return
     button, spell = struct.unpack_from("<II", p)
-    if skills.set_button(s.hero, button, spell):
-        log(f"GS bar: button {button + 1} = {skills.name(spell) if spell else '-'}")
+    item, extra = struct.unpack_from("<BH", p, 8) if len(p) >= 11 else (0, 0)
+    if skills.set_button(s.hero, button, spell, item, extra):
+        what = f"item {spell}" if item else skills.name(spell) if spell else "-"
+        log(f"GS bar: {'button' if button < 6 else 'shortcut'} {button + 1 if button < 6 else button - 5} = {what}")
 
 
 @handler(0x29b)

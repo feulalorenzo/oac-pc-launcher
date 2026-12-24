@@ -9,6 +9,8 @@
 #endif
 #include "hle.h"
 #include "jni.h"
+#include "keys.h"
+#include "overlay.h"
 #include <SDL.h>
 #include <chrono>
 #include <mutex>
@@ -35,11 +37,12 @@ void platform_get_size(int& w, int& h) { w = g_gw; h = g_gh; }
 // isKeyboardRequired / getKeyboardText, and gets onKeyboardFinish(text) on Enter.
 static std::mutex g_kb_m;
 static bool g_kb_active = false, g_kb_ret = false, g_kb_pw = false, g_kb_finish = false;
+static bool g_kb_show = false;   // password in clear (Tab)
 static int g_kb_max = 250;
-static std::string g_kb_text;
+static std::string g_kb_text, g_kb_before;   // the text being written; the one the field had
 void platform_kb_open(int maxlen, bool password) {
     std::lock_guard<std::mutex> lk(g_kb_m);
-    if (!g_kb_active) { g_kb_active = true; g_kb_ret = false; g_kb_max = maxlen > 0 ? maxlen : 250; }
+    if (!g_kb_active) { g_kb_active = true; g_kb_ret = false; g_kb_show = false; g_kb_max = maxlen > 0 ? maxlen : 250; g_kb_before = g_kb_text; }
     g_kb_pw = password;
     logf("keyboard open (max %d%s)", g_kb_max, password ? ", password" : "");
     SDL_StartTextInput();
@@ -65,6 +68,24 @@ static void kb_type(const char* utf8) {
         if ((unsigned char)*p >= 0x20 && (unsigned char)*p < 0x7f && (int)g_kb_text.size() < g_kb_max) g_kb_text += *p;
 }
 static void kb_backspace() { std::lock_guard<std::mutex> lk(g_kb_m); if (g_kb_active && !g_kb_text.empty()) g_kb_text.pop_back(); }
+static void kb_cancel() { std::lock_guard<std::mutex> lk(g_kb_m); if (g_kb_active) { g_kb_text = g_kb_before; g_kb_ret = true; g_kb_finish = true; } }
+// The game shows the text only when it is finished (Android drew its own box over it): this is that box.
+static void kb_draw() {
+    std::string t; bool pw, clear; int max;
+    { std::lock_guard<std::mutex> lk(g_kb_m); if (!g_kb_active) return; t = g_kb_text; pw = g_kb_pw; clear = g_kb_show; max = g_kb_max; }
+    std::string count = std::to_string(t.size()) + " / " + std::to_string(max);
+    if (pw && !clear) t.assign(t.size(), '*');
+    const float size = 26, w = 900, x = 190;
+    std::vector<std::string> rows{""};   // long texts: the last three rows
+    for (char ch : t) { if (overlay_text_width(size, rows.back() + ch) > w - 50) rows.push_back(""); rows.back() += ch; }
+    if (rows.size() > 3) rows.erase(rows.begin(), rows.end() - 3);
+    float h = 34 * (float)rows.size() + 16, y = 672 - h;
+    overlay_rect(x - 4, y - 4, w + 8, h + 42, 0x2a1c10f8); overlay_rect(x, y, w, h, 0xf3e6c4ff);
+    for (size_t i = 0; i < rows.size(); i++) overlay_text(x + 14, y + 8 + 34 * (float)i, size, 0x2a1408ff, rows[i]);
+    if (SDL_GetTicks() / 500 % 2 == 0) overlay_rect(x + 15 + overlay_text_width(size, rows.back()), y + h - 40, 3, 30, 0x2a1408ff);
+    overlay_text(x + 8, y + h + 8, 17, 0xe8d8b0ff, std::string("Enter = OK     Esc = cancel     Ctrl+Backspace = delete all") + (pw ? clear ? "     Tab = hide" : "     Tab = show" : ""));
+    overlay_text(x + w - 8 - overlay_text_width(17, count), y + h + 8, 17, 0xe8d8b0ff, count);
+}
 static void kb_enter() { std::lock_guard<std::mutex> lk(g_kb_m); if (g_kb_active) { g_kb_ret = true; g_kb_finish = true; } }
 
 static std::string N(const char* cls, const char* m) {
@@ -116,6 +137,38 @@ static void zoom_update(LoadedModule& game) {
     if (end) next = g_zoom_to;
     call_guest(base + 0x3097b0, {cam}, {next});
     if (end) { g_zoom_to = -1; *(u8*)(base + 0x1646f51) = 1; }   // the game saves the distance ("cameraDist")
+}
+
+// Tests (OAC_LIVE): "u 0" logs the windows of the UI manager (class name, offset, open or not); "c 0:off a b ..." calls the
+// function at libGame.so+off; an argument is a number or a path "p0x1644628>0x270" as in OAC_PEEK (value found there).
+static void ui_dump(LoadedModule& game) {
+    u64 base = (u64)game.base, ui = *(u64*)(base + 0x1644628), end = base + game.size;
+    if (!ui) return;
+    for (int off = 0x200; off < 0x780; off += 8) {
+        u64 win = *(u64*)(ui + off);
+        if (win < 0x10000 || (win & 7) || win > 0x7fffffffffffull) continue;
+        u64 vt = *(u64*)win;
+        if (vt < base || vt >= end || (vt & 7)) continue;
+        u64 ti = *(u64*)(vt - 8);
+        if (ti < base || ti >= end) continue;
+        const char* name = *(const char**)(ti + 8);
+        if ((u64)name < base || (u64)name >= end || !strstr(name, "Dlg")) continue;
+        logf("[ui] +%x %s %s", off, name, call_guest(*(u64*)(vt + 0xa8), {win}) & 1 ? "OPEN" : "-");
+    }
+}
+static void live_call(LoadedModule& game, const std::string& line) {
+    u64 a[7] = {0}; int n = 0; char w[128]; int k = 0; const char* p = line.c_str(); if (*p == ':') p++;
+    while (n < 7 && sscanf(p, "%127s%n", w, &k) == 1) {
+        p += k;
+        if (w[0] == 'p') {
+            u64 v = (u64)game.base; char* q = w + 1;
+            for (;;) { v = *(u64*)(v + strtoull(q, &q, 0)); if (*q != '>' || !v) break; q++; }
+            a[n++] = v;
+        } else a[n++] = strtoull(w, nullptr, 0);
+    }
+    if (!n) return;
+    u64 r = call_guest((u64)game.base + a[0], {a[1], a[2], a[3], a[4], a[5], a[6]});
+    logf("[call] %llx -> %llx", (unsigned long long)a[0], (unsigned long long)r);
 }
 
 void platform_open_window() {
@@ -206,6 +259,7 @@ int platform_run(LoadedModule& game) {
     SDL_GetWindowSize(g_win, &g_w, &g_h);
     auto set_sizes = [&] { int dw, dh; SDL_GL_GetDrawableSize(g_win, &dw, &dh); gles_set_sizes(g_gw, g_gh, dw, dh); };
     set_sizes();
+    keys_init();
     bool running = true, mouse_down = false;
     u64 frame = 0;
     while (running) {
@@ -214,19 +268,27 @@ int platform_run(LoadedModule& game) {
             switch (e.type) {
             case SDL_QUIT: running = false; break;
             case SDL_MOUSEBUTTONDOWN:
-                if (e.button.button == SDL_BUTTON_LEFT) { mouse_down = true; jni_call_native(N("MainActivity", "nativeTouchPressed"), activity, {gx(e.button.x), gy(e.button.y), 0}); }
+                if (e.button.button != SDL_BUTTON_LEFT) { if (!platform_kb_active()) keys_press(kMouseKey + e.button.button, SDL_GetModState() & KMOD_SHIFT); }
+                else if (keys_mouse((int)gx(e.button.x), (int)gy(e.button.y), true)) {}
+                else { mouse_down = true; jni_call_native(N("MainActivity", "nativeTouchPressed"), activity, {gx(e.button.x), gy(e.button.y), 0}); }
                 break;
             case SDL_MOUSEMOTION:
                 if (mouse_down) jni_call_native(N("MainActivity", "nativeTouchMoved"), activity, {gx(e.motion.x), gy(e.motion.y), 0});
                 break;
             case SDL_MOUSEBUTTONUP:
-                if (e.button.button == SDL_BUTTON_LEFT) { mouse_down = false; jni_call_native(N("MainActivity", "nativeTouchReleased"), activity, {gx(e.button.x), gy(e.button.y), 0}); }
+                if (e.button.button == SDL_BUTTON_LEFT && !keys_mouse(0, 0, false) && mouse_down) { mouse_down = false; jni_call_native(N("MainActivity", "nativeTouchReleased"), activity, {gx(e.button.x), gy(e.button.y), 0}); }
                 break;
             case SDL_MOUSEWHEEL: g_zoom += e.wheel.preciseY ? e.wheel.preciseY : (float)e.wheel.y; break;
             case SDL_TEXTINPUT: kb_type(e.text.text); break;
             case SDL_KEYDOWN:
-                if (e.key.keysym.sym == SDLK_BACKSPACE) kb_backspace();
-                else if (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_KP_ENTER || e.key.keysym.sym == SDLK_ESCAPE) kb_enter();
+                if (!platform_kb_active()) {
+                    if (!e.key.repeat && !(e.key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+                        keys_press(e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER ? SDL_SCANCODE_RETURN : e.key.keysym.scancode, e.key.keysym.mod & KMOD_SHIFT);
+                }
+                else if (e.key.keysym.sym == SDLK_BACKSPACE) { if (e.key.keysym.mod & KMOD_CTRL) platform_kb_set_text(""); else kb_backspace(); }
+                else if (e.key.keysym.sym == SDLK_TAB) { std::lock_guard<std::mutex> lk(g_kb_m); g_kb_show = !g_kb_show; }
+                else if (e.key.keysym.sym == SDLK_ESCAPE) kb_cancel();
+                else if (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_KP_ENTER) kb_enter();
                 else if (e.key.keysym.sym == SDLK_v && (e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI)) && SDL_HasClipboardText()) {
                     char* c = SDL_GetClipboardText(); kb_type(c); SDL_free(c); }
                 break;
@@ -251,7 +313,7 @@ int platform_run(LoadedModule& game) {
             }
         }
         // OAC_LIVE=file: commands for a running game (tests). The file is read and deleted when it appears;
-        // one per line, n = frames from now: "t n:x,y" tap (as OAC_TAPS), "k n:text" keys, "s n" picture.
+        // one per line, n = frames from now: "t n:x,y" tap (as OAC_TAPS), "k n:text" keys, "s n" picture; see also below.
         static std::string live_taps, live_keys; static std::vector<unsigned long long> live_shots;
         if (const char* lf = getenv("OAC_LIVE"); lf && frame % 10 == 0) {
             if (FILE* f = fopen(lf, "r")) {
@@ -261,7 +323,24 @@ int platform_run(LoadedModule& game) {
                     if (sscanf(ln, "%c %llu%n", &what, &d, &n) != 2) continue;
                     std::string rest(ln + n); while (!rest.empty() && (rest.back() == '\n' || rest.back() == '\r')) rest.pop_back();
                     std::string cmd = std::to_string(frame + 1 + d) + rest + ";";
-                    if (what == 't') live_taps += cmd; else if (what == 'k') live_keys += cmd; else live_shots.push_back(frame + 1 + d);
+                    if (what == 't') live_taps += cmd; else if (what == 'k') live_keys += cmd;
+                    else if (what == 'u') ui_dump(game);
+                    else if (what == 'c') live_call(game, rest);
+                    else if (what == 'w') g_zoom += (float)atof(rest.c_str());
+                    else if (what == 'x') {   // "x 0:Shift+V" a key, as from the keyboard
+                        std::string k = rest.substr(1); SDL_Event w{}; w.type = SDL_KEYDOWN;
+                        if (k.rfind("Ctrl+", 0) == 0) { w.key.keysym.mod = KMOD_LCTRL; k = k.substr(5); }
+                        if (k.rfind("Shift+", 0) == 0) { w.key.keysym.mod = KMOD_LSHIFT; k = k.substr(6); }
+                        w.key.keysym.scancode = SDL_GetScancodeFromName(k.c_str()); w.key.keysym.sym = SDL_GetKeyFromScancode(w.key.keysym.scancode);
+                        SDL_PushEvent(&w); w.type = SDL_KEYUP; SDL_PushEvent(&w);
+                    }
+                    else if (what == 'i') kb_type(rest.c_str() + 1);   // "i 0:text" typed, without Enter
+                    else if (what == 'm') {   // "m 0:x,y" a click, as from the mouse
+                        SDL_Event w{}; w.button.button = SDL_BUTTON_LEFT; int mx = 0, my = 0; sscanf(rest.c_str(), ":%d,%d", &mx, &my);
+                        w.button.x = mx * g_w / g_gw; w.button.y = my * g_h / g_gh;
+                        w.type = SDL_MOUSEBUTTONDOWN; w.button.type = w.type; SDL_PushEvent(&w); w.type = SDL_MOUSEBUTTONUP; SDL_PushEvent(&w);
+                    }
+                    else live_shots.push_back(frame + 1 + d);
                 }
                 fclose(f); remove(lf);
             }
@@ -340,21 +419,20 @@ int platform_run(LoadedModule& game) {
                 p += t.size(); while (*p == ';' || *p == ' ') p++;
             }
         }
-        // WASD / arrow keys -> the on-screen movement joystick (lower left), as a second finger
+        keys_update(game);
+        {   // a key that touches the screen: finger 3
+            static int tx = 0, ty = 0, left = 0;
+            if (left && !--left) jni_call_native(N("MainActivity", "nativeTouchReleased"), activity, {(u64)tx, (u64)ty, 3});
+            else if (!left && keys_tap(tx, ty)) { left = 4; jni_call_native(N("MainActivity", "nativeTouchPressed"), activity, {(u64)tx, (u64)ty, 3}); }
+        }
+        // Movement keys (WASD / arrows) -> the on-screen movement joystick (lower left), as a second finger
         // (pointer 1) so the mouse can still turn the camera or tap at the same time. Off while a
         // text field is open. OAC_WASD="frame:keys@len;..." holds keys (w/a/s/d) for scripted tests.
         {
             static bool held = false; static int hx = 0, hy = 0;
             int dx = 0, dy = 0;
             if (!platform_kb_active()) {
-                const Uint8* k = SDL_GetKeyboardState(nullptr);
-                bool mod = SDL_GetModState() & (KMOD_CTRL | KMOD_ALT | KMOD_GUI);
-                if (!mod) {
-                    dy -= k[SDL_SCANCODE_W] || k[SDL_SCANCODE_UP];
-                    dy += k[SDL_SCANCODE_S] || k[SDL_SCANCODE_DOWN];
-                    dx -= k[SDL_SCANCODE_A] || k[SDL_SCANCODE_LEFT];
-                    dx += k[SDL_SCANCODE_D] || k[SDL_SCANCODE_RIGHT];
-                }
+                dy -= keys_held(HOLD_UP); dy += keys_held(HOLD_DOWN); dx -= keys_held(HOLD_LEFT); dx += keys_held(HOLD_RIGHT);
                 if (const char* ws = getenv("OAC_WASD")) {
                     for (const char* p = ws; *p;) {
                         unsigned long long f, len = 30; int n = 0; char keys[8] = {0};
@@ -381,7 +459,7 @@ int platform_run(LoadedModule& game) {
                 jni_call_native(N("MainActivity", "nativeTouchReleased"), activity, {(u64)hx, (u64)hy, 1});
             }
         }
-        // Space -> the on-screen jump button, as a third finger (pointer 2): it can be held together
+        // Jump key (Space) -> the on-screen jump button, as a third finger (pointer 2): it can be held together
         // with WASD (pointer 1) and a mouse drag on the camera (pointer 0). OAC_JUMP_AT="x,y" moves
         // the button, OAC_JUMP="frame@len;..." holds it for scripted tests.
         {
@@ -390,8 +468,7 @@ int platform_run(LoadedModule& game) {
             if (!jx) { jx = 1225; jy = 668; if (const char* ja = getenv("OAC_JUMP_AT")) sscanf(ja, "%d,%d", &jx, &jy); }
             bool down = false;
             if (!platform_kb_active()) {
-                bool mod = SDL_GetModState() & (KMOD_CTRL | KMOD_ALT | KMOD_GUI);
-                down = !mod && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_SPACE];
+                down = keys_held(HOLD_JUMP);
                 if (const char* js = getenv("OAC_JUMP")) {
                     for (const char* p = js; *p;) {
                         unsigned long long f, len = 5; int n = 0;
@@ -402,9 +479,10 @@ int platform_run(LoadedModule& game) {
                 }
             }
             if (down != held) {
+                static int px = 0, py = 0;
                 held = down;
-                if (down) logf("jump key down (%d,%d)", jx, jy);
-                jni_call_native(N("MainActivity", down ? "nativeTouchPressed" : "nativeTouchReleased"), activity, {(u64)jx, (u64)jy, 2});
+                if (down) { px = jx; py = jy; keys_jump_at(px, py); logf("jump key down (%d,%d)", px, py); }
+                jni_call_native(N("MainActivity", down ? "nativeTouchPressed" : "nativeTouchReleased"), activity, {(u64)px, (u64)py, 2});
             }
         }
         // OAC_WHEEL="frame:notches;..." turns the mouse wheel (scripted tests)
@@ -435,6 +513,10 @@ int platform_run(LoadedModule& game) {
         auto t0 = std::chrono::steady_clock::now();
         glClear_(0x4000);
         jni_call_native(N("GameRenderer", "nativeRender"), cls_rend);
+        {
+            int dw, dh; SDL_GL_GetDrawableSize(g_win, &dw, &dh);
+            overlay_begin(dw, dh); keys_draw(game); kb_draw(); overlay_end();
+        }
         {
             const char* shot = getenv("OAC_SHOT_EVERY");
             if ((shot && frame % atoi(shot) == 0) || std::count(live_shots.begin(), live_shots.end(), frame)) {

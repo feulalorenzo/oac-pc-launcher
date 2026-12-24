@@ -48,10 +48,20 @@ One person hosts the server; the others connect to that PC.
     traffic is not encrypted and anyone who reaches the server can create an account.
 
 CONTROLS
-The mouse acts as a finger: click = tap, drag = swipe. WASD or the arrow keys move
-the hero (the mouse stays free to turn the camera), Space jumps. The mouse
-wheel moves the camera closer and farther. The keyboard types into the game's text
-fields (Enter confirms).
+Press F11 in the game to see all the keys and change them: click an action, or a
+place of the bar on the right, then press the new key (saved in gamedata/keys.txt).
+  WASD or arrows     move            Space  jump         R  walk by itself
+  C character   I bag   L quests   K spells   O social   H activities
+  P team   F12 options   M map   G guild   U dungeons   J league   Y events
+  N daily bonus   T shop   Enter chat   Esc closes the window on top
+  Tab next enemy   Shift+Tab next friend   X no target   E talk / loot
+  1-6                the spells of the wheel
+  V                  opens the bar on the right: drag spells and items there
+  7 8 9 0 - =  Shift+1 ... Shift+=  F1-F10      the 28 places of that bar
+  Shift+V            other page of the bar
+The mouse acts as a finger: click = tap, drag = swipe; the wheel moves the camera
+closer and farther. Where the game asks for text a box shows what you write:
+Enter confirms, Esc cancels, Tab shows the password.
 
 DEBUG (environment variables)
   OAC_VERBOSE=1      full log (Windows: oac.log next to oac.exe)

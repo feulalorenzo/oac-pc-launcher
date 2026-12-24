@@ -80,13 +80,41 @@ def spell_init(c):
     d += struct.pack("<I", 16) + bytes([1]) * 16
     d += struct.pack("<I", 16) + bytes([1]) * 16
     d += b"".join(struct.pack("<IBH", x, 0, 0) for x in bar(c))
-    d += struct.pack("<IBH", 0, 0, 0) * 49
+    d += b"".join(struct.pack("<IBH", *x) for x in shortcuts(c))
     return d
 
 
-def set_button(c, button, spell):
+SHORTCUTS = 49
+
+
+def shortcuts(c):
+    """The bar that opens on the right: 49 x (u32 ability or item, u8 1 = item, u16). A phone layout shows the first 28."""
+    out = [(0, 0, 0)] * SHORTCUTS
+    for i, x in (c.get("shortcuts") or {}).items():
+        out[int(i)] = tuple(x)
+    return out
+
+
+def set_shortcut(c, i, what, item, extra):
+    saved = dict(c.get("shortcuts") or {})
+    if what and (item or what in SPELLS):
+        saved[str(i)] = [what, item, extra]
+    elif not what:
+        saved.pop(str(i), None)
+    else:
+        return False
+    c["shortcuts"] = saved
+    import characters
+    characters.update(c["id"], shortcuts=saved)
+    return True
+
+
+def set_button(c, button, spell, item=0, extra=0):
     """C->S 0x242 (0x59a558, from the spell book 0x368xxx): u32 button 0..5, u32 spell (0 = empty),
-    u8, u16. The bar is saved and sent back at login (spell_init)."""
+    u8, u16; button 6..54 = shortcuts of the bar on the right (0x48b0c0, 0x48be98), u8 1 = an item.
+    Both are saved and sent back at login (spell_init)."""
+    if 6 <= button < 6 + SHORTCUTS:
+        return set_shortcut(c, button - 6, spell, item, extra)
     if not 0 <= button < 6 or (spell and spell not in SPELLS):
         return False
     slots = bar(c)

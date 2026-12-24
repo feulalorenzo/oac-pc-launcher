@@ -102,12 +102,25 @@ tries translated code, threads, files, network and OpenGL without any game file,
 On first start the launcher extracts `libGame.so` and the fonts from your APK into
 `gamedata/`. Saves and settings also live in `gamedata/` (`data/`, `sdcard/`, `prefs.txt`).
 
-Controls: the mouse acts as a finger (click = tap, drag = swipe); **WASD or the arrow keys
-move the hero** (they push the on-screen joystick) and **Space presses the jump button**.
-Each of them is a separate finger, so you can run, jump and drag the camera with the mouse
-at the same time; the keyboard types into the game's text fields (Enter confirms). **The mouse
-wheel moves the camera closer and farther**, as two fingers do on a phone, within the game's
-own limits; the game remembers the distance.
+Controls: **every window and spell has a key, and F11 opens the window where they are chosen**
+(kept in `gamedata/keys.txt`). The mouse acts as a finger (click = tap, drag = swipe), its **wheel
+moves the camera closer and farther**, within the game's own limits; the other buttons can be
+given to an action like keys.
+
+| Default keys | |
+|---|---|
+| WASD / arrows, Space, R | move, jump, walk by itself |
+| C, I, L, K, O, H, P, F12 | character, bag, quests, spells, social, activities, team, options |
+| M, G, U, J, Y, N, T | map, guild, dungeons, league, events, daily bonus, shop |
+| Enter | chat: write at once, Enter sends |
+| Esc | closes the window on top (Android's Back button) |
+| Tab, Shift+Tab, X, E | next enemy, next friend, no target, talk to / loot the target |
+| 1-6 | the six spells of the wheel |
+| V, Shift+V | opens the bar on the right (drag spells and items there), turns its page |
+| 7 8 9 0 - =, Shift+1..=, F1-F10 | the 28 places of that bar, also while it is closed |
+
+Icons and menu entries show their key. Where the game asks for text a box shows what is being
+written (Enter confirms, Esc leaves the field as it was, Tab shows a password).
 
 ### Server
 
@@ -143,7 +156,7 @@ or set `OAC_NO_SERVER=1`.
 | `OAC_ARENA_SIDE=N` | server: arena matches with N players a side (1 = two friends one against one) |
 | `OAC_ARENA_LEVEL=N` | server: level needed for the arena (75) |
 | `OAC_TAPS` / `OAC_KEYS` | scripted taps (`frame:x,y;...`) and typing (`frame:text;...`) for tests |
-| `OAC_LIVE` | file with commands for a running game (tests): `t n:x,y` tap, `k n:text` typing, `s n` picture, n frames from now |
+| `OAC_LIVE` | file with commands for a running game (tests): `t n:x,y` tap, `k n:text` typing, `s n` picture, n frames from now; `x n:Shift+V` key, `i n:text` typing without Enter, `m n:x,y` click, `w n:notches` wheel (all at once), `u 0` logs the open windows, `c 0:off args` calls a function of the game |
 | `OAC_WASD` | scripted movement keys for tests (`frame:wa@frames;...`) |
 | `OAC_JUMP` / `OAC_JUMP_AT` | scripted jump key for tests (`frame@frames;...`) / jump button position (`x,y`, game coordinates) |
 | `OAC_WHEEL` | scripted mouse wheel for tests (`frame:notches;...`, more than 0 = closer) |
