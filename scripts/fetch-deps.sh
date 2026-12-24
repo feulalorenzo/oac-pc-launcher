@@ -2,6 +2,7 @@
 # Downloads everything the build needs into deps/ (nothing here is committed):
 #   zig (C/C++ compiler for Linux and Windows-cross), cmake + ninja (if missing),
 #   Boost headers, SDL2 headers, SDL2 MinGW dev package, miniz.
+# On a Mac only Boost, SDL2 and miniz: compiler, cmake and ninja are the system's (scripts/build-mac.sh).
 # Set DL_CACHE=<dir> to reuse already-downloaded archives.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,6 +18,9 @@ SDL2_VER=2.32.10
 MINIZ_VER=3.0.2
 PYTHON_EMBED_VER=3.14.11
 
+MAC=; [ "$(uname)" = Darwin ] && MAC=1
+sha256() { if [ -n "$MAC" ]; then shasum -a 256 -c - >/dev/null; else sha256sum -c --quiet -; fi; }
+
 fetch() { # url file sha256
     f="$DL/$2"
     if [ ! -f "$f" ]; then
@@ -24,10 +28,11 @@ fetch() { # url file sha256
         curl -fL --retry 3 -o "$f.part" "$1" && mv "$f.part" "$f"
     fi
     if [ -n "$3" ]; then
-        echo "$3  $f" | sha256sum -c --quiet - || { echo "checksum mismatch: $f" >&2; exit 1; }
+        echo "$3  $f" | sha256 || { echo "checksum mismatch: $f" >&2; exit 1; }
     fi
 }
 
+if [ -z "$MAC" ]; then
 # --- zig (used as cc/c++ for both targets)
 ZIG_DIR=$DEPS/zig-x86_64-linux-$ZIG_VER
 if [ ! -x "$ZIG_DIR/zig" ]; then
@@ -60,6 +65,7 @@ if ! command -v ninja >/dev/null 2>&1; then
     python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$DL/ninja-linux-$NINJA_VER.zip" "$DEPS/bin"
     chmod +x "$DEPS/bin/ninja"
 fi
+fi
 
 # --- Boost (headers only, needed by dynarmic)
 if [ ! -d "$DEPS/boost-$BOOST_VER/boost" ]; then
@@ -74,7 +80,7 @@ if [ ! -d "$DEPS/SDL2-$SDL2_VER/include" ]; then
         5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
     tar xf "$DL/SDL2-$SDL2_VER.tar.gz" -C "$DEPS"
 fi
-if [ ! -d "$DEPS/sdl2-mingw/SDL2-$SDL2_VER/x86_64-w64-mingw32" ]; then
+if [ -z "$MAC" ] && [ ! -d "$DEPS/sdl2-mingw/SDL2-$SDL2_VER/x86_64-w64-mingw32" ]; then
     fetch https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VER/SDL2-devel-$SDL2_VER-mingw.tar.gz SDL2-devel-$SDL2_VER-mingw.tar.gz \
         83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2
     mkdir -p "$DEPS/sdl2-mingw"
@@ -89,13 +95,13 @@ if [ ! -f "$DEPS/miniz/miniz.c" ]; then
 fi
 
 # --- embeddable Python for Windows (runs the bundled server/ in the Windows package; not used to build)
-if [ ! -f "$DEPS/python-embed-win64/python.exe" ]; then
+if [ -z "$MAC" ] && [ ! -f "$DEPS/python-embed-win64/python.exe" ]; then
     fetch https://www.python.org/ftp/python/$PYTHON_EMBED_VER/python-$PYTHON_EMBED_VER-embed-amd64.zip python-$PYTHON_EMBED_VER-embed-amd64.zip \
         52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964
     python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$DL/python-$PYTHON_EMBED_VER-embed-amd64.zip" "$DEPS/python-embed-win64"
 fi
 
-# --- dynarmic (git submodule, ARM64 -> x86-64 JIT)
+# --- dynarmic (git submodule, ARM64 -> x86-64 or, on Apple Silicon, ARM64 JIT)
 if [ ! -f "$ROOT/external/dynarmic/CMakeLists.txt" ] || [ ! -f "$ROOT/external/dynarmic/externals/fmt/CMakeLists.txt" ]; then
     git -C "$ROOT" submodule update --init --recursive external/dynarmic
 fi

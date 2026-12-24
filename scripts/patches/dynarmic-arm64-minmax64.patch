@@ -1,0 +1,62 @@
+--- a/src/dynarmic/backend/arm64/emit_arm64_vector.cpp	2026-12-24 13:47:52.073457538 +0100
++++ b/src/dynarmic/backend/arm64/emit_arm64_vector.cpp	2026-12-24 13:47:52.092762576 +0100
+@@ -864,10 +864,10 @@
+ 
+ template<>
+ void EmitIR<IR::Opcode::VectorMaxS64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+-    (void)code;
+-    (void)ctx;
+-    (void)inst;
+-    ASSERT_FALSE("Unimplemented");
++    EmitThreeOp(code, ctx, inst, [&](auto& Qresult, auto& Qa, auto& Qb) {
++        code.CMGT(Qresult->D2(), Qa->D2(), Qb->D2());
++        code.BSL(Qresult->B16(), Qa->B16(), Qb->B16());
++    });
+ }
+ 
+ template<>
+@@ -887,10 +887,10 @@
+ 
+ template<>
+ void EmitIR<IR::Opcode::VectorMaxU64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+-    (void)code;
+-    (void)ctx;
+-    (void)inst;
+-    ASSERT_FALSE("Unimplemented");
++    EmitThreeOp(code, ctx, inst, [&](auto& Qresult, auto& Qa, auto& Qb) {
++        code.CMHI(Qresult->D2(), Qa->D2(), Qb->D2());
++        code.BSL(Qresult->B16(), Qa->B16(), Qb->B16());
++    });
+ }
+ 
+ template<>
+@@ -910,10 +910,10 @@
+ 
+ template<>
+ void EmitIR<IR::Opcode::VectorMinS64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+-    (void)code;
+-    (void)ctx;
+-    (void)inst;
+-    ASSERT_FALSE("Unimplemented");
++    EmitThreeOp(code, ctx, inst, [&](auto& Qresult, auto& Qa, auto& Qb) {
++        code.CMGT(Qresult->D2(), Qa->D2(), Qb->D2());
++        code.BSL(Qresult->B16(), Qb->B16(), Qa->B16());
++    });
+ }
+ 
+ template<>
+@@ -933,10 +933,10 @@
+ 
+ template<>
+ void EmitIR<IR::Opcode::VectorMinU64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+-    (void)code;
+-    (void)ctx;
+-    (void)inst;
+-    ASSERT_FALSE("Unimplemented");
++    EmitThreeOp(code, ctx, inst, [&](auto& Qresult, auto& Qa, auto& Qb) {
++        code.CMHI(Qresult->D2(), Qa->D2(), Qb->D2());
++        code.BSL(Qresult->B16(), Qb->B16(), Qa->B16());
++    });
+ }
+ 
+ template<>

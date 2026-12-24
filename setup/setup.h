@@ -8,7 +8,11 @@
 
 inline const char* const kTitle = "Order & Chaos Online for PC";
 inline const char* const kFolder = "Order and Chaos";       // subfolder used when the chosen folder has other files
-#ifdef _WIN32
+#ifdef __APPLE__   // the game is an application that prepares itself (src/mac.mm): here only the game's files, in the Library
+inline const char* const kGameExe = "";
+inline const char* const kUninstaller = "";
+inline const char* const kIcon = "icon.png";
+#elif defined(_WIN32)
 inline const char* const kGameExe = "oac.exe";
 inline const char* const kUninstaller = "uninstall.exe";
 inline const char* const kIcon = "icon.ico";

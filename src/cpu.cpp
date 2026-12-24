@@ -307,8 +307,16 @@ JitCtx& cur_jit() {
     return *t->jits[t->depth - 1];
 }
 
+#ifdef __APPLE__   // other numbers; one that no call has changed stays as it was
+int errno_host_to_linux(int e);
+int errno_linux_to_host(int e);
+static thread_local int tl_errno_in = -1;
+void errno_to_guest(JitCtx& c) { int e = errno; if (e != tl_errno_in) c.t->guest_errno = errno_host_to_linux(e); tl_errno_in = -1; errno = e; }
+void errno_from_guest(JitCtx& c) { errno = tl_errno_in = errno_linux_to_host(c.t->guest_errno); }
+#else
 void errno_to_guest(JitCtx& c) { c.t->guest_errno = errno; }
 void errno_from_guest(JitCtx& c) { errno = c.t->guest_errno; }
+#endif
 
 u64 call_guest(u64 fn, std::initializer_list<u64> ints, std::initializer_list<double> fl, bool fl_single) {
     GuestThread* t = cur_thread();

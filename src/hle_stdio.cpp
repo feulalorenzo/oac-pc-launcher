@@ -44,7 +44,7 @@ static void hle_fopen(JitCtx& c) {
     std::string hp = map_path(p);
     if (strchr(m, 'w') || strchr(m, 'a')) { std::error_code ec; std::filesystem::create_directories(std::filesystem::path(hp).parent_path(), ec); }
     FILE* f = host_fopen(hp, m);
-    if (!f) { c.t->guest_errno = errno; vlogf("fopen(%s,%s) -> NULL", p, m); }
+    if (!f) { errno_to_guest(c); vlogf("fopen(%s,%s) -> NULL", p, m); }
     else vlogf("fopen(%s,%s) -> %s", p, m, hp.c_str());
     c.ret((u64)f);
 }
