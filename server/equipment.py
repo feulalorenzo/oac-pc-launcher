@@ -50,7 +50,8 @@ def at(c, slot):
 
 
 def required_level(r):
-    return max(r[15], r[16])
+    """"Requires level" of the item card (col 15 is the "Item level", well above 80 for late gear)."""
+    return r[items.C_LEVEL]
 
 
 def slot_for(c, it):
