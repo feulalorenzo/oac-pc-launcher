@@ -114,7 +114,7 @@ given to an action like keys.
 | M, G, U, J, Y, N, T | map, guild, dungeons, league, events, daily bonus, shop |
 | Enter | chat: write at once, Enter sends |
 | Esc | closes the window on top (Android's Back button) |
-| Tab, Shift+Tab, X, E | next enemy, next friend, no target, talk to / loot the target |
+| Tab, Shift+Tab, X, E | nearest enemy (again: the next one farther away), next friend, no target, talk to / loot the target |
 | 1-6 | the six spells of the wheel |
 | V, Shift+V | opens the bar on the right (drag spells and items there), turns its page |
 | 7 8 9 0 - =, Shift+1..=, F1-F10 | the 28 places of that bar, also while it is closed |

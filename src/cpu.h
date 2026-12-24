@@ -68,6 +68,7 @@ struct JitCtx {
 // Call a guest function from host code (any thread). Integer args only in
 // ints, floats in floats (assigned in order to X / V registers).
 u64 call_guest(u64 fn, std::initializer_list<u64> ints = {}, std::initializer_list<double> fl = {}, bool fl_single = true);
+float call_guest_f(u64 fn, std::initializer_list<u64> ints);   // for functions that return a float
 
 void cpu_init();
 void install_crash_handler();

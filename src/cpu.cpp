@@ -351,6 +351,12 @@ u64 call_guest(u64 fn, std::initializer_list<u64> ints, std::initializer_list<do
     return c.x(0);
 }
 
+float call_guest_f(u64 fn, std::initializer_list<u64> ints) {
+    call_guest(fn, ints);
+    GuestThread* t = cur_thread();
+    return t->jits[t->depth]->s(0);
+}
+
 void cpu_invalidate(u64 addr, size_t len) {
     GuestThread* t = cur_thread();
     for (auto& j : t->jits) j->jit->InvalidateCacheRange(addr, len);

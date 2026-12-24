@@ -9,9 +9,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <vector>
 
-enum Kind { TAB, TOP, MAP, CHAT, GUILD, CALL, INTERACT, BAR, PAGE, WHEEL, SLOT, HOLD, KEYS };
+enum Kind { TAB, TOP, MAP, CHAT, GUILD, CALL, ENEMY, INTERACT, BAR, PAGE, WHEEL, SLOT, HOLD, KEYS };
 struct Action { const char* id; const char* label; Kind kind; int arg; const char* def; int key; };
 static const int SHIFT = 0x10000;
 struct Group { const char* title; int first, count; };
@@ -27,7 +28,7 @@ static std::vector<Action> g_a = {
     {"lotto", "Lotto", TOP, 0x290, ""}, {"arcade", "Arcade", TOP, 0x2a8, ""},
     {"forward", "Move forward", HOLD, HOLD_UP, "W"}, {"back", "Move back", HOLD, HOLD_DOWN, "S"}, {"left", "Move left", HOLD, HOLD_LEFT, "A"},
     {"right", "Move right", HOLD, HOLD_RIGHT, "D"}, {"jump", "Jump", HOLD, HOLD_JUMP, "Space"},
-    {"target", "Next enemy", CALL, 0x2bb9a4, "Tab"}, {"target_friend", "Next friend", CALL, 0x2bba58, "Shift+Tab"},
+    {"target", "Nearest enemy", ENEMY, 0, "Tab"}, {"target_friend", "Next friend", CALL, 0x2bba58, "Shift+Tab"},
     {"target_none", "Clear target", CALL, 0x2bc05c, "X"}, {"interact", "Talk / loot the target", INTERACT, 0, "E"},
     {"autowalk", "Walk by itself", CALL, 0x2bc370, "R"}, {"spell_bar", "Open / close spell bar", BAR, 0, "V"},
     {"spell_bar_page", "Other page of the bar", PAGE, 0, "Shift+V"}, {"keys", "This window", KEYS, 0, "F11"},
@@ -176,6 +177,39 @@ static void close_menu() {   // as its X (0x507a54): the page, then the menu if 
     if (menu_tab() >= 0) show(W_MENU, false);
 }
 
+// The game's own "next enemy" (0x2bb9a4) takes friends too when there is no target, and only what the camera sees. Here: the
+// nearest living enemy, also behind the hero; pressed again within a few seconds, the next one farther away.
+static void nearest_enemy(u64 h) {
+    static std::set<u64> seen; static Uint32 last = 0;
+    static const float kRange = 64;                          // as in 0x2bb9a4
+    u64 world = at(0x1644638), old = call_guest(fn(0x2fb658), {h}), best = 0;
+    if (Uint32 now = SDL_GetTicks(); now - last > 4000) { seen.clear(); last = now; } else last = now;
+    if (old) seen.insert(*(u64*)(old + 8));
+    auto method = [](u64 obj, int offset) { return *(u64*)(*(u64*)obj + offset); };
+    std::vector<u64> all;                                    // the units around: a std::map, walked as in 0x2d2db0
+    for (u64 n = *(u64*)(world + 0x30), end = world + 0x38; n != end;) {
+        all.push_back(*(u64*)(n + 0x28));
+        if (u64 r = *(u64*)(n + 8)) { n = r; while (*(u64*)n) n = *(u64*)n; }
+        else { u64 c = n; n = *(u64*)(c + 0x10); while (*(u64*)n != c) { c = n; n = *(u64*)(c + 0x10); } }
+    }
+    for (int turn = 0; turn < 2 && !best; turn++) {
+        float near = kRange;
+        for (u64 o : all) {
+            if (!o || o == h || o == old || !*(u64*)(o + 0x98) || !*(u8*)(o + 0x68) || seen.count(*(u64*)(o + 8))) continue;
+            if (call_guest(method(o, 0x240), {o}) & 1) continue;             // dead
+            if (!(call_guest(method(h, 0x148), {h, o}) & 1)) continue;       // not an enemy
+            float d = call_guest_f(fn(0x2d2fdc), {h, o});
+            if (d < near) { near = d; best = o; }
+        }
+        if (!best) seen.clear();                             // all of them had their turn: from the nearest again
+        else if (g_verbose) logf("keys: enemy %llx at %.1f m", (unsigned long long)*(u64*)(best + 8), near);
+    }
+    if (!best) return;
+    if (old && (**(u32**)(old + 0x28) & 0x12) != 0x12) call_guest(method(h, 0x268), {h, old});   // as in 0x2dc56c
+    call_guest(method(h, 0x200), {h, best});
+    call_guest(fn(0x57c960), {at(0x1644630), best});         // the server is told
+}
+
 static void run(int i, bool retry) {
     Action& a = g_a[i]; u64 h = hero();
     bool window = a.kind <= GUILD;
@@ -208,6 +242,7 @@ static void run(int i, bool retry) {
         break;
     case INTERACT: call_guest(fn(0x2bbb24), {0, h}); g_talk = *(u64*)(h + 0x520); g_talk_frames = 0; break;
     case CALL: call_guest(fn(a.arg), {0, h}); break;
+    case ENEMY: if (!covered()) nearest_enemy(h); break;
     case BAR: toggle_bar(); break;
     case PAGE: if (u64 b = win(W_BAR); b && bar_open()) call_guest(fn(0x48c1cc), {b}); break;
     case WHEEL: {
