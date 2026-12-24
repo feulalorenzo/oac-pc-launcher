@@ -1,10 +1,10 @@
-# Order & Chaos Online 4.2.5 — PC launcher (Linux / Windows)
+# Order & Chaos Online 4.2.5 — PC launcher (Linux / Windows / Mac)
 
 A launcher that runs the **original Android client** of Order & Chaos Online 4.2.5
 (`libGame.so`, ARM64) on a PC, without an Android emulator, together with a **private
 server** that replaces Gameloft's dead backend, so the game works standalone:
 
-- ARM64 code is translated to x86-64 at run time with [dynarmic](https://github.com/azahar-emu/dynarmic);
+- ARM64 code is translated at run time with [dynarmic](https://github.com/azahar-emu/dynarmic) (to x86-64, or to ARM64 on Apple Silicon);
 - the parts of Android the game uses (bionic libc, pthreads, OpenGL ES 2, OpenSL ES audio,
   JNI and the Java classes it calls) are reimplemented on top of [SDL2](https://libsdl.org);
 - `server/` (Python, standard library only) answers the game's online services; the launcher
@@ -16,7 +16,7 @@ own copy of the game (see *Running*).
 
 ## Building
 
-Everything is built from Linux x86-64 (the Windows `.exe` is cross-compiled). The scripts
+Everything but the Mac application is built from Linux x86-64 (the Windows `.exe` is cross-compiled). The scripts
 download their own toolchain (zig as C/C++ compiler, cmake/ninja if missing, Boost headers,
 SDL2, miniz) into `deps/`, so no compiler or root access is needed. Requirements: `git`,
 `curl`, `tar`, `python3`, and for the Linux build the system SDL2 library
@@ -48,6 +48,23 @@ deleted by the player; the installer never deletes them. Run again on the same f
 without asking for the game files. The Linux one uses zenity or kdialog, or questions in the terminal.
 
 Without questions: `--quiet --apk <file> --obb <file> --dir <folder>`; `--quiet --dir <folder>` updates.
+
+## Mac
+
+The Mac version is one application for Intel (macOS 10.15 or later) and Apple Silicon (macOS 11 or later). There is no
+installer: the player drags `Order and Chaos.app` to Applications, and the first time it asks for the player's own APK
+and OBB, checks them and copies the game to `~/Library/Application Support/Order and Chaos`. To update, replace the
+application; to remove it, delete the application and that folder. The log is `~/Library/Logs/Order and Chaos.log`.
+It has no Apple notarization: the first time macOS blocks it, and it must be allowed in System Settings > Privacy &
+Security > "Open Anyway".
+
+It is built on GitHub's Macs by the *Mac* workflow (`gh workflow run mac.yml`), which also runs the self-test there;
+`scripts/build-mac.sh` does it on a Mac of your own (Xcode command line tools, cmake, ninja). It has no server of its own,
+so it needs the address of one: `mac/package.py <OaC-mac.zip> <address> <output.zip>` writes it in the application, on
+any system, and renews its seal.
+
+`oac --selftest <library>` runs `tests/guest/selftest.c` (built by `scripts/build-selftest.sh`) in place of the game: it
+tries translated code, threads, files, network and OpenGL without any game file, on every system.
 
 ## Running a development build
 
@@ -119,6 +136,8 @@ or set `OAC_NO_SERVER=1`.
 | `scripts/` | dependency download and dynarmic build |
 | `external/dynarmic` | git submodule |
 | `server/` | private server for the 4.2.5 client (`legacy13/`: the author's server for the 1.3 client, kept as reference for the lobby and game protocol) |
+| `mac/` | the Mac application: bundle, server address |
+| `tests/guest/` | self-test library (ARM64) |
 | `setup/` | the players' installer (Win32 window, Linux dialogs, common part) |
 | `dist-files/` | text files shipped next to the executable (readme, hosts example) |
 | `tools/` | small analysis helpers (disassembly, cross-references) that work on your own `libGame.so` |
