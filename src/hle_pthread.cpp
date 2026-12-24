@@ -1,5 +1,6 @@
 // pthread HLE built on std:: primitives (portable to Windows).
 #include "hle.h"
+#include "host_thread.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -53,7 +54,7 @@ static HCond* get_cond(u64 p) {
 }
 
 struct ThreadRec {
-    std::thread th;
+    HostThread th;
     GuestThread* gt = nullptr;
     u64 ret = 0;
     bool detached = false;
@@ -80,7 +81,7 @@ static void hle_pthread_create(JitCtx& c) {
     if (ss < (256u << 10)) ss = 256u << 10;
     rec->detached = attr && (attr->flags & 1);
     *out = (u64)rec;
-    rec->th = std::thread([rec, fn, arg, ss]() {
+    rec->th = HostThread([rec, fn, arg, ss]() {
         tl_rec = rec;
         GuestThread* t = cur_thread();
         (void)ss;

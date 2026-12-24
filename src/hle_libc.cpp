@@ -1,4 +1,4 @@
-// bionic libc HLE (host: Linux/glibc for now; Windows needs the compat layer)
+// bionic libc HLE (files and sockets: Linux here, Windows in hle_win.cpp, macOS in hle_mac.cpp)
 #include "hle.h"
 #include "elf_loader.h"
 #include "mem.h"
@@ -16,7 +16,7 @@
 #include <filesystem>
 #include <mutex>
 #include <thread>
-#ifndef _WIN32
+#ifdef __linux__
 #include <dirent.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -36,8 +36,10 @@
 #include <sys/ioctl.h>
 #include <sys/utsname.h>
 #include <unistd.h>
-#else
+#elif defined(_WIN32)
 #include <process.h>
+#else
+#include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -92,7 +94,7 @@ int* guest_errno_ptr() { return &cur_thread()->guest_errno; }
 // ---------------------------------------------------------------- helpers
 static void set_errno(JitCtx& c, int e) { c.t->guest_errno = e; }
 
-#ifndef _WIN32
+#ifdef __linux__
 struct BionicStat {
     u64 st_dev, st_ino; u32 st_mode, st_nlink, st_uid, st_gid; u64 st_rdev, pad1; i64 st_size; i32 st_blksize, pad2; i64 st_blocks;
     i64 at_s, at_ns, mt_s, mt_ns, ct_s, ct_ns; u32 u4, u5;
@@ -250,7 +252,7 @@ const char* hle_host_redirect(const char* n) {
     }
     return n;
 }
-#ifndef _WIN32
+#ifdef __linux__
 struct BionicAddrinfo { i32 flags, family, socktype, protocol; u32 addrlen; u32 pad; char* canonname; sockaddr* addr; BionicAddrinfo* next; };
 static void hle_getaddrinfo(JitCtx& c) {
     const char* node = (const char*)c.x(0); const char* svc = (const char*)c.x(1);
@@ -320,7 +322,7 @@ static int cxa_guard_acquire(u64* g) {
     if (*(volatile u8*)g) { g_guard_mtx.unlock(); return 0; }
     return 1;
 }
-static void cxa_guard_release(u64* g) { *(volatile u8*)g = 1; g_guard_mtx.unlock(); }
+static void cxa_guard_release(u64* g) { __atomic_store_n((u8*)g, 1, __ATOMIC_RELEASE); g_guard_mtx.unlock(); }
 static void cxa_guard_abort(u64*) { g_guard_mtx.unlock(); }
 
 // dl_iterate_phdr(cb, data): struct dl_phdr_info { addr, name, phdr, phnum(u16) ... }
@@ -368,7 +370,7 @@ static void* my_getpwuid(unsigned) {
     return &p;
 }
 
-#ifndef _WIN32
+#ifdef __linux__
 static int my_stat(const char* p, BionicStat* b) {
     struct stat s; std::string hp = map_path(p);
     int r = ::stat(hp.c_str(), &s);
@@ -393,7 +395,7 @@ static int my_mkdir(const char* p, unsigned m) { std::error_code ec; fs::create_
 static int my_chmod(const char*, unsigned) { return 0; }
 static char* my_getcwd(char* b, size_t n) { const char* cwd = "/data/data/com.gameloft.android.ANMP.GloftMMHM"; if (!b) return strdup(cwd); strncpy(b, cwd, n); return b; }
 
-#ifndef _WIN32
+#ifdef __linux__
 static void hle_open(JitCtx& c) {
     const char* p = (const char*)c.x(0); int fl = (int)c.x(1); unsigned mode = (unsigned)c.x(2);
     std::string hp = map_path(p);
@@ -475,7 +477,7 @@ static int my_sched_prio_max(int) { return 99; }
 static int my_sched_prio_min(int) { return 0; }
 static int my_usleep(u32 us) { std::this_thread::sleep_for(std::chrono::microseconds(us)); return 0; }
 static u32 my_sleep(u32 s) { std::this_thread::sleep_for(std::chrono::seconds(s)); return 0; }
-#ifndef _WIN32
+#ifdef __linux__
 static void* my_mmap(void* a, size_t n, int prot, int flags, int fd, i64 off) {
     int hf = (flags & 0x20) ? MAP_ANONYMOUS : 0; hf |= (flags & 1) ? MAP_SHARED : MAP_PRIVATE;
     if (flags & 0x10) hf |= MAP_FIXED;
@@ -485,7 +487,7 @@ static void* my_mmap(void* a, size_t n, int prot, int flags, int fd, i64 off) {
 #endif
 static void* my_memalign_calloc(size_t n, size_t s) { return calloc(n, s); }
 static const char* my_setlocale(int, const char*) { return "C"; }
-#ifndef _WIN32
+#ifdef __linux__
 static int my_pipe(int* fds) { return ::pipe(fds); }
 static int my_eventfd(unsigned v, int fl) { int f = 0; if (fl & 04000) f |= EFD_NONBLOCK; if (fl & 02000000) f |= EFD_CLOEXEC; return ::eventfd(v, f); }
 static int my_epoll_create(int n) { return ::epoll_create(n); }
@@ -560,6 +562,9 @@ static void register_os() {
 #undef W
 #undef WF
 }
+#elif defined(__APPLE__)
+void hle_register_os_mac();
+static void register_os() { hle_register_os_mac(); }
 #else
 void hle_register_os_win();
 static void register_os() { hle_register_os_win(); }

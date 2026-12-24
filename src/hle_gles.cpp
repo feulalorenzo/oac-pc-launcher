@@ -10,6 +10,14 @@
 #include <vector>
 #include <string>
 
+// OAC_GLCHECK=1: logs the first error of each OpenGL function (the game does not see the errors then)
+static const bool g_glcheck = getenv("OAC_GLCHECK") != nullptr;
+static void gl_check(const char* name) {
+    static auto ge = (GLenum (*)())SDL_GL_GetProcAddress("glGetError");
+    static std::set<std::pair<std::string, GLenum>> seen;
+    if (GLenum e = ge(); e && seen.insert({name, e}).second) logf("GL: %s -> error 0x%x", name, e);
+}
+
 template <class F> struct GLThunk;
 template <class R, class... A> struct GLThunk<R (*)(A...)> {
     static HleFn make(const char* name) {
@@ -22,6 +30,7 @@ template <class R, class... A> struct GLThunk<R (*)(A...)> {
             std::tuple<A...> a{rd.template get<A>()...};
             if constexpr (std::is_void_v<R>) std::apply(fp, a);
             else set_ret<R>(c, std::apply(fp, a));
+            if (g_glcheck) gl_check(name);
         };
     }
 };
@@ -53,6 +62,16 @@ void gles_set_desktop(bool d) {
     logf("GL: desktop OpenGL fallback (ES2_compatibility %d, ETC1 via %s)", g_es2compat, g_etc1 ? "native" : g_etc2 ? "ETC2" : "software decode");
 }
 
+// GLSL 1.20 has no "precision mediump float;" and does not know the extensions of OpenGL ES
+static void drop_es_lines(std::string& s) {
+    for (size_t p = 0; (p = s.find("precision", p)) != std::string::npos;) {
+        char q[16], t[32]; int n = 0;
+        bool word = p == 0 || !(isalnum((u8)s[p - 1]) || s[p - 1] == '_');
+        if (word && sscanf(s.c_str() + p, "precision %15[a-z] %31[A-Za-z0-9] ;%n", q, t, &n) == 2 && n) s.erase(p, n); else p += 9;
+    }
+    for (size_t p = 0; (p = s.find("#extension GL_OES_", p)) != std::string::npos;) s.erase(p, std::min(s.find('\n', p), s.size()) - p);
+}
+
 // ES 2 shaders on desktop GL: '#version 100' needs ARB_ES2_compatibility, else map to GLSL 1.20
 static void hle_glShaderSource(JitCtx& c) {
     static auto fp = glp<void (*)(GLuint, GLsizei, const GLchar* const*, const GLint*)>("glShaderSource");
@@ -66,7 +85,8 @@ static void hle_glShaderSource(JitCtx& c) {
     if (g_es2compat) { if (!has_ver) head = "#version 100\n"; }
     else {
         if (has_ver) { size_t e = src.find('\n', p); src.erase(p, e == std::string::npos ? std::string::npos : e - p); }
-        head = "#version 120\n#define lowp\n#define mediump\n#define highp\n#define precision //\n";
+        drop_es_lines(src);
+        head = "#version 120\n#define lowp\n#define mediump\n#define highp\n";
     }
     src = head + src;
     const GLchar* one = src.c_str(); fp(sh, 1, &one, nullptr);
@@ -243,18 +263,40 @@ void hle_register_gles() {
     hle_reg("glShaderSource", hle_glShaderSource); hle_reg("glGetString", hle_glGetString);
     hle_reg("glClearDepthf", [](JitCtx& c) {
         static auto f = glp<void (*)(GLfloat)>("glClearDepthf"); static auto d = glp<void (*)(double)>("glClearDepth");
-        if (f) f(c.s(0)); else d(c.s(0));
+        if (f && !g_desktop) f(c.s(0)); else d(c.s(0));     // macOS has the name but not the function
     });
     hle_reg("glDepthRangef", [](JitCtx& c) {
         static auto f = glp<void (*)(GLfloat, GLfloat)>("glDepthRangef"); static auto d = glp<void (*)(double, double)>("glDepthRange");
-        if (f) f(c.s(0), c.s(1)); else d(c.s(0), c.s(1));
+        if (f && !g_desktop) f(c.s(0), c.s(1)); else d(c.s(0), c.s(1));
+    });
+    // a shader that desktop OpenGL refuses is a black or missing picture: say which one and why
+    hle_reg("glCompileShader", [](JitCtx& c) {
+        static auto f = glp<void (*)(GLuint)>("glCompileShader"); static auto iv = glp<void (*)(GLuint, GLenum, GLint*)>("glGetShaderiv");
+        static auto il = glp<void (*)(GLuint, GLsizei, GLsizei*, GLchar*)>("glGetShaderInfoLog");
+        GLuint sh = (GLuint)c.x(0); GLint ok = 1; f(sh);
+        if (g_desktop) iv(sh, GL_COMPILE_STATUS, &ok);
+        if (!ok) { char b[1000] = ""; il(sh, sizeof b, nullptr, b); logf("GL: shader %u refused: %s", sh, b); }
+    });
+    hle_reg("glLinkProgram", [](JitCtx& c) {
+        static auto f = glp<void (*)(GLuint)>("glLinkProgram"); static auto iv = glp<void (*)(GLuint, GLenum, GLint*)>("glGetProgramiv");
+        static auto il = glp<void (*)(GLuint, GLsizei, GLsizei*, GLchar*)>("glGetProgramInfoLog");
+        GLuint pr = (GLuint)c.x(0); GLint ok = 1; f(pr);
+        if (g_desktop) iv(pr, GL_LINK_STATUS, &ok);
+        if (!ok) { char b[1000] = ""; il(pr, sizeof b, nullptr, b); logf("GL: program %u refused: %s", pr, b); }
+    });
+    hle_reg("glRenderbufferStorage", [](JitCtx& c) {
+        static auto f = glp<void (*)(GLenum, GLenum, GLsizei, GLsizei)>("glRenderbufferStorage");
+        GLenum fmt = (GLenum)c.x(1);
+        if (g_desktop && !g_es2compat && fmt == GL_RGB565) fmt = 0x8051 /*GL_RGB8*/;
+        f((GLenum)c.x(0), fmt, (GLsizei)c.x(2), (GLsizei)c.x(3));
+        if (g_glcheck) gl_check("glRenderbufferStorage");
     });
     // GLES1 leftovers: no-ops in a GLES2 context
     hle_reg("glLoadIdentity", [](JitCtx&) {}); hle_reg("glMatrixMode", [](JitCtx&) {}); hle_reg("glShadeModel", [](JitCtx&) {});
     hle_reg("glMapBufferOES", [](JitCtx& c) {
         GLenum target = (GLenum)c.x(0);
         if (!p_mapoes && !p_map) {
-            p_mapoes = (decltype(p_mapoes))SDL_GL_GetProcAddress("glMapBufferOES");
+            p_mapoes = (decltype(p_mapoes))SDL_GL_GetProcAddress(g_desktop ? "glMapBuffer" : "glMapBufferOES");
             p_map = (decltype(p_map))SDL_GL_GetProcAddress("glMapBufferRange");
         }
         if (p_mapoes) { c.ret((u64)p_mapoes(target, (GLenum)c.x(1))); return; }
@@ -262,7 +304,7 @@ void hle_register_gles() {
         c.ret((u64)p_map(target, 0, size, 0x0002 /*WRITE*/));
     });
     hle_reg("glUnmapBufferOES", [](JitCtx& c) {
-        if (!p_unmap) { p_unmap = (decltype(p_unmap))SDL_GL_GetProcAddress("glUnmapBufferOES"); if (!p_unmap) p_unmap = (decltype(p_unmap))SDL_GL_GetProcAddress("glUnmapBuffer"); }
+        if (!p_unmap) { if (!g_desktop) p_unmap = (decltype(p_unmap))SDL_GL_GetProcAddress("glUnmapBufferOES"); if (!p_unmap) p_unmap = (decltype(p_unmap))SDL_GL_GetProcAddress("glUnmapBuffer"); }
         c.ret(p_unmap((GLenum)c.x(0)));
     });
 }

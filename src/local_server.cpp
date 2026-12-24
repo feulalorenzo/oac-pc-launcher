@@ -23,7 +23,9 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#ifdef __linux__
 #include <sys/prctl.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -65,8 +67,9 @@ static bool reachable(in_addr ip) {
     }
     closesocket(s);
 #else
-    int s = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return false;
+    fcntl(s, F_SETFD, FD_CLOEXEC); fcntl(s, F_SETFL, O_NONBLOCK);
     bool ok = connect(s, (sockaddr*)&sa, sizeof sa) == 0;
     if (!ok && errno == EINPROGRESS) {
         pollfd p{s, POLLOUT, 0};
@@ -186,7 +189,9 @@ bool local_server_start(const std::string& exe_dir, const std::string& root) {
     pid_t pid = fork();
     if (pid < 0) { logf("local server: fork failed"); return false; }
     if (pid == 0) {
+#ifdef __linux__
         prctl(PR_SET_PDEATHSIG, SIGTERM);
+#endif
         if (getppid() != parent) _exit(0);
         int nul = open("/dev/null", O_RDWR);
         if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }

@@ -1,0 +1,1 @@
+# Address of the server. mac/package.py writes it here: it is not in the repository nor in the public builds.

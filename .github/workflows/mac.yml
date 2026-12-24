@@ -1,0 +1,85 @@
+# Mac application for Intel and Apple Silicon. The result has no game files and no server address in it.
+name: Mac
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -qy clang lld && scripts/build-selftest.sh libselftest.so
+      - uses: actions/upload-artifact@v4
+        with: { name: selftest, path: libselftest.so }
+
+  build:
+    needs: selftest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x86_64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - run: command -v ninja || brew install ninja
+      - run: scripts/build-mac.sh
+      - run: otool -L build/mac/oac && vtool -show-build build/mac/oac
+      - uses: actions/upload-artifact@v4
+        with: { name: oac-${{ matrix.arch }}, path: build/mac/oac }
+      - uses: actions/download-artifact@v4
+        with: { name: selftest }
+      - name: Self-test (code, threads, files, network)
+        run: OAC_SELFTEST_NO_GL=1 build/mac/oac --root "$RUNNER_TEMP/t" --selftest libselftest.so
+      - name: Self-test (OpenGL)
+        run: OAC_GLCHECK=1 build/mac/oac --root "$RUNNER_TEMP/t" --selftest libselftest.so
+
+  bundle:
+    needs: build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: in, pattern: oac-* }
+      - run: |
+          mac/bundle.sh in/oac-arm64/oac in/oac-x86_64/oac out
+          codesign -dvvv "out/Order and Chaos.app"
+          (cd out && ditto -c -k --norsrc --keepParent "Order and Chaos.app" ../OaC-mac.zip)
+      - name: The server's address can be added without breaking the seal
+        run: |
+          python3 mac/package.py OaC-mac.zip server.example.org test.zip
+          mkdir t && ditto -x -k test.zip t
+          codesign --verify --strict --deep -vv "t/Order and Chaos.app"
+          grep server.example.org "t/Order and Chaos.app/Contents/Resources/server.txt"
+      - uses: actions/upload-artifact@v4
+        with: { name: OaC-mac, path: OaC-mac.zip }
+      - uses: actions/upload-artifact@v4
+        with: { name: OaC-mac-test, path: test.zip }
+
+  try:
+    needs: bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: OaC-mac-test }
+      - uses: actions/download-artifact@v4
+        with: { name: selftest }
+      - run: ditto -x -k test.zip . && uname -m && sw_vers
+      - name: Self-test
+        run: OAC_GLCHECK=1 "Order and Chaos.app/Contents/MacOS/oac" --root "$RUNNER_TEMP/t" --selftest libselftest.so
+      - name: First start (asks for the game files)
+        run: |
+          open "Order and Chaos.app"; sleep 12
+          pgrep -x oac; screencapture -x first-start.png; pkill -x oac; sleep 1
+          cat "$HOME/Library/Logs/Order and Chaos.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "first-start-${{ matrix.os }}", path: first-start.png }

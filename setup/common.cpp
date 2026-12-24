@@ -9,8 +9,10 @@
 
 namespace fs = std::filesystem;
 
+#ifndef __APPLE__
 // payload.S: the launcher's files, as a zip
 extern "C" const unsigned char oac_payload[], oac_payload_end[];
+#endif
 
 // The only version the launcher can run: it patches libGame.so at fixed offsets.
 static const char* const kLib = "lib/arm64-v8a/libGame.so";
@@ -37,6 +39,7 @@ struct ZipReader {
     ZipReader(const void* p, size_t n) { ok = mz_zip_reader_init_mem(&z, p, n, 0); }
     ~ZipReader() { if (ok) mz_zip_reader_end(&z); }
 };
+#ifndef __APPLE__
 static bool payload_names(std::vector<std::string>& out) {
     ZipReader r(oac_payload, oac_payload_end - oac_payload);
     if (!r.ok) return false;
@@ -47,6 +50,7 @@ static bool payload_names(std::vector<std::string>& out) {
     }
     return true;
 }
+#endif
 
 std::string check_apk(const std::string& path) {
     if (path.empty()) return "Choose the game's APK.";
@@ -114,6 +118,7 @@ struct Installer {
         }
     }
 
+#ifndef __APPLE__
     void payload() {
         ZipReader r(oac_payload, oac_payload_end - oac_payload);
         if (!r.ok) throw Failed{"The installer is damaged: download it again."};
@@ -134,6 +139,9 @@ struct Installer {
             std::error_code e; return fs::copy_file(P(job.self), P(p), fs::copy_options::overwrite_existing, e) && !e; },
             "Could not write the uninstaller in " + job.dir + ".");
     }
+#else
+    void payload() {}
+#endif
 
     // From the APK the launcher needs the game's library and the assets: the Android part (Java code,
     // resources, 32-bit library) stays out.
@@ -231,8 +239,10 @@ std::string install(const InstallJob& job, const Progress& progress) {
         for (auto& e : {check_apk(job.apk), check_obb(job.obb)}) if (!e.empty()) return e;
     }
     std::error_code ec;
+#ifndef __APPLE__   // (there the folder is always the game's own)
     if (!there && fs::exists(P(job.dir), ec) && !(fs::is_directory(P(job.dir), ec) && fs::is_empty(P(job.dir), ec)))
         return "This folder has other files in it:\n" + job.dir + "\nChoose another one.";
+#endif
     try {
         Installer{job, progress, P(job.dir), P(job.dir) / "gamedata"}.run();
     } catch (const Failed& f) {
@@ -250,12 +260,15 @@ std::string install(const InstallJob& job, const Progress& progress) {
 std::string uninstall(const std::string& dir, std::string& kept) {
     std::error_code ec;
     fs::path d = P(dir);
+#ifndef __APPLE__
     std::vector<std::string> names;
     if (!payload_names(names)) return "The uninstaller is damaged.";
     fs::remove(d / kGameExe, ec);
     if (ec) return "The game is open: close it and try again.";
     for (auto& n : names) fs::remove(d / fs::u8path(n), ec);
-    for (const char* n : {kIcon, kUninstaller, "oac.log"}) fs::remove(d / n, ec);
+    for (const char* n : {kUninstaller, "oac.log"}) fs::remove(d / n, ec);
+#endif
+    fs::remove(d / kIcon, ec);
     fs::remove_all(d / "gamedata", ec);
     // packages with a server of their own: its accounts and characters stay
     fs::path server = d / "server";

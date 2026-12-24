@@ -118,7 +118,7 @@ static void zoom_update(LoadedModule& game) {
     if (end) { g_zoom_to = -1; *(u8*)(base + 0x1646f51) = 1; }   // the game saves the distance ("cameraDist")
 }
 
-int platform_run(LoadedModule& game) {
+void platform_open_window() {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) fatal("SDL_Init: %s", SDL_GetError());
     if (const char* ws = getenv("OAC_WINDOW")) sscanf(ws, "%dx%d", &g_w, &g_h);   // initial window size
     if (getenv("OAC_ES_DRIVER")) SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
@@ -138,14 +138,21 @@ int platform_run(LoadedModule& game) {
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
         SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-        g_win = SDL_CreateWindow("Order & Chaos Online", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, g_w, g_h,
-                                 SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
+        Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN;
+#ifdef __APPLE__
+        flags |= SDL_WINDOW_ALLOW_HIGHDPI;      // Retina screens
+#endif
+        g_win = SDL_CreateWindow("Order & Chaos Online", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, g_w, g_h, flags);
         if (!g_win) { logf("SDL_CreateWindow (%s): %s", es ? "GLES2" : "desktop GL", SDL_GetError()); return false; }
         g_gl = SDL_GL_CreateContext(g_win);
         if (!g_gl) { logf("GL context (%s): %s", es ? "GLES2" : "desktop GL", SDL_GetError()); SDL_DestroyWindow(g_win); g_win = nullptr; return false; }
         return true;
     };
+#ifdef __APPLE__   // macOS has no OpenGL ES (unless ANGLE's libraries are there: OAC_ES_DRIVER)
+    bool desktop = !getenv("OAC_ES_DRIVER");
+#else
     bool desktop = getenv("OAC_DESKTOP_GL") != nullptr;
+#endif
     if (desktop || !make_window(true)) {
         if (!make_window(false)) fatal("no usable OpenGL ES 2 or desktop OpenGL context");
         desktop = true;
@@ -154,7 +161,10 @@ int platform_run(LoadedModule& game) {
     SDL_GL_SetSwapInterval(getenv("OAC_NO_VSYNC") ? 0 : 1);   // test in background: no vsync wait
     auto glGetString_ = (const char* (*)(unsigned))SDL_GL_GetProcAddress("glGetString");
     logf("GL: %s | %s | %s", glGetString_(0x1F00), glGetString_(0x1F01), glGetString_(0x1F02));
+}
 
+int platform_run(LoadedModule& game) {
+    platform_open_window();
     u64 onload = game.sym("JNI_OnLoad");
     if (onload) { u64 v = call_guest(onload, {jni_vm(), 0}); logf("JNI_OnLoad -> %llx", (unsigned long long)v); }
 
@@ -217,7 +227,7 @@ int platform_run(LoadedModule& game) {
             case SDL_KEYDOWN:
                 if (e.key.keysym.sym == SDLK_BACKSPACE) kb_backspace();
                 else if (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_KP_ENTER || e.key.keysym.sym == SDLK_ESCAPE) kb_enter();
-                else if (e.key.keysym.sym == SDLK_v && (e.key.keysym.mod & KMOD_CTRL) && SDL_HasClipboardText()) {
+                else if (e.key.keysym.sym == SDLK_v && (e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI)) && SDL_HasClipboardText()) {
                     char* c = SDL_GetClipboardText(); kb_type(c); SDL_free(c); }
                 break;
             case SDL_WINDOWEVENT:

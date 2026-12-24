@@ -12,6 +12,10 @@
 static void ignore_invalid_param(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {}
 #endif
 
+#ifdef __APPLE__
+#include "mac.h"
+#endif
+
 namespace fs = std::filesystem;
 
 #include "miniz.h"
@@ -45,8 +49,39 @@ static std::string exe_dir_of(const char* argv0) {
 #ifdef _WIN32
     wchar_t b[MAX_PATH * 2]; DWORD n = GetModuleFileNameW(nullptr, b, MAX_PATH * 2);
     if (n) { auto u = fs::path(std::wstring(b, n)).parent_path().u8string(); return std::string(u.begin(), u.end()); }
+#elif defined(__APPLE__)
+    if (auto p = mac_exe_path(); !p.empty()) return fs::path(p).parent_path().string();
 #endif
     return fs::absolute(fs::path(argv0)).parent_path().string();
+}
+
+static void register_all() {
+    cpu_init();
+    hle_register_libc();
+    hle_register_stdio();
+    hle_register_pthread();
+    hle_register_gles();
+    hle_register_sles();
+    hle_register_android();
+}
+
+// The library built from tests/guest/selftest.c runs like the game: ARM64 code on dynarmic with the emulated libc,
+// threads, network, OpenGL and audio. It shows that a machine can run the launcher, without the game's files.
+static int run_selftest(const std::string& root, const std::string& lib) {
+    std::error_code ec; fs::create_directories(fs::u8path(root), ec);
+    paths_init(root, "");
+    install_crash_handler();
+    register_all();
+    if (!elf_load(lib, g_game, hle_resolve)) return 1;
+    elf_run_init(g_game);
+    int bad = (int)call_guest(g_game.sym("selftest_cpu"));
+    if (!getenv("OAC_SELFTEST_NO_GL")) {
+        platform_open_window();
+        bad += (int)call_guest(g_game.sym("selftest_gl"));
+        platform_swap();
+    }
+    logf("selftest: %d failed", bad);
+    return bad ? 1 : 0;
 }
 
 int main(int argc, char** argv) {
@@ -62,12 +97,24 @@ int main(int argc, char** argv) {
     std::string root = exe_dir + "/gamedata";
     std::string lib = root + "/lib/libGame.so";
     std::string obb = root + "/main.obb";
+#ifdef __APPLE__
+    // In an application bundle nothing may be written: the game is in the player's Library. (A development build
+    // with a gamedata folder next to it works as on the other systems.)
+    if (std::error_code e; (argc < 2 || !strncmp(argv[1], "-psn", 4)) && !fs::exists(root, e)) {
+        mac_log_to_file();
+        if (!mac_prepare(root)) return 0;
+        lib = root + "/lib/libGame.so"; obb = root + "/main.obb";
+    }
+#endif
+    std::string selftest;       // --selftest <library>: runs tests/guest instead of the game
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
-        if (a == "--root" && i + 1 < argc) root = argv[++i];
+        if (a == "--selftest" && i + 1 < argc) selftest = argv[++i];
+        else if (a == "--root" && i + 1 < argc) root = argv[++i];
         else if (a == "--lib" && i + 1 < argc) lib = argv[++i];
         else if (a == "--obb" && i + 1 < argc) obb = argv[++i];
     }
+    if (!selftest.empty()) return run_selftest(root, selftest);
     std::error_code ec;
     fs::create_directories(fs::u8path(root), ec);
     std::vector<std::string> dirs = {root, exe_dir};
@@ -102,13 +149,7 @@ int main(int argc, char** argv) {
 
     install_crash_handler();
     { extern int g_trace_tid; if (getenv("OAC_TRACE_TID")) g_trace_tid = atoi(getenv("OAC_TRACE_TID")); }
-    cpu_init();
-    hle_register_libc();
-    hle_register_stdio();
-    hle_register_pthread();
-    hle_register_gles();
-    hle_register_sles();
-    hle_register_android();
+    register_all();
     jni_init();
     java_register_all();
 
