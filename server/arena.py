@@ -149,8 +149,10 @@ def give_honor(s, n):
     """Honor Points up to the daily limit; returns how many."""
     import combat
     import league
+    import guild
+    import tournament
     c = s.hero
-    today = honor_today(c)
+    today, before = honor_today(c), league.honor(c)
     n = max(0, min(n, HONOR_DAY - today))
     c["honor_day"] = [time.strftime("%Y-%m-%d"), today + n]
     c["honor_season"] = [league.season()["n"], league.honor(c) + n]
@@ -158,7 +160,17 @@ def give_honor(s, n):
     s.send(0x9e, combat.value_update(s.hero_guid, honor_fields(c)))
     if n:
         currency.give(s, currency.HONOR, n, "arena")
+        tournament.on_honor(s, n)
+        if (before + n) // 500 > before // 500:     # every 500 points (the text of the guild window, 0x973)
+            guild.lively(s, "honor")
     return n
+
+
+def close_death(s):
+    """After a revival that the player did not ask for: 0x502 (0x54e46c) closes the "You are dead!" window."""
+    fight = _fight(s)
+    s.send(0x502, struct.pack("<Q3f4I", s.hero_guid, *s.hero["pos"], fight.hp, fight.max_hp,
+                              *(gs_fields(s.hero)[i] for i in (10, 11))))
 
 
 # ---------------------------------------------------------------------- the queue
@@ -522,9 +534,7 @@ class Match:
             fight.stop_auto()
             if fight.dead:
                 fight.revive(1.0)
-                # 0x502 (0x54e46c) also closes the "You are dead!" window, which would follow the hero home
-                s.send(0x502, struct.pack("<Q3f4I", s.hero_guid, *s.hero["pos"], fight.hp, fight.max_hp,
-                                          *(gs_fields(s.hero)[i] for i in (10, 11))))
+                close_death(s)                  # the window would follow the hero home
             s.send(0x815)
             m, pos = s.hero["map"], s.hero["pos"]
             s.hero["map"] = self.map            # teleport.go must see that the map changes

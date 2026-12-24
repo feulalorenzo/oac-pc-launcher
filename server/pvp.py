@@ -2,7 +2,8 @@
 
 For the attacker another hero looks like a creature: `Rival` wraps the other player's Combat with the
 names the code uses for monsters (guid, pos, hp, dead, disabled_until...). Who may be hit is decided in
-one place, enemies(): the other team of the same arena match while it is being fought (arena.py).
+one place, enemies(): the other team of the same arena match while it is being fought (arena.py), and
+in the open the members of the Rival Guild (guildrivals.py).
 
 The client lets the hero attack a player whose team, in the 0x94 data (gs.unit_block), is not its own (0):
 every client receives its own side as team 0 and the other as 1.
@@ -17,6 +18,8 @@ repeated control effect, and the armor against physical hits: armor / (armor + 4
 import struct
 import time
 
+import guildrivals
+import guildspells
 import stats
 from common import log
 
@@ -79,7 +82,10 @@ def enemies(s):
     """Rivals the hero of `s` may hit now."""
     import arena
     m = arena.match_of(s)
-    if m is None or not m.fighting or not m.playing(s):
+    if m is None:                       # in the open: the members of the Rival Guild
+        import players
+        return [of(x) for x in players.seen_by(s) if guildrivals.at_war(s, x)]
+    if not m.fighting or not m.playing(s):
         return []
     return [of(x) for x in m.sessions(1 - m.team(s)) if m.playing(x)]
 
@@ -102,7 +108,9 @@ def team_for(viewer, s):
     """Team of `s` on the screen of `viewer`: 0 its own, 1 a rival."""
     import arena
     m = arena.match_of(viewer)
-    return int(m is not None and arena.match_of(s) is m and m.team(viewer) != m.team(s))
+    if m is None:
+        return int(guildrivals.at_war(viewer, s))
+    return int( arena.match_of(s) is m and m.team(viewer) != m.team(s))
 
 
 def reduced(attacker, victim, dmg, magic):
@@ -111,6 +119,7 @@ def reduced(attacker, victim, dmg, magic):
         a = max(0, victim.armor())
         dmg *= 1 - min(ARMOR_MAX, a / (a + 400 + 85 * attacker.hero.get("level", 1)))
     res = stats.attributes(victim.hero).get(RESILIENCE, 0) * stats.LEVEL_PCT
+    res += guildspells.resilience(victim.auras.active_buffs())
     dmg *= 1 - min(RESILIENCE_MAX, res) / 100
     return min(victim.auras.absorb(max(1, int(dmg))), victim.hp)
 
@@ -134,12 +143,15 @@ def hit(attacker, rival, dmg, crit, magic):
     v.set_hp(v.hp - dmg)
     log(f"GS {attacker.hero['name']} hits {v.hero['name']}: {dmg} (life {v.hp}/{v.max_hp})")
     m = arena.match_of(v.s)
-    m.count(attacker.s, damage=dmg)
+    if m is not None:
+        m.count(attacker.s, damage=dmg)
     if v.dead:
+        guildrivals.on_kill(attacker.s, v.s)
         v.fall()
         if attacker.target == rival.guid:
             attacker.stop_auto()
-        m.on_death(v.s, attacker.s)
+        if m is not None:
+            m.on_death(v.s, attacker.s)
     elif _depth < 2:
         _depth += 1
         try:

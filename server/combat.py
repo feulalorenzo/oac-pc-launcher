@@ -332,6 +332,7 @@ class Combat:
         if end <= self.stunned_until:
             return
         self.stunned_until = end
+        self.stun_icon = (by.guid, spell)
         g = self.hero_guid()
         self.s.send(auras.AURA_ADD, struct.pack("<QQIIIIBII", g, by.guid, spell, 0, int(secs * 1000), 0, 0, 1, 0))
         log(f"GS the hero is stunned for {secs:.1f} s ({spell})")
@@ -382,7 +383,8 @@ class Combat:
         import arena
         if arena.match_of(self.s) is not None:
             return [r for r in pvp.enemies(self.s) if not r.dead]
-        return [cr for cr in getattr(self.s, "creatures", {}).values() if not (cr.friendly or cr.dead or cr.hp <= 0)]
+        return [cr for cr in getattr(self.s, "creatures", {}).values() if not (cr.friendly or cr.dead or cr.hp <= 0)] \
+            + [r for r in pvp.enemies(self.s) if not r.dead]
 
     def in_range(self, cr, rng=MELEE_RANGE):
         x, _, z = self.hero["pos"]
@@ -549,7 +551,8 @@ class Combat:
     def cast(self, spell, guid):
         if self.dead:
             return
-        if self.stunned:
+        import guildspells
+        if self.stunned and spell not in guildspells.SPELLS[7]:       # Saintly Purification ends the stun
             log(f"GS {spell}: the hero is stunned")
             return
         cr = self.creature(guid or self.target)
@@ -571,6 +574,10 @@ class Combat:
             self.power.pay(spell, self.hero)
         self.cooldowns.start(self.hero, spell)
         level = self.hero.get("level", 1)
+        if guildspells.on_cast(self, spell):
+            castfx.go(self.s, self.hero_guid(), spell, target_struct(self.hero_guid(), tuple(self.hero["pos"])),
+                      [self.hero_guid()])
+            return
         if auras.self_buff(spell) or (row is not None and row[30] == TARGET_ALLY):
             # e.g. Battle Cry, Bottomless Void: on the hero, or on the group member it was cast on
             ally = self.ally(guid or getattr(self.s, "target", 0), spell) if row is not None and row[30] == TARGET_ALLY else None

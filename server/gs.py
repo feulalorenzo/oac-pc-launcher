@@ -34,6 +34,8 @@ import equipment
 import friends
 import group
 import guild
+import guildrivals
+import guildspells
 import usable
 import merchants
 import mail
@@ -481,6 +483,7 @@ def on_load_map_finish(s, p):
     teleport.on_loaded(s)      # after a teleport to another map
     asyncio.get_running_loop().call_later(
         7, lambda: getattr(s, "hero", None) and quests.of(s).sync_objects(reset=True))
+    asyncio.get_running_loop().call_later(7, lambda: guildspells.refresh(s))
     if usable.saved_buffs(c):     # scrolls and blessings still running (icons once the HUD is up)
         asyncio.get_running_loop().call_later(7, lambda: usable.restore(s, fight(s)))
     cf = crafting.fields(c)       # the profession page reads them only from updates
@@ -665,7 +668,7 @@ async def accept_loop(lsock):
 async def run_seasons():
     """The ends of the League season and of the tournament week, also with nobody online."""
     while True:
-        for m in (league, tournament):
+        for m in (league, tournament, guildspells, guildrivals):
             try:
                 m.settle()
             except Exception as e:                  # one must not stop the other
@@ -964,7 +967,7 @@ for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4)
                          (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13),
                          (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS,
                          *arena.HANDLERS, *league.HANDLERS,
-                         *tournament.HANDLERS):
+                         *tournament.HANDLERS, *guildspells.HANDLERS, *guildrivals.HANDLERS):
     handler(_op)(in_world(_fn, _least))
 
 

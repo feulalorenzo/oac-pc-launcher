@@ -48,12 +48,14 @@ and put the server's address in it (it sends every `*.gameloft.com` there and re
 | `group.py` | teams of up to 4 players: invitation (from the player's menu or by name), leader, kick, leaving, teammates' life and position every 2 s. Whoever is within 60 m of the killed monster gets experience (60% each for two, 45% for three, 37.5% for four: our numbers, the original rule is not known), quest objectives, emblems. A player who disconnects finds the team again; if the server restarts the teams are dissolved |
 | `friends.py` | friends and ignored players (saved in the character), who is connected and where; an ignored player can neither write nor invite |
 | `trade.py` | trades between nearby players: request, items (6) and coins, confirmation by both; items bound to the character cannot be traded |
-| `guild.py` | guilds (`data/guilds.json`): creation with the Guild Stone, invitations, ranks and titles, kick, handing over the lead, message, notes, announcements, chat, donations, vitality and level. Level costs, maximum level (10) and vitality earned are our numbers: the originals are not known. Missing: guild spells, mail, leaderboard and diplomacy |
+| `guild.py` | guilds (`data/guilds.json`): creation with the Guild Stone, invitations, ranks and titles, kick, handing over the lead, message, notes, announcements, chat, donations, vitality and level. Level costs, maximum level (10) and vitality earned are our numbers: the originals are not known. |
+| `guildspells.py` | the eight guild spells: unlocking, upgrade, activation for 3 hours for all the members, and what they do. Costs and upgrade times are our numbers |
+| `guildrivals.py` | guild mailbox (10 letters a day) and diplomacy: allied guilds, and war for 7 days with a Rival Guild, whose members can be fought everywhere except in Greenmont; Battle Board |
 | `auction.py` | auction house (`data/auctions.json`) at the auctioneers: sale for 12, 24 or 48 hours with a starting bid and a fixed price, search with filters and sorting, bids, immediate purchase, cancelling; items and coins arrive by mail. Whether the original charged fees is not known: none are charged |
 | `pvp.py` | fights between players: armor, resilience, shields, stuns and slows that get shorter |
 | `arena.py` | arena 2v2 and 4v4 (LEAGUE button): queue, invitation, gates, countdown, result, rating, Honor Points (`data/arena.json`); level 75. Tests: `OAC_ARENA_SIDE=1` starts one against one, `OAC_ARENA_LEVEL=n` changes the level needed |
 | `league.py` | League window: tiers and divisions, seasons of 21 days with a reward by mail, leaderboards. No battlefield yet |
-| `tournament.py` | Weekly Tournament on the boards in Greenmont (`data/tournament.json`): arena kills or Legend dungeons, a week each, rewards by mail |
+| `tournament.py` | Weekly Tournament on the boards in Greenmont (`data/tournament.json`): arena kills or Legend dungeons, a week each, rewards by mail; the guilds' leaderboard, by Honor Points |
 | `power.py` | rage, mana, energy: ability cost and regeneration |
 | `objects.py` | objects on the ground (bank, mailboxes, ores, holiday decorations in their season) |
 | `dungeon.py` | dungeon modes (Team > Dungeon): Normal/Legend, legendary monsters in dungeons, legendary Swamp Eye, weekly progress of the legendary bosses |

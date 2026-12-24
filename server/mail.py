@@ -9,7 +9,7 @@ Packets (libGame 4.2.5; str = u16 length + UTF-8 bytes):
                                                                          -> 0x50f 5 (u32 result, u32 entry, u32 count, u32 letter)
      6  delete: u32 char, u32 letter                                     -> 0x50f 6 (u32 result)
      7  take the money: u32 char, u32 letter                             -> 0x50f 7 (u32 result, u32 letter)
-     (also 0xb, 0xc, 0x11: not used here)
+     0xb..0x11 the guild mailbox and diplomacy (guildrivals.py)
   S->C 0x50f  u32 command, then (parsed at 0x32f258):
      0/8  u32 n (at most 20), n x (u32 letter, u32 kind, str sender, str subject, 4 x u32 (0x332d28)):
           u32 read (1 = read: the head icon 0x2fe85c shows ui_head_mail_unread while any letter has
@@ -157,6 +157,10 @@ class Mail:
             mid = struct.unpack_from("<I", p, 8)[0]
             m = self._mine(mid)
             if m is None:
+                import guildrivals
+                m = guildrivals.read(self.s, mid)
+                if m is not None:
+                    return self.send_mail(m)
                 self.s.send(OP_S, struct.pack("<II", 1, 0x1000))
                 return
             if not m["read"]:
@@ -176,6 +180,9 @@ class Mail:
             self.s.send(OP_S, struct.pack("<II", 6, 0))
         elif cmd == 7 and len(p) >= 12:
             self.on_take_money(struct.unpack_from("<I", p, 8)[0])
+        elif 0xb <= cmd <= 0x11:
+            import guildrivals
+            guildrivals.on_mail(self.s, cmd, p)
         else:
             log(f"GS mail: command {cmd} not handled: {p.hex()}")
 

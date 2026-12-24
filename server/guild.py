@@ -28,8 +28,8 @@ name is written. Level 70 is needed to create or join a guild (the client's own 
               0x8ac a donated b
 
 Ranks: 0 leader, 1 administrator, 2 member, 3 new member. Our guesses: what a level costs, how much Guild
-Vitality a quest or a lottery draw gives (the client only tells that they do). Not done: the guild spells
-(0x8ad, 0x8af, 0x8b2), the leaderboard, the guild mailbox and the rivals.
+Vitality a quest or a lottery draw gives (the client only tells that they do). The guild spells are in
+guildspells.py, the mailbox and the rivals in guildrivals.py, the leaderboard in tournament.py.
 """
 import json
 import os
@@ -45,13 +45,16 @@ import players
 from chat import pstr, rstr
 from common import DATA_DIR, log
 
+import guildrivals          # noqa: E402  (they need this module)
+import guildspells          # noqa: E402
+
 PATH = os.path.join(DATA_DIR, "guilds.json")
 STONE = 3800
 LEVEL = 70
 MAX_MEMBERS = 240         # the window of the client has no more places
 LEADER, ADMIN, MEMBER, NEW = 0, 1, 2, 3
 MAX_LEVEL = 10
-VITALITY = {"quest": 10, "lottery": 5}
+VITALITY = {"quest": 10, "lottery": 5, "honor": 10}
 INVITE_S = 60.0
 NAME_MAX, NOTE_MAX, TEXT_MAX = 24, 60, 300
 SENT, INVITED, FULL, UNKNOWN, HAS_GUILD, OFFLINE = 1, 0x61, 0x62, 0x63, 0x64, 0x65
@@ -123,12 +126,12 @@ def info(g):
     for i, title in enumerate(g["titles"]):
         d += pstr(title) + struct.pack("<II", 0xffffffff if i <= ADMIN else 0, 0)
     d += struct.pack("<I", len(g["members"])) + pstr(g["notice"])
-    d += struct.pack("<6I", 0, 0, most, 0, vitality, emblems)
-    # end time and id of the guild spell being researched, 4 x u32. The id must be -1 when there is
+    # the first: guild letters sent today
+    d += struct.pack("<6I", guildrivals.sent_today(g), 0, most, 0, vitality, emblems)
+    # the guild spells (guildspells.py). The id of the one being upgraded must be -1 when there is
     # none: with 0 the client believes it is over and asks 0x868 again at every frame, and each
     # answer empties the fields of the window.
-    d += struct.pack("<Ii4I", 0, -1, 0, 0, 0, 0)
-    return d + bytes(20 * 31)                        # 20 guild spells: 7 u32 + 3 u8 each
+    return d + guildspells.block(g)
 
 
 def member(g, c):
@@ -176,6 +179,7 @@ def new_tag(s):
     for x in players.seen_by(s):
         players.hide(x, s)
         players.show(x, s)
+    guildspells.refresh(s)
 
 
 # ---------------------------------------------------------------------- who is in it
@@ -437,7 +441,15 @@ def lively(s, what):
         save()
 
 
-HANDLERS = ((0x856, on_create, 10), (0x858, on_quit, 0), (0x85a, on_invite, 6), (0x85c, on_answer, 9),
+def on_view(s, p):
+    """C->S 0x8a3 u32 guild: another guild, from the leaderboard -> S->C 0x8a4, as 0x869."""
+    g = db()["guilds"].get(str(struct.unpack_from("<I", p)[0]))
+    who = prune(g) if g else None
+    if who:
+        s.send(0x8a4, struct.pack("<I", 1) + info(g) + struct.pack("<I", len(who)) + b"".join(member(g, c) for c in who))
+
+
+HANDLERS = ((0x8a3, on_view, 4), (0x856, on_create, 10), (0x858, on_quit, 0), (0x85a, on_invite, 6), (0x85c, on_answer, 9),
             (0x860, on_kick, 4), (0x862, on_rank, 8), (0x864, on_note, 6), (0x868, on_ask, 0),
             (0x86a, on_title, 6), (0x86c, on_notice, 2), (0x88c, on_busy, 0), (0x8a5, on_broadcast, 2),
             (0x8a7, on_level, 0), (0x8a9, on_donate, 4))

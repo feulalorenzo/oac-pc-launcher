@@ -198,6 +198,12 @@ class Auras:
             self.hide(self.s.hero_guid, sp)
         self.slows.clear()
 
+    def free(self):
+        """The slows on the hero end now."""
+        import mounts
+        self.slows.clear()
+        mounts.of(self.s).send_speed()
+
     def changed(self, spell):
         """A buff came or went: attributes, speed and look again."""
         kinds = [e[7] for e in aura_effects(spell)]
@@ -287,7 +293,8 @@ class Auras:
         import talents
         dmg = talents.apply(dmg, self.s.combat.mods(), "taken")     # e.g. Rock Mass: -30%
         now = time.monotonic()
-        pct = sum(p for end, p in self.reduce.values() if end > now)
+        import guildspells
+        pct = sum(p for end, p in self.reduce.values() if end > now) + guildspells.taken(self.active_buffs())
         if pct:
             dmg = max(0, int(dmg * (100 + pct) / 100))
         if self.shield <= 0:

@@ -16,6 +16,9 @@ Rules from the game's own texts (0x794, 0x795, String_Menu 8445..8455): players 
 in the arena; Dungeons: dungeons of level 70 finished in Legend; the same score: who got it first is ahead. At the
 end of the week, by mail: gold to the first 50; items to the first 20: healing items (11-20), Excited or Energy
 Tablets (2-10), a special piece of equipment to the champion.
+The guilds' leaderboard (event 2, kind 3, theme Honor Points; text 0x8ce): the Honor Points gained in a team with four
+members of the same guild count for the guild, for ever, whoever leaves it. Its prizes are the items "For the Champion /
+second-place / third-place Guild", for every member of those guilds (that everybody gets one is a guess).
 Our guesses: the two themes take turns, a week each, from Monday; the amounts (GOLD, PRIZES); the champion of
 the dungeons gets the other emblem; a dungeon is finished when all its legendary bosses fell to the same hero.
 """
@@ -34,6 +37,9 @@ from common import log
 
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "tournament.json")
 ID, KIND = 1, 2
+GUILDS, GUILDS_KIND, HONOR = 2, 3, 5
+GUILD_TEAM = 4
+GUILD_PRIZES = (11351, 11352, 11353)
 ARENAS, DUNGEONS = 23, 0
 MIN_LEVEL = 70
 WOLF, BEAR = 7586, 8564                 # Wolf / Bear Emblem of Battlefront Champion (21 days)
@@ -108,6 +114,26 @@ def add(s, kind):
     log(f"tournament: {c['name']} has {score(c['id'])}")
 
 
+def guild_ranking():
+    """Guild ids, best first."""
+    sc = db().get("guilds", {})
+    return [int(i) for i in sorted(sc, key=lambda i: (-sc[i][0], sc[i][1])) if i in guild.db()["guilds"]]
+
+
+def on_honor(s, n):
+    """Honor Points for a hero: for its guild too, with four of the same guild in the team."""
+    import pvp
+    g = guild.of(s)
+    if not n or g is None or s.hero.get("level", 1) < MIN_LEVEL \
+            or sum(guild.of(x) is g for x in pvp.allies(s)) < GUILD_TEAM:
+        return
+    settle()
+    sc = db().setdefault("guilds", {})
+    sc[str(g["id"])] = [sc.get(str(g["id"]), (0, 0))[0] + n, time.time()]
+    save()
+    log(f"tournament: the guild {g['name']!r} has {sc[str(g['id'])][0]} Honor Points")
+
+
 def on_arena_kill(s):
     add(s, ARENAS)
 
@@ -141,11 +167,11 @@ def prize(rank, th):
 def settle():
     if monday() <= week():
         return
-    th, ids = theme(), ranking()
+    th, ids, gs = theme(), ranking(), guild_ranking()
     names = {c["id"]: c["name"] for c in characters.by_ids(ids)}
     ids = [i for i in ids if i in names]
     old = db()["week"]
-    db().update(week=monday().isoformat(), scores={})     # first: a letter that fails must not pay twice
+    db().update(week=monday().isoformat(), scores={}, guilds={})     # first: a letter that fails must not pay twice
     save()
     for rank, i in enumerate(ids[:SHOWN], 1):
         it = prize(rank, th)
@@ -153,6 +179,10 @@ def settle():
         mail.deliver(i, 0, "Weekly Tournament", "Weekly Tournament", f"You finished in position {rank} of the "
                      f"{'Arena' if th == ARENAS else 'Dungeon'} tournament. Here is your reward.", gold * 10000,
                      [{"id": 1, "entry": it[0], "count": it[1]}] if it else [])
+    for g, item in zip((guild.db()["guilds"][str(i)] for i in gs), GUILD_PRIZES):
+        for i in g["members"]:
+            mail.deliver(int(i), 0, "Guild Leaderboard", "Guild Leaderboard Reward", "Congratulations! Here is your guild "
+                         "leaderboard reward for last week. Enjoy!", 0, [{"id": 1, "entry": item, "count": 1}])
     log(f"tournament: week {old} over, {len(ids)} players")
     if ids:
         for s in list(chat.ONLINE.values()):
@@ -174,6 +204,20 @@ def event():
     return d + struct.pack("<IIBIII", 0, KIND, 1, 1, begin, begin + 7 * 86400)
 
 
+def guild_event():
+    d = struct.pack("<HHII", GUILDS, HONOR, 0, 0) + bytes(5 * 8)
+    for k, item in enumerate(GUILD_PRIZES + (0, 0), 1):
+        d += struct.pack("<4I", k if item else 0, 0, item, k if item else 0) + bytes(8 * 4)
+    begin = starts(week())
+    return d + struct.pack("<IIBIII", 0, GUILDS_KIND, 1, 2, begin, begin + 7 * 86400)
+
+
+def guild_record(gid, rank):
+    g = guild.db()["guilds"][str(gid)]
+    return (struct.pack("<QI", gid, rank) + chat_str(g["name"]) + struct.pack("<B", 0) + chat_str(g["name"])
+            + struct.pack("<I", db()["guilds"][str(gid)][0]))
+
+
 def record(cid, rank, c):
     g = guild.of_id(cid)
     return (struct.pack("<QI", 0x20a << 32 | cid, rank) + chat_str(c["name"]) + struct.pack("<B", c.get("kind", 1))
@@ -186,15 +230,22 @@ def send_score(s):
 
 def on_events(s, p):
     settle()
-    s.send(0xac1, event() + struct.pack("<I", left()))
+    s.send(0xac1, event() + struct.pack("<I", left()) + guild_event() + struct.pack("<I", left()))
 
 
 def on_score(s, p):
+    if struct.unpack_from("<H", p)[0] == GUILDS:
+        g = guild.of(s)
+        return s.send(0xa73, struct.pack("<HI", GUILDS, db().get("guilds", {}).get(str(g["id"]), (0,))[0] if g else 0))
     if struct.unpack_from("<H", p)[0] == ID:
         send_score(s)
 
 
 def on_board(s, p):
+    if struct.unpack_from("<H", p)[0] == GUILDS:
+        settle()
+        page = [guild_record(i, k) for k, i in enumerate(guild_ranking()[:SHOWN], 1)]
+        return s.send(0xa71, guild_event() + struct.pack("<IHH", left(), len(page), 0) + b"".join(page))
     if struct.unpack_from("<H", p)[0] != ID:
         return
     settle()
@@ -203,6 +254,9 @@ def on_board(s, p):
 
 
 def on_rank(s, p):
+    if struct.unpack_from("<H", p)[0] == GUILDS:
+        g, ids = guild.of(s), guild_ranking()
+        return s.send(0xa75, struct.pack("<HI", GUILDS, ids.index(g["id"]) + 1 if g and g["id"] in ids else 0))
     if struct.unpack_from("<H", p)[0] == ID:
         ids = ranking()
         cid = s.hero["id"]
