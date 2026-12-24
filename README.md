@@ -27,7 +27,7 @@ git clone --recursive https://github.com/feulalorenzo/oac-pc-launcher.git
 cd oac-pc-launcher
 ./build.sh        # Linux   -> build/linux/oac
 ./build-win.sh    # Windows -> build/windows/oac.exe + SDL2.dll
-./package.sh      # both, stripped, ready-to-run folders + archives in dist/
+./package.sh      # both, stripped, inside the players' installers in dist/
 ./package-server.sh   # the server alone, for a machine that is always on
 ```
 
@@ -38,7 +38,18 @@ archives you already have.
 Useful options: `BUILD_TYPE=Release ./build.sh`, `./build-win.sh -DOAC_CONSOLE=ON`
 (Windows build with a console window showing the log).
 
-## Running
+## Installer
+
+`./package.sh` makes `dist/OaC-Setup-windows-x64.exe` and `dist/OaC-Setup-linux-x64.tar.gz` (source in `setup/`).
+The installer asks for the player's **own** APK and OBB, checks that they are the 4.2.5 ones (`libGame.so` and the
+OBB by CRC-32), asks for a folder and puts there a game that needs nothing else: `libGame.so` and the assets taken
+from the APK, the OBB, the launcher, shortcuts and an uninstaller. The installer, the APK and the OBB can then be
+deleted by the player; the installer never deletes them. Run again on the same folder it updates the launcher
+without asking for the game files. The Linux one uses zenity or kdialog, or questions in the terminal.
+
+Without questions: `--quiet --apk <file> --obb <file> --dir <folder>`; `--quiet --dir <folder>` updates.
+
+## Running a development build
 
 1. Next to the executable create a folder `gamedata/` and put in it **your own** copy of:
    - the 4.2.5 APK (any file name ending in `.apk`);
@@ -59,7 +70,7 @@ Gameloft's official servers no longer accept this client version. The launcher t
 starts the bundled server (`server/server.py`, next to the executable; in a development
 build the repository's `server/`) and redirects every `*.gameloft.com` name to it, on
 127.0.0.1 ports 8443/8080. It needs Python 3: on Linux `python3` from the system, on Windows
-the embeddable Python that `package.sh` puts in `server/python/` (or an installed `py`/`python`).
+the embeddable Python that the installer puts in `server/python/` (or an installed `py`/`python`).
 The server stops when the game closes.
 
 Accounts are created on first login: type any name and password on the login screen and
@@ -69,7 +80,7 @@ not check it). See [server/README.md](server/README.md) for the protocol notes.
 
 To play on a server that is always on, write its address (or name) in `gamedata/server.txt`: the
 launcher then starts none of its own. `./package-server.sh` makes the package for that machine
-(any Linux with systemd and Python 3.10, x86 or ARM) and `SERVER=<address> ./package.sh` the players' ones: see
+(any Linux with systemd and Python 3.10, x86 or ARM) and `SERVER=<address> ./package.sh` the players' installers: see
 [dist-files/SERVER.txt](dist-files/SERVER.txt).
 
 To redirect the hosts by hand instead, put a `gamedata/hosts.txt` (see `dist-files/hosts.txt.example`)
@@ -105,6 +116,7 @@ or set `OAC_NO_SERVER=1`.
 | `scripts/` | dependency download and dynarmic build |
 | `external/dynarmic` | git submodule |
 | `server/` | private server for the 4.2.5 client (`legacy13/`: the author's server for the 1.3 client, kept as reference for the lobby and game protocol) |
+| `setup/` | the players' installer (Win32 window, Linux dialogs, common part) |
 | `dist-files/` | text files shipped next to the executable (readme, hosts example) |
 | `tools/` | small analysis helpers (disassembly, cross-references) that work on your own `libGame.so` |
 

@@ -1,16 +1,17 @@
 #!/bin/sh
-# Builds stripped release binaries for both targets and assembles ready-to-run folders + archives in dist/
-#   dist/OaC-PC-linux-x64/      oac + gamedata/ + server/ (needs python3 on the system)
-#   dist/OaC-PC-windows-x64/    oac.exe + SDL2.dll + gamedata/ + server/ (with an embeddable Python)
-# The launcher starts server/ by itself: the game works standalone, without Gameloft's servers.
-# SERVER=<address> ./package.sh: for playing on a server that is always on. The packages have its address in
-# gamedata/server.txt and no server of their own.
-# The game files (APK + OBB) are NOT included: the user drops their own into gamedata/.
+# Builds stripped release binaries for both targets and puts them in the players' installers:
+#   dist/OaC-Setup-windows-x64.exe
+#   dist/OaC-Setup-linux-x64.tar.gz   (one program, OaC-Setup)
+# The installer asks for the player's own APK and OBB and for a folder, and installs there a game that needs nothing
+# else (setup/). The game files are NOT included.
+# SERVER=<address> ./package.sh: for playing on a server that is always on. The installed game has its address in
+# gamedata/server.txt and no server of its own. Without SERVER the launcher starts the bundled server by itself
+# (Linux: needs python3 on the system; Windows: an embeddable Python is inside).
 set -e
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/scripts/env.sh"
 DIST=$ROOT/dist
-VER=${VER:-0.1.0}
+VER=${VER:-0.2.0}
 
 "$ROOT/scripts/fetch-deps.sh"
 "$ROOT/scripts/build-dynarmic.sh" linux
@@ -23,36 +24,46 @@ cmake -S "$ROOT" -B "$ROOT/build/windows-rel" -G Ninja -DCMAKE_BUILD_TYPE=Releas
   -DCMAKE_C_COMPILER=zcc-win -DCMAKE_CXX_COMPILER=zc++-win -DCMAKE_AR="$DEPS/bin/zar" -DCMAKE_RANLIB="$DEPS/bin/zranlib" -DCMAKE_RC_COMPILER=zrc >/dev/null
 ninja -C "$ROOT/build/windows-rel"
 
-rm -rf "$DIST/OaC-PC-linux-x64" "$DIST/OaC-PC-windows-x64"
-mkdir -p "$DIST/OaC-PC-linux-x64/gamedata" "$DIST/OaC-PC-windows-x64/gamedata"
-cp "$ROOT/build/linux-rel/oac" "$DIST/OaC-PC-linux-x64/oac"
-chmod +x "$DIST/OaC-PC-linux-x64/oac"
-cp "$ROOT/build/windows-rel/oac.exe" "$ROOT/build/windows-rel/SDL2.dll" "$DIST/OaC-PC-windows-x64/"
-for d in "$DIST/OaC-PC-linux-x64" "$DIST/OaC-PC-windows-x64"; do
+# the files to install, one folder for each system
+STAGE=$ROOT/build/stage
+rm -rf "$STAGE"
+mkdir -p "$STAGE/linux/gamedata" "$STAGE/windows/gamedata" "$DIST"
+cp "$ROOT/build/linux-rel/oac" "$STAGE/linux/oac"
+cp "$ROOT/build/windows-rel/oac.exe" "$ROOT/build/windows-rel/SDL2.dll" "$STAGE/windows/"
+for d in "$STAGE/linux" "$STAGE/windows"; do
     cp "$ROOT/dist-files/README.txt" "$d/"
-    cp "$ROOT/dist-files/hosts.txt.example" "$ROOT/dist-files/PUT-APK-AND-OBB-HERE.txt" "$d/gamedata/"
-    [ -z "$SERVER" ] || printf '# Address of the server. Without this file the game starts its own.\r\n%s\r\n' "$SERVER" > "$d/gamedata/server.txt"
+    cp "$ROOT/dist-files/hosts.txt.example" "$d/gamedata/"
+    if [ -n "$SERVER" ]; then
+        printf '# Address of the server. Without this file the game starts its own.\r\n%s\r\n' "$SERVER" > "$d/gamedata/server.txt"
+    else
+        # bundled private server: only the files it runs (no accounts, logs or certificates: made at first start)
+        mkdir -p "$d/server"
+        cp "$ROOT"/server/*.py "$ROOT/server/creature_loot.txt" "$ROOT/server/README.md" "$ROOT/server/hosts.txt.example" "$d/server/"
+    fi
 done
-cp "$ROOT/dist-files/oac.desktop" "$DIST/OaC-PC-linux-x64/"
-if [ -z "$SERVER" ]; then
-# bundled private server: only the files it runs (no accounts, logs or certificates: made at first start)
-for d in "$DIST/OaC-PC-linux-x64" "$DIST/OaC-PC-windows-x64"; do
-    mkdir -p "$d/server"
-    cp "$ROOT"/server/*.py "$ROOT/server/creature_loot.txt" "$ROOT/server/README.md" "$ROOT/server/hosts.txt.example" "$d/server/"
-done
-cp -r "$DEPS/python-embed-win64" "$DIST/OaC-PC-windows-x64/server/python"
-fi
+[ -n "$SERVER" ] || cp -r "$DEPS/python-embed-win64" "$STAGE/windows/server/python"
 
-cd "$DIST"
-rm -f "OaC-PC-linux-x64-$VER.tar.gz" "OaC-PC-windows-x64-$VER.zip"
-tar czf "OaC-PC-linux-x64-$VER.tar.gz" OaC-PC-linux-x64
-python3 - "$VER" <<'PY'
+# the installers, with those files inside
+for t in linux windows; do
+    python3 - "$STAGE/$t" "$STAGE/$t.zip" <<'PY'
 import os, sys, zipfile
-ver = sys.argv[1]
-with zipfile.ZipFile(f"OaC-PC-windows-x64-{ver}.zip", "w", zipfile.ZIP_DEFLATED) as z:
-    for base, _, files in os.walk("OaC-PC-windows-x64"):
-        for f in files:
+src, out = sys.argv[1:]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for base, _, files in os.walk(src):
+        for f in sorted(files):
             p = os.path.join(base, f)
-            z.write(p, p)
+            z.write(p, os.path.relpath(p, src))
 PY
+done
+cmake -S "$ROOT/setup" -B "$ROOT/build/setup-linux" -G Ninja -DCMAKE_BUILD_TYPE=Release -DOAC_PAYLOAD="$STAGE/linux.zip" -DOAC_VERSION="$VER" \
+  -DMINIZ_DIR="$DEPS/miniz" -DCMAKE_C_COMPILER=zcc -DCMAKE_CXX_COMPILER=zc++ -DCMAKE_AR="$DEPS/bin/zar" -DCMAKE_RANLIB="$DEPS/bin/zranlib" >/dev/null
+ninja -C "$ROOT/build/setup-linux"
+cmake -S "$ROOT/setup" -B "$ROOT/build/setup-windows" -G Ninja -DCMAKE_BUILD_TYPE=Release -DOAC_PAYLOAD="$STAGE/windows.zip" -DOAC_VERSION="$VER" \
+  -DMINIZ_DIR="$DEPS/miniz" -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+  -DCMAKE_C_COMPILER=zcc-win -DCMAKE_CXX_COMPILER=zc++-win -DCMAKE_AR="$DEPS/bin/zar" -DCMAKE_RANLIB="$DEPS/bin/zranlib" >/dev/null
+ninja -C "$ROOT/build/setup-windows"
+cp "$ROOT/build/setup-windows/oac-setup.exe" "$DIST/OaC-Setup-windows-x64.exe"
+cp "$ROOT/build/setup-linux/oac-setup" "$STAGE/OaC-Setup"
+# (.tar.gz: a program downloaded alone loses the permission to run)
+tar czf "$DIST/OaC-Setup-linux-x64.tar.gz" -C "$STAGE" OaC-Setup
 ls -la "$DIST"

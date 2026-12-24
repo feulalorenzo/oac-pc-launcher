@@ -5,30 +5,33 @@ A launcher that runs the original Android client (ARM64 libGame.so) on a PC:
 ARM64 code is translated to x86-64 at run time (dynarmic) and Android itself
 (libc, OpenGL ES, OpenSL ES audio, JNI/Java) is emulated on top of SDL2.
 
-SETUP
-1. Put these two game files in the "gamedata" folder:
-     - the 4.2.5 APK (e.g. "Order and Chaos.apk")
-     - the OBB: main.42321.com.gameloft.android.ANMP.GloftMMHM.obb
-2. Run oac.exe (Windows) or ./oac (Linux, needs SDL2: libsdl2-2.0-0 or sdl2-compat).
-libGame.so and the fonts are extracted from the APK on first start.
+PLAY
+Start the game from its shortcut (Windows: desktop or Start menu; Linux:
+applications menu), or run oac.exe (Windows) or ./oac (Linux, needs SDL2:
+libsdl2-2.0-0 or sdl2-compat) in this folder. This folder has all that the game
+needs: the installer, the APK and the OBB can be deleted.
+
+ACCOUNTS
+Type any name and password on the login screen and press Login: the account is
+created on first login.
+
+UPDATE
+Run the new installer and choose this same folder: the APK and the OBB are not
+needed again, and the settings stay.
+
+REMOVE
+Windows: Settings > Apps, or uninstall.exe in this folder. Linux: ./uninstall in
+this folder. Accounts and characters on an online server are not touched.
 
 SERVER
-Gameloft's servers no longer accept this client version, so the launcher starts
-the bundled server in the "server" folder and sends the game there: nothing to
-configure. It stops when the game closes. Windows: Python is included
-(server\python). Linux: needs python3.
-ACCOUNTS: type any name and password on the login screen and press Login; the
-account is created on first login (server/data/accounts.json).
+Gameloft's servers no longer accept this client version. If gamedata/server.txt
+has the address of a server, the game goes there: the same world for everybody.
+Without that file the launcher starts the bundled server in the "server" folder,
+when there is one, and stops it when the game closes (Windows: Python is included;
+Linux: needs python3). Its accounts are in server/data/accounts.json.
 To use another server, copy gamedata/hosts.txt.example to gamedata/hosts.txt.
 
-PLAYING ON A SERVER THAT IS ALWAYS ON
-If gamedata/server.txt has the address of a server, the game goes there and starts
-none of its own: accounts and characters are on that server, the same world for
-everybody. Remove the file to play alone again (packages made for a server have no
-server of their own). Setting one up: SERVER.txt in the "dist-files" folder of the
-source code.
-
-PLAYING WITH FRIENDS, ONE OF THEM HOSTING
+PLAYING WITH FRIENDS, ONE OF THEM HOSTING (only with the bundled server)
 One person hosts the server; the others connect to that PC.
   - Host: create the file server/listen.txt with the address of your PC on the
     network you share (for example the VPN one), or 0.0.0.0 to accept connections
@@ -42,11 +45,11 @@ One person hosts the server; the others connect to that PC.
 
 CONTROLS
 The mouse acts as a finger: click = tap, drag = swipe. WASD or the arrow keys move
-the hero (the mouse stays free to turn the camera). The keyboard types into the
-game's text fields (Enter confirms).
+the hero (the mouse stays free to turn the camera), Space jumps. The keyboard types
+into the game's text fields (Enter confirms).
 
 DEBUG (environment variables)
   OAC_VERBOSE=1      full log (Windows: oac.log next to oac.exe)
   OAC_DESKTOP_GL=1   force desktop OpenGL instead of OpenGL ES
   OAC_NETLOG=1       log network connections
-Saves and settings are in gamedata/ (data/, sdcard/, prefs.txt).
+Settings are in gamedata/ (data/, sdcard/, prefs.txt).

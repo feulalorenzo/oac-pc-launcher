@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
         if (!extract_lib(apk, lib)) logf("could not extract lib/arm64-v8a/libGame.so from the APK");
     }
     if (apk.empty() || !fs::exists(fs::u8path(obb), ec) || !fs::exists(fs::u8path(lib), ec)) {
-        std::string msg = "Game files missing. Put the Order & Chaos Online APK (4.2.5) and its OBB "
+        std::string msg = "Game files missing: install the game again, or put the Order & Chaos Online APK (4.2.5) and its OBB "
                           "(main.42321.com.gameloft.android.ANMP.GloftMMHM.obb) in:\n" + root;
         logf("%s", msg.c_str());
         platform_message("Order & Chaos Online", msg.c_str());

@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include <io.h>
+#include <atomic>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <process.h>
@@ -67,7 +68,8 @@ static int wsa_to_linux(int w) {
     default: return L_EIO;
     }
 }
-static void seterr(int linux_errno) { cur_thread()->guest_errno = linux_errno; }
+// (the call wrapper copies the host errno to the game after every function: both must hold it)
+static void seterr(int linux_errno) { cur_thread()->guest_errno = linux_errno; errno = linux_errno; }
 static int fail(int linux_errno) { seterr(linux_errno); return -1; }
 static int wsafail() { return fail(wsa_to_linux(WSAGetLastError())); }
 
@@ -88,6 +90,7 @@ struct FdEnt {
     SOCKET s = INVALID_SOCKET;            // Socket, Event (read end)
     SOCKET s2 = INVALID_SOCKET;           // Event (write end)
     bool nonblock = false, semaphore = false;
+    std::atomic<bool> connecting{false};  // connect() in progress on a non-blocking socket
     std::mutex m;                         // pread / event counter
     u64 counter = 0; bool pending = false;
     std::shared_ptr<EpollSet> ep;
@@ -197,11 +200,29 @@ static i64 event_write(FdEnt& e, const void* buf, size_t n) {
     return 8;
 }
 
+// Linux answers EAGAIN to a send/recv on a socket that is still connecting, Winsock WSAENOTCONN, which the game's
+// TLS code takes for a broken connection. `op` is the call; it is repeated when the connection is ready meanwhile.
+template <class F> static i64 sock_io(FdEnt& e, F op) {
+    for (int turn = 0;; turn++) {
+        int r = op();
+        if (r != SOCKET_ERROR) { e.connecting = false; return r; }
+        int err = WSAGetLastError();
+        if (err != WSAENOTCONN || !e.connecting) return fail(wsa_to_linux(err));
+        fd_set w, x; FD_ZERO(&w); FD_ZERO(&x); FD_SET(e.s, &w); FD_SET(e.s, &x);
+        timeval now{0, 0};
+        if (select(0, nullptr, &w, &x, &now) <= 0) return fail(L_EAGAIN);
+        if (FD_ISSET(e.s, &x) || turn) {
+            int so = 0, n = sizeof so; getsockopt(e.s, SOL_SOCKET, SO_ERROR, (char*)&so, &n);
+            e.connecting = false; return fail(wsa_to_linux(so ? so : err));
+        }
+    }
+}
+
 static i64 w_read(int fd, void* b, size_t n) {
     auto e = fd_get(fd); if (!e) return fail(L_EBADF);
     switch (e->kind) {
     case FK::File: { int r = _read(e->crt, b, (unsigned)std::min<size_t>(n, 0x7fffffff)); if (r < 0) return fail(crt_to_linux(errno)); return r; }
-    case FK::Socket: { int r = recv(e->s, (char*)b, (int)std::min<size_t>(n, 0x7fffffff), 0); if (r == SOCKET_ERROR) return wsafail(); return r; }
+    case FK::Socket: return sock_io(*e, [&] { return recv(e->s, (char*)b, (int)std::min<size_t>(n, 0x7fffffff), 0); });
     case FK::Event: return event_read(*e, b, n);
     case FK::Urandom: urandom_fill(b, n); return (i64)n;
     case FK::Null: case FK::Stdio: return 0;
@@ -212,7 +233,7 @@ static i64 w_write(int fd, const void* b, size_t n) {
     auto e = fd_get(fd); if (!e) return fail(L_EBADF);
     switch (e->kind) {
     case FK::File: { int r = _write(e->crt, b, (unsigned)std::min<size_t>(n, 0x7fffffff)); if (r < 0) return fail(crt_to_linux(errno)); return r; }
-    case FK::Socket: { int r = send(e->s, (const char*)b, (int)std::min<size_t>(n, 0x7fffffff), 0); if (r == SOCKET_ERROR) return wsafail(); return r; }
+    case FK::Socket: return sock_io(*e, [&] { return send(e->s, (const char*)b, (int)std::min<size_t>(n, 0x7fffffff), 0); });
     case FK::Event: return event_write(*e, b, n);
     case FK::Stdio: { FILE* f = e->std_index == 2 ? stderr : stdout; fwrite(b, 1, n, f); fflush(f); return (i64)n; }
     case FK::Null: case FK::Urandom: return (i64)n;
@@ -346,12 +367,13 @@ static int w_socket(int d, int t, int p) {
 }
 static bool netlog() { static bool v = getenv("OAC_NETLOG") != nullptr; return v; }
 static int w_connect(int fd, const void* a, u32 l) {
-    SOCKET s = sock_of(fd); if (s == INVALID_SOCKET) return fail(L_ENOTSOCK);
+    std::shared_ptr<FdEnt> e; SOCKET s = sock_of(fd, &e); if (s == INVALID_SOCKET) return fail(L_ENOTSOCK);
     SockBuf b = addr_in(a, l);
     if (b.ss.ss_family == AF_INET) { extern void hle_connect_redirect(u32*, u16*); auto* si = (sockaddr_in*)&b.ss; u32 ip = si->sin_addr.s_addr; u16 pt = si->sin_port; hle_connect_redirect(&ip, &pt); si->sin_addr.s_addr = ip; si->sin_port = pt; }
     int r = connect(s, (sockaddr*)&b.ss, b.len);
     int err = r ? WSAGetLastError() : 0;
     if (netlog() && b.ss.ss_family == AF_INET) { auto* si = (sockaddr_in*)&b.ss; logf("connect(%d, %s:%d) -> %d wsa %d", fd, inet_ntoa(si->sin_addr), ntohs(si->sin_port), r, err); }
+    if (err == WSAEWOULDBLOCK) e->connecting = true;
     if (r) return fail(err == WSAEWOULDBLOCK ? L_EINPROGRESS : wsa_to_linux(err));
     return 0;
 }
@@ -377,14 +399,16 @@ static int msg_flags(int f) { int r = 0; if (f & 1) r |= MSG_OOB; if (f & 2) r |
 static i64 w_send(int fd, const void* b, size_t n, int fl) {
     std::shared_ptr<FdEnt> e; SOCKET s = sock_of(fd, &e);
     if (s == INVALID_SOCKET) return e ? w_write(fd, b, n) : fail(L_EBADF);
-    int r = send(s, (const char*)b, (int)std::min<size_t>(n, 0x7fffffff), msg_flags(fl));
-    return r == SOCKET_ERROR ? wsafail() : r;
+    i64 r = sock_io(*e, [&] { return send(s, (const char*)b, (int)std::min<size_t>(n, 0x7fffffff), msg_flags(fl)); });
+    if (netlog()) { int e2 = errno; logf("send(%d,%zu) -> %lld e%d", fd, n, (long long)r, r < 0 ? cur_thread()->guest_errno : 0); errno = e2; }
+    return r;
 }
 static i64 w_recv(int fd, void* b, size_t n, int fl) {
     std::shared_ptr<FdEnt> e; SOCKET s = sock_of(fd, &e);
     if (s == INVALID_SOCKET) return e ? w_read(fd, b, n) : fail(L_EBADF);
-    int r = recv(s, (char*)b, (int)std::min<size_t>(n, 0x7fffffff), msg_flags(fl));
-    return r == SOCKET_ERROR ? wsafail() : r;
+    i64 r = sock_io(*e, [&] { return recv(s, (char*)b, (int)std::min<size_t>(n, 0x7fffffff), msg_flags(fl)); });
+    if (netlog()) { int e2 = errno; logf("recv(%d,%zu) -> %lld e%d", fd, n, (long long)r, r < 0 ? cur_thread()->guest_errno : 0); errno = e2; }
+    return r;
 }
 static i64 w_sendto(int fd, const void* b, size_t n, int fl, const void* a, u32 l) {
     SOCKET s = sock_of(fd); if (s == INVALID_SOCKET) return fail(L_ENOTSOCK);
@@ -463,7 +487,7 @@ static int w_getsockopt(int fd, int lvl, int opt, void* v, u32* l) {
     }
     int n = (int)*l; char tmp[64] = {};
     if (getsockopt(s, L, O, tmp, &n)) return wsafail();
-    if (L == SOL_SOCKET && O == SO_ERROR) { int e = wsa_to_linux(*(int*)tmp); memcpy(tmp, &e, 4); }
+    if (L == SOL_SOCKET && O == SO_ERROR) { if (netlog()) logf("getsockopt(%d, SO_ERROR) -> wsa %d", fd, *(int*)tmp); int e = wsa_to_linux(*(int*)tmp); memcpy(tmp, &e, 4); }
     if (L == SOL_SOCKET && O == SO_TYPE) { n = 4; }
     memcpy(v, tmp, std::min<u32>(*l, (u32)n)); *l = (u32)n;
     return 0;
@@ -501,6 +525,7 @@ static int w_select(int n, u8* rs, u8* ws, u8* es, i64* tv) {
     timeval t{0, 0}; timeval* tp = &t;
     if (!cnt) { if (ms < 0) tp = nullptr; else { t.tv_sec = ms / 1000; t.tv_usec = (ms % 1000) * 1000; } }
     int rr = select(0, &r, &w, &x, tp);
+    if (netlog() && (rr || ms)) { int e2 = rr < 0 ? WSAGetLastError() : 0; logf("select(%zu sockets, first %d, %d ms) -> %d wsa %d", socks.size(), socks[0].first, ms, rr, e2); WSASetLastError(e2); }
     if (rr == SOCKET_ERROR) return wsafail();
     for (auto& [fd, s] : socks) {
         if (FD_ISSET(s, &r)) { setb(rs, fd); cnt++; }
@@ -534,6 +559,7 @@ static int w_poll(GPollfd* p, u64 n, int timeout) {
     }
     if (w.empty()) { if (!cnt) sleep_ms(timeout < 0 ? 1000 : timeout); return cnt; }
     int r = WSAPoll(w.data(), (ULONG)w.size(), cnt ? 0 : timeout);
+    if (netlog() && (r || timeout)) { int e2 = r < 0 ? WSAGetLastError() : 0; logf("poll(n=%d fd0=%d ev=%x t=%d) -> %d re=%x wsa %d", (int)w.size(), p[idx[0]].fd, w[0].events, timeout, r, w[0].revents, e2); WSASetLastError(e2); }
     if (r == SOCKET_ERROR) return wsafail();
     int extra = 0;
     for (size_t k = 0; k < w.size(); k++) {

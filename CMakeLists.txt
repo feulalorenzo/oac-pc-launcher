@@ -40,6 +40,13 @@ endif()
 if(WIN32)
     target_compile_definitions(oac PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
     target_link_libraries(oac PRIVATE ws2_32 bcrypt)
+    # manifest: UTF-8 as the code page, for folders with accents in their name
+    add_custom_command(OUTPUT oac.res COMMAND zrc /fo ${CMAKE_BINARY_DIR}/oac.res -- ${CMAKE_SOURCE_DIR}/src/oac.rc
+        DEPENDS src/oac.rc src/oac.manifest WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/src)
+    add_custom_target(oac_resources DEPENDS oac.res)
+    add_dependencies(oac oac_resources)
+    set_target_properties(oac PROPERTIES LINK_DEPENDS ${CMAKE_BINARY_DIR}/oac.res)
+    target_link_libraries(oac PRIVATE ${CMAKE_BINARY_DIR}/oac.res)
     option(OAC_CONSOLE "Windows console subsystem (logs on screen)" OFF)
     if(NOT OAC_CONSOLE)
         target_link_options(oac PRIVATE -Wl,--subsystem,windows)

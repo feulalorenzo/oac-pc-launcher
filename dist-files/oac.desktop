@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Order & Chaos Online
-Comment=Order & Chaos Online 4.2.5 (Android client on PC)
-Exec=sh -c 'cd "$(dirname "%k")" && ./oac'
-Terminal=false
-Categories=Game;
