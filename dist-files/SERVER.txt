@@ -58,6 +58,8 @@ Accounts (stop the server first, start it again after):
   sudo /opt/oac-server/admin.sh list
   sudo /opt/oac-server/admin.sh password NAME      forgotten password
   sudo /opt/oac-server/admin.sh ban NAME           (unban NAME)
+  sudo /opt/oac-server/admin.sh exhaustion off     no daily limit for Legend dungeons (on: again;
+                                                   no need to stop the server)
   sudo systemctl start oac-server
 
 COPIES OF THE SAVES

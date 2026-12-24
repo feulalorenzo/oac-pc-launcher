@@ -27,6 +27,7 @@ import currency
 import daily
 import dungeon
 import events
+import exhaustion
 import power
 import quests
 import items
@@ -283,7 +284,7 @@ def hero_fields(c):
     f[19], f[20], f[21], f[22] = fbits(6.0), fbits(0.0), fbits(6.0), fbits(0.0)
     f[combat.XP], f[combat.XP_NEXT] = c.get("xp", 0), combat.xp_next(f[3])
     f[loot.MONEY] = c.get("money", 0)
-    for k, v in list(currency.hero_fields(c).items()) + list(crafting.fields(c).items()) + list(arena.honor_fields(c).items()):
+    for k, v in list(currency.hero_fields(c).items()) + list(crafting.fields(c).items()) + list(arena.honor_fields(c).items()) + list(exhaustion.fields(c).items()):
         f[k] = v
     for k, v in equipment.look_fields(c).items():
         f[k] = v
@@ -719,7 +720,7 @@ async def accept_loop(lsock):
 async def run_seasons():
     """The ends of the League season and of the tournament week, also with nobody online."""
     while True:
-        for m in (league, tournament, guildspells, guildrivals, events):
+        for m in (league, tournament, guildspells, guildrivals, events, exhaustion):
             try:
                 m.settle()
             except Exception as e:                  # one must not stop the other

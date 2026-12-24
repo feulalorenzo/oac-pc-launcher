@@ -27,6 +27,8 @@ Items of class 12 (items col 1: Combatant's Truncheon, "(Permanent)" teleports) 
   "Reset Talent"          talents.on_reset
   "Learn Spell"           bonds, permits, handbooks (mounts.learn_spells_of), pets (pets.learn)
   "Capture mount"         traps, base = % chance, on the targeted wild mount (mounts.capture)
+  "ChangeCap..."          tablets: misc 0 exhaustion (exhaustion.py), 2 Honor Points of today (arena.py); 1, the daily
+                          arena points of older versions, does nothing: Excited Tablets are exchanged at an NPC
 Other kinds (fireworks, change wands, summons, kites...) are not handled: the item stays in the bag.
 The 1.3 sitting animation while eating (S->C 0x252 / 0x253) has no known 4.2.5 opcode yet.
 """
@@ -47,6 +49,7 @@ ON_USE = 1
 CAPTURE = "Capture mount"
 OVER_TIME = ("Eat", "Drink", "Periodic Health")
 BUFF_KINDS = (4, 14)        # spell_effect col 7: attribute modifier flat / PCT
+CHANGE_CAP = 38             # spell_effect col 7
 TOOL = 12                   # items col 1: reusable (Combatant's Truncheon, Teleport: Greenmont (Permanent))
 
 
@@ -176,7 +179,23 @@ class Usable:
                     per_tick += base
                 eat = eat or desc.startswith(("Eat", "Drink"))
                 done = "now"
+            elif desc.startswith("Change") and e[7] == CHANGE_CAP:
+                import arena
+                import exhaustion
+                if misc == 0:
+                    ok = exhaustion.change(s, base)
+                elif misc == 2 and base < 0:
+                    ok = arena.ease_honor(s, -base)
+                else:
+                    log(f"GS   cap {misc}: not in this version of the game, not used")
+                    return False
+                if not ok:
+                    return False
+                done = "now"
             elif e[7] in BUFF_KINDS and r[31] > 0 and base:
+                import arena
+                if spell == arena.VALOR_TABLETS and arena.honor_bonus(s.hero) > base:
+                    return False                    # "cannot be used after using Honor Tablets"
                 buff = True
                 done = "now"
             elif e[7] == 17 and r[31] > 0:          # transformation (auras.Auras.morph)

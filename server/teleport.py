@@ -65,6 +65,9 @@ def on_confirm(s, src, dst):
     if price is None or spot is None:
         log(f"GS travel {src} -> {dst}: no route")
         return
+    import exhaustion
+    if exhaustion.closed(s, spot[2]):
+        return
     if loot.money(s.hero) < price:
         log(f"GS travel {src} -> {dst}: needs {price} copper")
         return
@@ -84,6 +87,7 @@ def go(s, map_id, pos, then=None, arena=False):
     """Sends the hero to map_id/pos; then() runs when the client reports the place is loaded."""
     import arena as arenas
     import dungeon
+    import exhaustion
     import pets
     import mounts
     import players
@@ -92,6 +96,8 @@ def go(s, map_id, pos, then=None, arena=False):
         return
     mounts.of(s).cancel_cast("teleport")
     pets.of(s).dismiss("teleport")
+    if not arena and exhaustion.closed(s, map_id):
+        return
     map_id, pos = dungeon.entry(s.hero, map_id, pos)
     c = s.hero
     same = map_id == c.get("map", 1)
@@ -230,9 +236,34 @@ def on_menu_check(s, cr):
     s.send(0x511, struct.pack("<BQ", 1, cr.guid))
 
 
+TABLET_MENU, EXCITED, LIVING = 935, 7538, 11316     # chat_menu row of NPC 5095 (map 13), items
+TABLET_SWAPS = {1: 1, 2: 5, 3: 10}                  # its options: that many of the ones for the others
+
+
+def swap_tablets(s, script):
+    import items
+    n = TABLET_SWAPS.get(script)
+    have = [x for x in items.bag(s.hero) if x["entry"] == EXCITED]
+    if n is None or sum(x.get("count", 1) for x in have) < n:
+        log(f"GS tablets: {n} Excited Tablets needed")
+        return
+    left = n
+    for x in sorted(have, key=lambda x: x.get("count", 1)):
+        k = min(left, x.get("count", 1))
+        if k:
+            items.take(s, x, k)
+            left -= k
+    if not items.give(s, LIVING, n):        # no room: they come back
+        items.give(s, EXCITED, n)
+        log("GS tablets: no room in the bag")
+
+
 def on_menu_script(s, cr, script):
     import loot
     menu = menu_of(cr.entry)
+    if menu == TABLET_MENU:
+        swap_tablets(s, script)
+        return
     t = menu_teleports(menu).get(script)
     if t is None and "establish a base" in option_text(menu, script=script).lower():
         set_base(s, cr)
@@ -245,13 +276,16 @@ def on_menu_script(s, cr, script):
         log(f"GS NPC {cr.entry}: travel to {spot[1]}")
         go(s, spot[2], spot[3:6])
         return
+    import exhaustion
+    map_id = ZONE_MAP.get(int(t.get("topzone", 0)), s.hero.get("map", 1))
+    if exhaustion.closed(s, map_id):
+        return
     price = int(t.get("moneycount", 0))
     if loot.money(s.hero) < price:
         log(f"GS teleport from dialog: needs {price} copper")
         return
     if price:
         loot.give_money(s, -price)
-    map_id = ZONE_MAP.get(int(t.get("topzone", 0)), s.hero.get("map", 1))
     go(s, map_id, (t.get("x", 0.0), t.get("y", 0.0), t.get("z", 0.0)))
 
 
@@ -304,6 +338,15 @@ def portal_at(map_id, pos):
     return None
 
 
+def way_out(c):
+    """Where the exit of the hero's dungeon leads; the hero's base for those with no exit of their own."""
+    import dungeon
+    for (m, _), spot in PORTALS.items():
+        if m == c.get("map", 1) and spot in SPOTS and SPOTS[spot][2] not in dungeon.DUNGEON_MAPS:
+            return SPOTS[spot]
+    return SPOTS.get(c.get("base")) or (TOWN_CENTERS[0] if TOWN_CENTERS else None)
+
+
 def on_move(s):
     """Every position of the hero: a portal fires only after the hero has been out of all of them
     (no ping-pong when it arrives on the exit circle of a dungeon, or logs in on one)."""
@@ -318,6 +361,13 @@ def on_move(s):
     if not getattr(s, "portal_armed", False):
         return
     s.portal_armed = False
+    import exhaustion
     row = SPOTS[spot]
+    if row[2] == c.get("map", 1) and exhaustion.shut(c, row[2]):
+        out = way_out(c)
+        if out is not None:
+            log("GS portal: exhausted, out of the dungeon")
+            exhaustion.tell(s)
+            row = out
     log(f"GS portal -> {row[1]} (map {row[2]})")
     go(s, row[2], row[3:6])

@@ -482,7 +482,7 @@ class Combat:
         import bosses
         import currency
         import daily
-        import dungeon
+        import exhaustion
         import group
         import gs
         import loot
@@ -493,8 +493,8 @@ class Combat:
             for x in team:
                 tournament.on_boss_killed(x, cr)
                 daily.on_boss_killed(x, cr)
-        lucky = [x for x in team if not bosses.is_boss(cr) or dungeon.on_boss_killed(x, cr)]
-        stay = loot.on_kill(lucky, cr, LOOT_TEST) if lucky else 0
+                exhaustion.on_boss_killed(x, cr)
+        stay = loot.on_kill(team, cr, LOOT_TEST)
         asyncio.ensure_future(self.corpse(cr, stay or CORPSE_S))
         for x in team:
             gs.fight(x).share_kill(cr, group.XP_PART[len(team)])

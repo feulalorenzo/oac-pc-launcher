@@ -70,7 +70,8 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `events.py` | EVENTS button, the Event Book (`data/events.json`): four events at a time (PvP, PvE, two Solo) that come at random and last 1 to 3 days, prizes for three scores and for the first 50 of the leaderboard, by mail. Events, texts and rules are the original ones; how many at a time, durations, scores and prizes are our numbers |
 | `power.py` | rage, mana, energy: ability cost and regeneration |
 | `objects.py` | objects on the ground (bank, mailboxes, ores, holiday decorations in their season) |
-| `dungeon.py` | dungeon modes (Team > Dungeon): Normal/Legend, legendary monsters in dungeons, legendary Swamp Eye, weekly progress of the legendary bosses; a dungeon is finished when all its bosses fell |
+| `exhaustion.py` | exhaustion: every boss of a Legend dungeon adds some, at 100 the Legend dungeons are closed until 3:00 GMT; Energy Tablets take it away. Rules and the points of three dungeons are the original ones (wiki); the other dungeons are worth 40 in all, our estimate. `tools/admin.py exhaustion off` (or `on`) switches it off, also while people play |
+| `dungeon.py` | dungeon modes (Team > Dungeon): Normal/Legend, legendary monsters in dungeons, legendary Swamp Eye; a dungeon is finished when all its bosses fell |
 | `mail.py` | mail: mailboxes (type 8 objects), reading, sending and replying, attachments and money, deleting; letters in data/mail.json for 30 days |
 | `mounts.py` | mounts: race permit, "Bond" items that teach them, Use in the Mount tab to get on/off (+speed); you get on after the original cast (2-3 s, moving cancels it) |
 | `pets.py` | pets: the item teaches them (valid for the whole account), Pets tab → Use summons or dismisses them, one at a time, they follow the hero; the bonuses come from the "(trigger)" spells of the tables. Very rare drops from creatures of the same species (wolves, bears, lizards, turtles, boars, fishmen, demons) and from bosses in Legend mode; wild pets that can be caught with traps. Our estimates: drop chances (1 in 1000 / 1 in 2000, bosses 1 in 50, growing up to 3 times with kills) and speed of the wild ones. No effect yet: spell hit/haste, resilience and stun resistance |
@@ -92,7 +93,7 @@ Today the client gets through: Terms of use → login → character selection �
 fight, collect loot, wear equipment, use potions, buy from and sell to merchants
 (Barbara in the village), die and come back to life on the spot or at the graveyard.
 
-Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade, achievements, exhaustion, battlefield; bank (the 4.2.5 client does not have the window); fireworks, transformation wands,
+Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade, achievements, battlefield; bank (the 4.2.5 client does not have the window); fireworks, transformation wands,
 kites (the items stay in the bag); the sitting animation while eating;
 cooldowns and cast times belong to the client (the server does not check them).
 The village teleporters work: yellow balloon next to the NPC's portrait → "Yes".

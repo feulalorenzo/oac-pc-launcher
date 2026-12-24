@@ -44,7 +44,7 @@ import characters
 import chat
 import currency
 import objects
-from common import log
+from common import game_day, log
 from savefile import SaveFile
 
 SIZE = {0: 2, 2: 4}                     # queue -> players a side
@@ -55,6 +55,8 @@ LONG_BUFF_S = 3600
 START_RATING, K, RATING_GAP = 1500, 32, 400
 HONOR = {0: {"win": 100, "draw": 60, "loss": 40}, 2: {"win": 150, "draw": 90, "loss": 60}}
 HONOR_DAY = 1500
+HONOR_TABLETS, VALOR_TABLETS = 13222, 13223            # spells
+HONOR_BUFFS = {HONOR_TABLETS: 100, VALOR_TABLETS: 10}     # +%
 # map_info col 2 = 3: where the two bases (staticobject_spawns, objects 141 and 142) are
 MAPS = {10: ((-24.1, -17.3, 127.8), (-23.5, -17.3, 202.7)), 11: ((159.9, 0.0, 120.0), (159.5, 0.0, 208.7)),
         12: ((67.9, -38.0, 5.9), (4.6, -38.0, 56.9)), 27: ((87.3, -6.2, 352.0), (-21.6, -6.1, 353.1)),
@@ -125,13 +127,32 @@ def info_block(c):
 # ---------------------------------------------------------------------- Honor Points
 def honor_today(c):
     day, n = c.get("honor_day", ("", 0))
-    return n if day == time.strftime("%Y-%m-%d") else 0
+    return n if day == str(game_day()) else 0
 
 
 def honor_fields(c):
     """Fields of the hero: Honor Points of the season and of today (League window)."""
     import league
     return {81: league.honor(c), 82: honor_today(c)}
+
+
+def honor_bonus(c):
+    """% more Honor Points: Honor Tablets (double) or Valor Tablets, for 2 hours."""
+    now = time.time()
+    return max([HONOR_BUFFS.get(b["spell"], 0) for b in c.get("buffs", []) if b["until"] > now] or [0])
+
+
+def ease_honor(s, n):
+    """Living and Vita Tablets: n of the Honor Points of today do not count any more. False with none to take away."""
+    import combat
+    c = s.hero
+    today = honor_today(c)
+    if not today:
+        return False
+    c["honor_day"] = [str(game_day()), max(0, today - n)]
+    characters.update(c["id"], honor_day=c["honor_day"])
+    s.send(0x9e, combat.value_update(s.hero_guid, honor_fields(c)))
+    return True
 
 
 def give_honor(s, n):
@@ -143,8 +164,9 @@ def give_honor(s, n):
     import events
     c = s.hero
     today, before = honor_today(c), league.honor(c)
+    n += n * honor_bonus(c) // 100
     n = max(0, min(n, HONOR_DAY - today))
-    c["honor_day"] = [time.strftime("%Y-%m-%d"), today + n]
+    c["honor_day"] = [str(game_day()), today + n]
     c["honor_season"] = [league.season()["n"], league.honor(c) + n]
     characters.update(c["id"], honor_day=c["honor_day"], honor_season=c["honor_season"])
     s.send(0x9e, combat.value_update(s.hero_guid, honor_fields(c)))

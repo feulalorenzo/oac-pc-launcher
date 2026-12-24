@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""The accounts of the server, from its own computer. The server must be stopped: it keeps the files in memory.
+"""The accounts of the server, from its own computer. The server must be stopped (but for "list" and "exhaustion"): it keeps the files in memory.
 
   python3 tools/admin.py list                 accounts and their characters
   python3 tools/admin.py password NAME        a new password (asked here)
   python3 tools/admin.py ban NAME             keeps an account out
   python3 tools/admin.py unban NAME
+
+This one also with the server running:
+  python3 tools/admin.py exhaustion on|off    off: Legend dungeons without a daily limit
 """
 import getpass
 import os
@@ -16,6 +19,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import accounts  # noqa: E402
 import characters  # noqa: E402
 import savefile  # noqa: E402
+from common import DATA_DIR  # noqa: E402
+
+EXHAUSTION_OFF = os.path.join(DATA_DIR, "exhaustion_off")        # exhaustion.py
 
 
 def running():
@@ -31,6 +37,13 @@ def main():
         for a in known.values():
             who = ", ".join(f"{c['name']} ({c.get('level', 1)})" for c in characters.of_account(a["uid"]))
             print(f"{a['uid']}  {a['name']}{'  BANNED' if a.get('banned') else ''}  {who}")
+        return
+    if args[:1] == ["exhaustion"] and args[1:] in (["on"], ["off"]):
+        if args[1] == "off":
+            open(EXHAUSTION_OFF, "w").close()
+        elif os.path.exists(EXHAUSTION_OFF):
+            os.remove(EXHAUSTION_OFF)
+        print(f"exhaustion is {args[1]}")
         return
     if len(args) != 2 or args[0] not in ("password", "ban", "unban"):
         sys.exit(__doc__)
