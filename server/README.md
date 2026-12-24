@@ -18,7 +18,7 @@ the server can still be reached from 127.0.0.1 too. The game server only accepts
 For a server on another PC: in the launcher copy `hosts.txt.example` to `gamedata/hosts.txt`
 and put the server's address in it (it sends every `*.gameloft.com` there and remaps 80/443 to 8080/8443).
 
-The other way round, with the server always on somewhere: `../dist-files/SERVER.txt`.
+The other way round, with the server always on somewhere: `../docs/HOSTING.md`.
 
 `data/` is kept in memory and written once a second (`savefile.py`), with a copy a day in `backups/`. Do not edit
 its files while the server runs. A server open to others writes a short log (`OAC_LOG=full` for every packet).

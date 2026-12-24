@@ -77,9 +77,16 @@ jobs:
         run: OAC_GLCHECK=1 "Order and Chaos.app/Contents/MacOS/oac" --root "$RUNNER_TEMP/t" --selftest libselftest.so
       - name: First start (asks for the game files)
         run: |
-          open "Order and Chaos.app"; sleep 12
-          pgrep -x oac; screencapture -x first-start.png; pkill -x oac; sleep 1
+          open "Order and Chaos.app"; sleep 12; screencapture -x first-start.png
+          sleep 45; screencapture -x first-start-2.png
+          pgrep -x oac; sample oac 2 | head -60; pkill -x oac; sleep 1
           cat "$HOME/Library/Logs/Order and Chaos.log"
+      - name: Start with the game's files there (empty ones), server's address copied
+        run: |
+          H="$RUNNER_TEMP/home"; mkdir -p "$H/gamedata/lib"; cd "$H/gamedata"; touch base.apk
+          mkfile -n 1976542673 main.obb; mkfile -n 23274816 lib/libGame.so; cd -
+          OAC_HOME="$H" OAC_STDERR=1 "Order and Chaos.app/Contents/MacOS/oac" & sleep 15; pkill -x oac || true
+          grep server.example.org "$H/gamedata/server.txt"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "first-start-${{ matrix.os }}", path: first-start.png }
+        with: { name: "first-start-${{ matrix.os }}", path: "first-start*.png" }

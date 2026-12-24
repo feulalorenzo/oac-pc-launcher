@@ -14,6 +14,32 @@ server** that replaces Gameloft's dead backend, so the game works standalone:
 files: no APK, no OBB, no `libGame.so`, no textures, fonts or other assets. You need your
 own copy of the game (see *Running*).
 
+**Unofficial project.** It is not made, approved or supported by Gameloft. Everybody uses their own copy of the game.
+
+## Play
+
+1. Have your own copy of the game, version **4.2.5**: the APK and the OBB
+   (`main.42321.com.gameloft.android.ANMP.GloftMMHM.obb`).
+2. Download the file for your system from the [Releases page](https://github.com/feulalorenzo/oac-pc-launcher/releases):
+
+   | System | File | How to start |
+   |---|---|---|
+   | Windows 10 or later (x64) | `OaC-Setup-windows-x64.exe` | open it |
+   | Linux (x86-64, needs SDL2) | `OaC-Setup-linux-x64.tar.gz` | unpack it, start `OaC-Setup` |
+   | Mac (Intel or Apple Silicon) | `OaC-Mac.zip` | drag the application to Applications, open it |
+
+3. Give it your APK and OBB when it asks, press Play, and type a new name and password to create your account.
+
+To update, run the new installer (on a Mac, replace the application): the game files are not asked again.
+Every step, the warnings of Windows and macOS, controls and problems: **[docs/PLAYING.md](docs/PLAYING.md)**.
+
+These are 0.x versions, still being tried: the notes of each release say what was tested on real computers.
+
+## Host a server
+
+To have your own world on a Linux machine that is always on (install, start, update, logs, backups):
+**[docs/HOSTING.md](docs/HOSTING.md)**. The rest of this page is for who builds or changes the program.
+
 ## Building
 
 Everything but the Mac application is built from Linux x86-64 (the Windows `.exe` is cross-compiled). The scripts
@@ -100,7 +126,7 @@ not check it). See [server/README.md](server/README.md) for the protocol notes.
 To play on a server that is always on, write its address (or name) in `gamedata/server.txt`: the
 launcher then starts none of its own. `./package-server.sh` makes the package for that machine
 (any Linux with systemd and Python 3.10, x86 or ARM) and `SERVER=<address> ./package.sh` the players' installers: see
-[dist-files/SERVER.txt](dist-files/SERVER.txt).
+[docs/HOSTING.md](docs/HOSTING.md).
 
 To redirect the hosts by hand instead, put a `gamedata/hosts.txt` (see `dist-files/hosts.txt.example`)
 or set `OAC_NO_SERVER=1`.
@@ -138,6 +164,8 @@ or set `OAC_NO_SERVER=1`.
 | `server/` | private server for the 4.2.5 client (`legacy13/`: the author's server for the 1.3 client, kept as reference for the lobby and game protocol) |
 | `mac/` | the Mac application: bundle, server address |
 | `tests/guest/` | self-test library (ARM64) |
+| `docs/` | guides: [playing](docs/PLAYING.md), [hosting a server](docs/HOSTING.md), [publishing a release](docs/RELEASING.md) |
+| `release.sh` | checks the installers and publishes them as a GitHub release |
 | `setup/` | the players' installer (Win32 window, Linux dialogs, common part) |
 | `dist-files/` | text files shipped next to the executable (readme, hosts example) |
 | `tools/` | small analysis helpers (disassembly, cross-references) that work on your own `libGame.so` |

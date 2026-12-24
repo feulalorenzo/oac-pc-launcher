@@ -6,7 +6,11 @@
 #include <string>
 #include <vector>
 
+#ifdef __APPLE__
+inline const char* const kTitle = "Order & Chaos Online";
+#else
 inline const char* const kTitle = "Order & Chaos Online for PC";
+#endif
 inline const char* const kFolder = "Order and Chaos";       // subfolder used when the chosen folder has other files
 #ifdef __APPLE__   // the game is an application that prepares itself (src/mac.mm): here only the game's files, in the Library
 inline const char* const kGameExe = "";
