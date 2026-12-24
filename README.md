@@ -62,7 +62,9 @@ On first start the launcher extracts `libGame.so` and the fonts from your APK in
 Controls: the mouse acts as a finger (click = tap, drag = swipe); **WASD or the arrow keys
 move the hero** (they push the on-screen joystick) and **Space presses the jump button**.
 Each of them is a separate finger, so you can run, jump and drag the camera with the mouse
-at the same time; the keyboard types into the game's text fields (Enter confirms).
+at the same time; the keyboard types into the game's text fields (Enter confirms). **The mouse
+wheel moves the camera closer and farther**, as two fingers do on a phone, within the game's
+own limits; the game remembers the distance.
 
 ### Server
 
@@ -101,6 +103,7 @@ or set `OAC_NO_SERVER=1`.
 | `OAC_LIVE` | file with commands for a running game (tests): `t n:x,y` tap, `k n:text` typing, `s n` picture, n frames from now |
 | `OAC_WASD` | scripted movement keys for tests (`frame:wa@frames;...`) |
 | `OAC_JUMP` / `OAC_JUMP_AT` | scripted jump key for tests (`frame@frames;...`) / jump button position (`x,y`, game coordinates) |
+| `OAC_WHEEL` | scripted mouse wheel for tests (`frame:notches;...`, more than 0 = closer) |
 | `OAC_FDLOG=1` | log `socket()`/`close()` |
 | `OAC_JAVALOG=1` | log every call from native code into the emulated Java side |
 | `OAC_HOOK="off/rN,..."` | log the calls that pass at `libGame.so+off`, with register N as a number (`/rN`), C string (`/sN`) or libc++ string (`/lN`) |

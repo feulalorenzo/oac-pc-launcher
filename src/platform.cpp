@@ -3,6 +3,7 @@
 #include "platform.h"
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #ifndef _WIN32
 #include <sys/mman.h>
 #endif
@@ -73,6 +74,48 @@ static std::string N(const char* cls, const char* m) {
 }
 static u64 inst(const char* cls) {
     auto* o = new JObject(); o->cls = jclass_get(std::string(kPkg) + "/" + cls); return (u64)o;
+}
+
+// Mouse wheel -> camera distance. On a phone two fingers do it: the game (libGame 4.2.5, 0x2d1bd4) reads the camera
+// distance, adds the change of the gap between the fingers and hands it to 0x3097b0(camera, distance), which keeps it
+// inside its limits. The wheel calls the same function, so it needs no fingers and leaves alone those of the mouse
+// (0), WASD (1) and Space (2). Camera: world view *0x1644620, +0x190, +0x30; distance at +0x9c.
+static float g_zoom = 0;         // wheel notches not used yet, > 0 = closer
+static float g_zoom_to = -1;     // distance the camera is moving to, < 0 = still
+
+// The windows over which the game itself does not turn the camera (0x2a4848): the wheel does nothing there.
+static bool zoom_window_open(u64 base) {
+    u64 ui = *(u64*)(base + 0x1644628);
+    if (!ui) return true;
+    for (int off : {0x518, 0x398, 0x358, 0x360, 0x378, 0x388, 0x4b8, 0x3d0, 0x2d8, 0x428, 0x2e8, 0x330, 0x408, 0x4d0, 0x3f0, 0x570,
+                    0x598, 0x2b0, 0x3e8, 0x2c0, 0x2c8, 0x418}) {
+        u64 win = *(u64*)(ui + off);
+        if (win && (call_guest(*(u64*)(*(u64*)win + 0xa8), {win}) & 1)) { if (g_verbose) logf("zoom: window +%x is open", off); return true; }
+    }
+    return false;
+}
+
+static void zoom_update(LoadedModule& game) {
+    if (!g_zoom && g_zoom_to < 0) return;
+    u64 base = (u64)game.base, view = *(u64*)(base + 0x1644620), hold = view ? *(u64*)(view + 0x190) : 0;
+    u64 cam = hold ? *(u64*)(hold + 0x30) : 0;
+    // the test the game makes before it moves the camera (0x30a9c0): it follows the hero, no scene is playing
+    if (!cam || *(u32*)(cam + 0x1dc) || !(*(u8*)(cam + 0x24c) & 1)) { g_zoom = 0; g_zoom_to = -1; return; }
+    float dist = *(float*)(cam + 0x9c);
+    if (g_zoom) {
+        if (!zoom_window_open(base)) {
+            float low = *(float*)(base + 0x115f42c), high = *(float*)(base + 0x1622ee8), to = g_zoom_to < 0 ? dist : g_zoom_to;
+            g_zoom_to = std::clamp(to - g_zoom * std::max(0.5f, to * 0.12f), low, high);
+            if (g_verbose) logf("zoom: %.2f notches, distance %.2f -> %.2f", g_zoom, dist, g_zoom_to);
+        }
+        g_zoom = 0;
+        if (g_zoom_to < 0) return;
+    }
+    float next = dist + (g_zoom_to - dist) * 0.35f;
+    bool end = std::abs(g_zoom_to - next) < 0.02f;
+    if (end) next = g_zoom_to;
+    call_guest(base + 0x3097b0, {cam}, {next});
+    if (end) { g_zoom_to = -1; *(u8*)(base + 0x1646f51) = 1; }   // the game saves the distance ("cameraDist")
 }
 
 int platform_run(LoadedModule& game) {
@@ -169,6 +212,7 @@ int platform_run(LoadedModule& game) {
             case SDL_MOUSEBUTTONUP:
                 if (e.button.button == SDL_BUTTON_LEFT) { mouse_down = false; jni_call_native(N("MainActivity", "nativeTouchReleased"), activity, {gx(e.button.x), gy(e.button.y), 0}); }
                 break;
+            case SDL_MOUSEWHEEL: g_zoom += e.wheel.preciseY ? e.wheel.preciseY : (float)e.wheel.y; break;
             case SDL_TEXTINPUT: kb_type(e.text.text); break;
             case SDL_KEYDOWN:
                 if (e.key.keysym.sym == SDLK_BACKSPACE) kb_backspace();
@@ -353,6 +397,16 @@ int platform_run(LoadedModule& game) {
                 jni_call_native(N("MainActivity", down ? "nativeTouchPressed" : "nativeTouchReleased"), activity, {(u64)jx, (u64)jy, 2});
             }
         }
+        // OAC_WHEEL="frame:notches;..." turns the mouse wheel (scripted tests)
+        if (const char* ws = getenv("OAC_WHEEL")) {
+            for (const char* p = ws; *p;) {
+                unsigned long long f; float v; int n = 0;
+                if (sscanf(p, "%llu:%f%n", &f, &v, &n) != 2 || !n) break;
+                p += n; while (*p == ';' || *p == ' ') p++;
+                if (frame == f) { SDL_Event w{}; w.type = SDL_MOUSEWHEEL; w.wheel.y = (int)v; w.wheel.preciseY = v; SDL_PushEvent(&w); }
+            }
+        }
+        zoom_update(game);
         {
             std::string done; bool fin = false;
             { std::lock_guard<std::mutex> lk(g_kb_m); if (g_kb_finish) { g_kb_finish = false; fin = true; done = g_kb_text; } }

@@ -45,8 +45,9 @@ One person hosts the server; the others connect to that PC.
 
 CONTROLS
 The mouse acts as a finger: click = tap, drag = swipe. WASD or the arrow keys move
-the hero (the mouse stays free to turn the camera), Space jumps. The keyboard types
-into the game's text fields (Enter confirms).
+the hero (the mouse stays free to turn the camera), Space jumps. The mouse
+wheel moves the camera closer and farther. The keyboard types into the game's text
+fields (Enter confirms).
 
 DEBUG (environment variables)
   OAC_VERBOSE=1      full log (Windows: oac.log next to oac.exe)
