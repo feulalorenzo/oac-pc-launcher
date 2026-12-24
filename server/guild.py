@@ -95,8 +95,9 @@ def sessions(g):
 def tag(c):
     """Name of the guild in the data of a player ("- guild -" under the name), then its title
     (String_Title: 1 is "Hello World"; 0 none)."""
+    import achievements
     g = of_id(c["id"])
-    return pstr(g["name"] if g else "") + struct.pack("<I", 0)
+    return pstr(g["name"] if g else "") + struct.pack("<I", achievements.title(c))
 
 
 def cost(g):

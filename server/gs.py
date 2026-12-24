@@ -15,6 +15,7 @@ import struct
 import time
 
 import accounts
+import achievements
 import arena
 import auction
 import characters
@@ -510,6 +511,7 @@ def on_load_map_finish(s, p):
     if first:
         friends.tell_friends(s)
         daily.on_enter(s)
+        achievements.on_enter(s)
     wildmounts.start(s)
     dungeon.on_loaded(s)
     if mail.mailbox(c["id"]):    # the head mail icon: lit while a letter is unread
@@ -733,7 +735,7 @@ class _Server:
         self.lsocks = lsocks
 
     async def serve_forever(self):
-        await asyncio.gather(auction.run(), run_seasons(), *(accept_loop(x) for x in self.lsocks))
+        await asyncio.gather(auction.run(), run_seasons(), achievements.run(), *(accept_loop(x) for x in self.lsocks))
 
 
 async def start_gs(port=GS_PORT):
@@ -1019,7 +1021,8 @@ for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4)
                          (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13),
                          (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS,
                          *arena.HANDLERS, *league.HANDLERS,
-                         *tournament.HANDLERS, *daily.HANDLERS, *guildspells.HANDLERS, *guildrivals.HANDLERS):
+                         *tournament.HANDLERS, *daily.HANDLERS, *guildspells.HANDLERS, *guildrivals.HANDLERS,
+                         *achievements.HANDLERS):
     handler(_op)(in_world(_fn, _least))
 
 

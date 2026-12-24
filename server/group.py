@@ -229,6 +229,7 @@ def on_invite(s, p):
 
 
 def on_answer(s, p):
+    import achievements
     inv = INVITES.pop(s.hero["id"], None)
     if inv is None or time.monotonic() - inv[1] > INVITE_S:
         return
@@ -252,8 +253,10 @@ def on_answer(s, p):
         host.send(0x40c, g.member(s.hero["id"]))      # "%s joined this team."
         g.update(force=True)
         log(f"group: {host.hero['name']} and {s.hero['name']}")
+        achievements.on_team(host, s, True)
     else:
         g.join(s)
+        achievements.on_team(host, s, False)
 
 
 def on_quit(s, p):

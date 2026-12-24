@@ -479,6 +479,7 @@ class Combat:
         cr.dead = True
         if self.target == cr.guid:
             self.stop_auto()
+        import achievements
         import bosses
         import currency
         import daily
@@ -499,6 +500,7 @@ class Combat:
         for x in team:
             gs.fight(x).share_kill(cr, group.XP_PART[len(team)])
             quests.on_kill(x, cr)
+            achievements.on_kill(x, cr)
             currency.on_kill(x)
 
     def share_kill(self, cr, part=1.0):

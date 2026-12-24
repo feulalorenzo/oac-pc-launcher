@@ -25,7 +25,7 @@ MOVES = (0x223, 0x224, 0x226, 0x227, 0x228, 0x229, 0x22a, 0x22b, 0x22c)
 MOVE_LEN, STOP_LEN = 45, 29
 # unit first: revive, life, fields, hits, casts, auras, transformation, look, mounts
 UNIT_FIRST = {0x92, STATUS, VALUES, 0x13a, 0x13d, 0x13e, 0x24a, 0x24b, 0x24d, AURA_ADD, 0x2ba, 0x315,
-              0x900, 0x901}
+              0x900, 0x901, 0x89d}
 SHOUT = 0x421                   # of a boss; the players' chat has its own rules (chat.py)
 RELAYED = UNIT_FIRST | {AURA_REMOVE, REMOVE, 0x96, SHOUT}
 # hero fields the others may know: level, sex, race, model, life, mana, speed, class, look, equipment

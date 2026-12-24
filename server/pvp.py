@@ -129,6 +129,7 @@ _depth = 0          # a talent that answers to damage with damage must not go ba
 
 def hit(attacker, rival, dmg, crit, magic):
     global _depth
+    import achievements
     import arena
     import combat
     import procs
@@ -147,6 +148,7 @@ def hit(attacker, rival, dmg, crit, magic):
         m.count(attacker.s, damage=dmg)
     if v.dead:
         guildrivals.on_kill(attacker.s, v.s)
+        achievements.on_player_killed(attacker.s, v.s)
         v.fall()
         if attacker.target == rival.guid:
             attacker.stop_auto()

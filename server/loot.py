@@ -346,12 +346,14 @@ class Loot:
 
     def take_money(self, lt):
         """The coins, in equal parts for those who share the corpse."""
+        import achievements
         who = viewers(lt)
         part, rest = divmod(lt["money"], len(who))
         for x in who:
             n = part + (rest if x is self.s else 0)
             if n:
                 give_money(x, n)
+                achievements.on_money(x, n)
                 if len(who) > 1:
                     x.send(0x30c, struct.pack("<IQI", 1, x.hero_guid, n))
             x.send(0x30b, struct.pack("<QIQ", lt["corpse"], ALL, self.s.hero_guid))

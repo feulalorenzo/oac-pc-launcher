@@ -399,9 +399,11 @@ class Quests:
         self.save()
         import currency
         currency.on_quest_done(self.s)
+        import achievements
         import daily
         import events
         daily.count(self.s, daily.QUEST)
+        achievements.on_quest(self.s, q, bool(QUESTS[q][C_REPEAT] & DAILY))
         if QUESTS[q][C_REPEAT] & DAILY:
             events.add(self.s, events.DAILY_QUESTS)
         if give_xp and r[C_XP]:

@@ -140,6 +140,8 @@ class Usable:
             self.cooldown[spell] = now + SPELLS[spell][17] / 1000
         if used == "now" and row[items.C_CLASS] != TOOL:
             items.take(s, it, 1)
+        import achievements
+        achievements.on_use(s, it["entry"])
         log(f"GS used {name} (spell {spell} {SPELLS[spell][3]})")
 
     def apply(self, fight, spell, it, target):

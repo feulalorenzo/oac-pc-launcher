@@ -71,6 +71,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `power.py` | rage, mana, energy: ability cost and regeneration |
 | `objects.py` | objects on the ground (bank, mailboxes, ores, holiday decorations in their season) |
 | `exhaustion.py` | exhaustion: every boss of a Legend dungeon adds some, at 100 the Legend dungeons are closed until 3:00 GMT; Energy Tablets take it away. Rules and the points of three dungeons are the original ones (wiki); the other dungeons are worth 40 in all, our estimate. `tools/admin.py exhaustion off` (or `on`) switches it off, also while people play |
+| `achievements.py` | achievements (Character > Achievements) and the titles they give: objectives, points, prizes and titles are the original ones (table `achievement`); gold at once, items by mail. A hero made before this gets at the first login what its save shows. Not to be had: those of what the server lacks (Royal levels, battlefield, some festivals, the bosses of Relic's Key and of the Abyss of Limitless Gears...) |
 | `dungeon.py` | dungeon modes (Team > Dungeon): Normal/Legend, legendary monsters in dungeons, legendary Swamp Eye; a dungeon is finished when all its bosses fell |
 | `mail.py` | mail: mailboxes (type 8 objects), reading, sending and replying, attachments and money, deleting; letters in data/mail.json for 30 days |
 | `mounts.py` | mounts: race permit, "Bond" items that teach them, Use in the Mount tab to get on/off (+speed); you get on after the original cast (2-3 s, moving cancels it) |
@@ -93,7 +94,7 @@ Today the client gets through: Terms of use → login → character selection �
 fight, collect loot, wear equipment, use potions, buy from and sell to merchants
 (Barbara in the village), die and come back to life on the spot or at the graveyard.
 
-Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade, achievements, battlefield; bank (the 4.2.5 client does not have the window); fireworks, transformation wands,
+Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade, battlefield; bank (the 4.2.5 client does not have the window); fireworks, transformation wands,
 kites (the items stay in the bag); the sitting animation while eating;
 cooldowns and cast times belong to the client (the server does not check them).
 The village teleporters work: yellow balloon next to the NPC's portrait → "Yes".
