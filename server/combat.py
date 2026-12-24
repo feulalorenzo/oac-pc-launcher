@@ -219,12 +219,12 @@ class Combat:
         self.set_hp(self.hp + talents.apply(amount, self.mods(), "healing"))
         return self.hp - before
 
-    def count_healing(self, amount):
-        """Life given back by the hero's spells: a column of the arena's results."""
+    def count_healing(self, amount, to=None):
+        """Life given back by the hero's spells (to: the Combat of who got it): a column of the arena's results."""
         import arena
         m = arena.match_of(self.s)
         if m is not None and amount:
-            m.count(self.s, healing=amount)
+            m.count(self.s, healing=amount, healed=(to or self).s)
 
     async def regen_loop(self):
         try:

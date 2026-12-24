@@ -26,9 +26,9 @@ Packets (libGame 4.2.5; str = u16 length + UTF-8, queue / mode: 0 = 2v2, 2 = 4v4
 Rules from the game's own texts (String_Menu 8310..8331, 8663..8667; client texts 0x7d2, 0x88a, 0x20ae):
 level 75; 5 minutes; the side that defeats all the rivals wins, or the one with more survivors, else a draw;
 going in, buffs shorter than 1 hour end and the cooldowns start again; rating from 1500; no more than 1500
-Honor Points a day; seasons of 21 days (league.py). The points of a match (HONOR) for a victory
-and a defeat are the ones of the wiki. Our guesses (no source gives them): the points of a draw, the rating formula (Elo with K = 32 between the averages of the sides, nothing for beating
-a side RATING_GAP below), the countdown before the fight.
+Honor Points a day; seasons of 21 days (league.py); the points of a victory and of a defeat (HONOR: the wiki's
+PvP page). Our guesses (no source gives them): the points of a draw, the rating formula (Elo with K = 32 between
+the averages of the sides, nothing for beating a side RATING_GAP below), the countdown before the fight.
 A match uses a whole arena map: with every map busy the next match waits.
 OAC_ARENA_SIDE=n starts matches with n players a side (e.g. 1 for two friends), OAC_ARENA_LEVEL=n changes
 the level needed.
@@ -202,7 +202,7 @@ def send_status(s):
     q, p = party_of(cid)
     m = MATCHES.get(cid)
     st, battle, secs = 0, 0, 0
-    if m is not None:
+    if m is not None and m.queue in SIZE:       # not a battle of battlefield.py
         st, battle = {"invited": 3 if cid in m.accepted else 2}.get(m.state, 4), m.id
     elif p is not None:
         st, secs = 1, int(time.monotonic() - p.since)
@@ -210,6 +210,7 @@ def send_status(s):
 
 
 def on_join(s, p):
+    import battlefield
     import dungeon
     import group
     q = struct.unpack_from("<I", p)[0]
@@ -224,7 +225,7 @@ def on_join(s, p):
         err = TOO_MANY
     elif not all(team):
         err = MATE_OFFLINE
-    elif any(i in MATCHES or party_of(i)[1] for i in ids):
+    elif any(i in MATCHES or party_of(i)[1] or battlefield.party_of(i) for i in ids):
         err = QUEUED
     elif any(x.hero.get("level", 1) < MIN_LEVEL for x in team):
         err = LOW_LEVEL
@@ -467,7 +468,11 @@ class Match:
         self.check()
 
     # ---- during the fight
-    def count(self, s, damage=0, healing=0):
+    def immune(self, attacker, victim):
+        """Can the victim not be hurt now? (battlefield.py)"""
+        return False
+
+    def count(self, s, damage=0, healing=0, healed=None):
         if self.fighting:
             sc = self.score[s.hero["id"]]
             sc["damage"] += damage
@@ -613,6 +618,8 @@ def go_back(c):
 
 def on_leave_world(s):
     """Disconnection, Main Menu: out of the queue and of the match."""
+    import battlefield
+    battlefield.on_leave_world(s)
     cid = s.hero["id"]
     q, party = party_of(cid)
     if party is not None:
@@ -626,13 +633,13 @@ def on_leave_world(s):
 def on_answer(s, p):
     battle, yes = struct.unpack_from("<IB", p)
     m = MATCHES.get(s.hero["id"])
-    if m is not None and battle in (0, m.id):       # seen in game: 0
+    if m is not None and m.queue in SIZE and battle in (0, m.id):       # seen in game: 0
         m.answer(s, yes)
 
 
 def on_exit(s, p):
     m = match_of(s)
-    if m is not None:
+    if m is not None and m.queue in SIZE:
         m.leave(s)
 
 

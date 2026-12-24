@@ -13,7 +13,7 @@ and reads its data with vtable +0x20 = 0x2fd7e0:
   u32 (+0x6ac)              0   (new in 4.2.5)
   u32 (object field 1)      1
   u32 state (+0x66c)        0; doors: 1 = open. S->C 0x305 u64 guid, u8 1 open / 0 close plays the animation
-  u8 (+0x671)               0
+  u8 (+0x671)               1 = solid: the hero walks on it or against it (0x2fdfa0); 0 = it goes through
   3 float                   scale (vtable +0x348)
   u8 (+0x6b0)               0   (new in 4.2.5)
 
@@ -59,11 +59,13 @@ class StaticObject:
         p = _PROTO[self.proto]
         self.kind, self.display, self.datum = p[1], p[3], p[8]
         self.state = 0
+        self.solid = False
+        self.hidden = False        # the bridges and the flag of the battlefield
         self.used_until = 0.0      # picked up: back after a while
         self.respawn = max(p[16], 30)   # proto col 16: seconds before it comes back (at least 30)
 
     def available(self):
-        return time.monotonic() >= self.used_until
+        return not self.hidden and time.monotonic() >= self.used_until
 
     def use(self):
         self.used_until = time.monotonic() + self.respawn
@@ -79,7 +81,7 @@ class StaticObject:
         d = struct.pack("<IQ6fI", self.map, 0, x, y, z, math.sin(o), 0.0, -math.cos(o), 0)
         d += struct.pack("<4I", self.proto, self.display, self.kind, self.datum)
         d += struct.pack("<BIII", 1, p[16], p[17], 0)
-        d += struct.pack("<IIB", 1, self.state, 0)
+        d += struct.pack("<IIB", 1, self.state, self.solid)
         d += struct.pack("<3fB", *self.scale, 0)
         return d
 

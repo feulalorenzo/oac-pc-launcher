@@ -64,14 +64,15 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `auction.py` | auction house (`data/auctions.json`) at the auctioneers: sale for 12, 24 or 48 hours with a starting bid and a fixed price, search with filters and sorting, bids, immediate purchase, cancelling; items and coins arrive by mail. Whether the original charged fees is not known: none are charged |
 | `pvp.py` | fights between players: armor, resilience, shields, stuns and slows that get shorter |
 | `arena.py` | arena 2v2 and 4v4 (LEAGUE button): queue, invitation, gates, countdown, result, rating, Honor Points (`data/arena.json`); level 75. Tests: `OAC_ARENA_SIDE=1` starts one against one, `OAC_ARENA_LEVEL=n` changes the level needed |
-| `league.py` | League window: tiers and divisions, seasons of 21 days with a reward by mail, leaderboards. No battlefield yet |
+| `league.py` | League window: tiers and divisions, seasons of 21 days with a reward by mail, leaderboards (arena 2v2, 4v4 and battlefield) |
+| `battlefield.py` | Battlefield (League > Battlefield), capture the flag 4 against 4 in The Lost City: queue, invitation, flag, switches and bridges, three points or 15 minutes, revival, result, rating and Honor Points; level 75. What is original and what is our estimate is told at the top of the file. Tests: `OAC_BATTLEFIELD_SIDE=1` starts one against one, `OAC_BATTLEFIELD_LEVEL=n` changes the level needed |
 | `tournament.py` | Weekly Tournament on the boards in Greenmont (`data/tournament.json`): arena kills or Legend dungeons, a week each, rewards by mail; the guilds' leaderboard, by Honor Points |
-| `daily.py` | DAILY button (`data/daily.json`, per account): the 30-day Daily Bonus with the game's own three sets of prizes, from level 3, and the Daily Activity with its points and rewards; a new day starts at 3:00 GMT, as in the original. Not here: the Royal bonuses and the activities whose feature is missing (Dungeon Finder, battlefield, combining gems and Manaprisms, feeding a Protector), so at most 115 of the 150 points |
+| `daily.py` | DAILY button (`data/daily.json`, per account): the 30-day Daily Bonus with the game's own three sets of prizes, from level 3, and the Daily Activity with its points and rewards; a new day starts at 3:00 GMT, as in the original. Not here: the Royal bonuses and the activities whose feature is missing (Dungeon Finder, combining gems and Manaprisms, feeding a Protector), so at most 125 of the 150 points |
 | `events.py` | EVENTS button, the Event Book (`data/events.json`): four events at a time (PvP, PvE, two Solo) that come at random and last 1 to 3 days, prizes for three scores and for the first 50 of the leaderboard, by mail. Events, texts and rules are the original ones; how many at a time, durations, scores and prizes are our numbers |
 | `power.py` | rage, mana, energy: ability cost and regeneration |
 | `objects.py` | objects on the ground (bank, mailboxes, ores, holiday decorations in their season) |
 | `exhaustion.py` | exhaustion: every boss of a Legend dungeon adds some, at 100 the Legend dungeons are closed until 3:00 GMT; Energy Tablets take it away. Rules and the points of three dungeons are the original ones (wiki); the other dungeons are worth 40 in all, our estimate. `tools/admin.py exhaustion off` (or `on`) switches it off, also while people play |
-| `achievements.py` | achievements (Character > Achievements) and the titles they give: objectives, points, prizes and titles are the original ones (table `achievement`); gold at once, items by mail. A hero made before this gets at the first login what its save shows. Not to be had: those of what the server lacks (Royal levels, battlefield, some festivals...) |
+| `achievements.py` | achievements (Character > Achievements) and the titles they give: objectives, points, prizes and titles are the original ones (table `achievement`); gold at once, items by mail. A hero made before this gets at the first login what its save shows. Not to be had: those of what the server lacks (Royal levels, some festivals...) |
 | `dungeon.py` | dungeon modes (Team > Dungeon): Normal/Legend, legendary monsters in dungeons, legendary Swamp Eye; a dungeon is finished when all its bosses fell |
 | `mail.py` | mail: mailboxes (type 8 objects), reading, sending and replying, attachments and money, deleting; letters in data/mail.json for 30 days |
 | `mounts.py` | mounts: race permit, "Bond" items that teach them, Use in the Mount tab to get on/off (+speed); you get on after the original cast (2-3 s, moving cancels it) |
@@ -95,7 +96,7 @@ Today the client gets through: Terms of use → login → character selection �
 fight, collect loot, wear equipment, use potions, buy from and sell to merchants
 (Barbara in the village), die and come back to life on the spot or at the graveyard.
 
-Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade, battlefield; bank (the 4.2.5 client does not have the window); fireworks, transformation wands,
+Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade; bank (the 4.2.5 client does not have the window); fireworks, transformation wands,
 kites (the items stay in the bag); the sitting animation while eating;
 cooldowns and cast times belong to the client (the server does not check them).
 The village teleporters work: yellow balloon next to the NPC's portrait → "Yes".

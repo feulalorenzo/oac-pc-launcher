@@ -190,7 +190,7 @@ class Cast:
             if n < 0:
                 heal = talents.apply(-n, self.m, "healing")
                 for f in friends_hit(self.f, e, self.ally):
-                    self.f.count_healing(f.heal(heal))
+                    self.f.count_healing(f.heal(heal), f)
                     log(f"GS   {self.row[3]}: heals {f.hero['name']} {heal}")
                 continue
             for victim in self.targets(e, cr):

@@ -15,13 +15,14 @@ Our guesses:
 - a hero older than this module gets at its first login all that can be seen from its save (level, items, mounts,
   quests done...), with the prizes but without the windows; gold picked up and kills count from now on;
 - the important ones (col 80) are told to everybody in the world.
-Not here: those of what the server does not have (Royal levels, battlefield, some festivals...).
+Not here: those of what the server does not have (Royal levels, some festivals...).
 """
 import asyncio
 import struct
 import time
 
 import arena
+import battlefield
 import characters
 import chat
 import equipment
@@ -84,18 +85,19 @@ def seen(c):
             SKILL: frozenset(skills.known(c)) | frozenset(c.get("learned", ())) | frozenset(pets.known(c)),
             ACHIEVE: frozenset(int(k) for k in book(c)["done"]),
             LEVEL: c.get("level", 1), FRIENDS: len(c.get("friends") or ()),
-            LEAGUE: tuple(rating(c["id"], n) for n in (2, 4))}
+            LEAGUE: tuple(rating(c["id"], n) for n in (2, 4, None))}
 
 
 def rating(cid, side):
-    mode = next(m for m, n in arena.SIZE.items() if n == side)
+    """side: players a side in the arena, None for the battlefield."""
+    mode = next((m for m, n in arena.SIZE.items() if n == side), battlefield.MODE)
     r = arena.record(cid, mode)
     return r["rating"] if r["win"] + r["loss"] + r["draw"] else 0
 
 
 def live(kind, targets, now):
     if kind == LEAGUE:                          # 1 = 2v2, 2 = 4v4, 3 = battlefield
-        return now[LEAGUE][targets[0] - 1] if targets[0] in (1, 2) else 0
+        return now[LEAGUE][targets[0] - 1] if targets[0] in (1, 2, 3) else 0
     return now[kind]
 
 

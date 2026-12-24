@@ -2,7 +2,7 @@
 
 For the attacker another hero looks like a creature: `Rival` wraps the other player's Combat with the
 names the code uses for monsters (guid, pos, hp, dead, disabled_until...). Who may be hit is decided in
-one place, enemies(): the other team of the same arena match while it is being fought (arena.py), and
+one place, enemies(): the other team of the same arena match or battlefield while it is being fought (arena.py), and
 in the open the members of the Rival Guild (guildrivals.py).
 
 The client lets the hero attack a player whose team, in the 0x94 data (gs.unit_block), is not its own (0):
@@ -136,6 +136,10 @@ def hit(attacker, rival, dmg, crit, magic):
     v = rival.f
     if v.dead or target(attacker.s, rival.guid) is None:
         return
+    m = arena.match_of(v.s)
+    if m is not None and m.immune(attacker.s, v.s):
+        attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, 0), quiet=True)
+        return
     dmg = reduced(attacker, v, dmg, magic)
     v.last_hit = attacker.last_hit = time.monotonic()
     attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, dmg, crit), quiet=True)
@@ -143,7 +147,6 @@ def hit(attacker, rival, dmg, crit, magic):
     v.power.on_hit_taken()
     v.set_hp(v.hp - dmg)
     log(f"GS {attacker.hero['name']} hits {v.hero['name']}: {dmg} (life {v.hp}/{v.max_hp})")
-    m = arena.match_of(v.s)
     if m is not None:
         m.count(attacker.s, damage=dmg)
     if v.dead:
@@ -172,7 +175,15 @@ def control(victim, secs):
     return 0 if n >= 3 else secs / 2 ** n
 
 
+def spared(attacker, rival):
+    import arena
+    m = arena.match_of(rival.f.s)
+    return m is not None and m.immune(attacker.s, rival.f.s)
+
+
 def stun(attacker, rival, spell, secs):
+    if spared(attacker, rival):
+        return
     secs = control(rival.f, secs)
     if secs <= 0:
         log(f"GS {rival.f.hero['name']} is immune to control effects")
@@ -181,6 +192,8 @@ def stun(attacker, rival, spell, secs):
 
 
 def slow(attacker, rival, spell, pct, secs):
+    if spared(attacker, rival):
+        return
     secs = control(rival.f, secs)
     if secs > 0:
         rival.f.auras.start_slow(spell, attacker.hero_guid(), pct, secs)

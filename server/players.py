@@ -197,7 +197,8 @@ def gone_object(s, o):
     for x in {s, *chat.ONLINE.values()}:
         if o.guid in getattr(x, "objects", ()):
             x.objects.discard(o.guid)
-            x.send(REMOVE, struct.pack("<Q", o.guid), relay=False)
+            # not 0x9d: it only hides a ground object, which then stays hidden when it is sent again
+            x.send(OUT_OF_SIGHT, struct.pack("<Q", o.guid), relay=False)
 
 
 def appear(cr):

@@ -1,5 +1,5 @@
 """League (the LEAGUE button): tiers and divisions of the ratings, season, leaderboards. Matches and
-ratings are arena.py's (data/arena.json also keeps the season).
+ratings are those of arena.py and battlefield.py (data/arena.json also keeps the season).
 
 Packets (libGame 4.2.5, every field seen on the screen):
   C->S 0xad0  the window opens                    -> 0xad1 u8 1, u32 seconds to the end of the season, u32 Honor
@@ -15,14 +15,13 @@ Packets (libGame 4.2.5, every field seen on the screen):
 From the client: tiers, thresholds and the item of each tier at the end of the season (league_config), season
 of 21 days (text 0x8a4), 1500 Honor Points a day. Our guesses: one item for each mode played (the table has 9
 columns, all the same), the limit of the season (the daily one x 21), everybody back to 1500 with a new season.
-Unknown, not done: the "extra reward" of the daily limit. There is no battlefield on this server yet.
+Unknown, not done: the "extra reward" of the daily limit.
 """
 import struct
 import time
 
 import arena
 import characters
-import chat
 import guild
 import mail
 import tables
@@ -30,7 +29,8 @@ from common import log
 
 SEASON_S = 21 * 86400
 SEASON_HONOR = arena.HONOR_DAY * 21
-MODES = {1: 0, 2: 2, 3: None}               # window -> queue of arena.py (None: battlefield)
+BATTLEFIELD = 3
+MODES = {1: 0, 2: 2, 3: BATTLEFIELD}        # window -> mode of the ratings
 MY_LEAGUE, TOP, FRIENDS = 1, 2, 3
 
 _CONFIG = tables.load("league_config")[1]
@@ -77,9 +77,10 @@ def settle():
         for mode, r in modes.items():
             tier, div, _ = place(r["rating"])
             if REWARDS[tier] and characters.by_ids([int(cid)]):
-                n = arena.SIZE[int(mode)]
+                n = arena.SIZE.get(int(mode))
+                where = f"Arena {n}v{n}" if n else "Battlefield"
                 mail.deliver(int(cid), 0, "League", "League reward", f"The season is over: you reached {TIERS[tier]} "
-                             f"{'I' * (div + 1)} in the Arena {n}v{n}. Here is your reward.", 0,
+                             f"{'I' * (div + 1)} in the {where}. Here is your reward.", 0,
                              [{"id": 1, "entry": REWARDS[tier], "count": 1}])
     log(f"league: season {sea['n']} over, {len(db['players'])} players")
     db["players"] = {}
@@ -103,7 +104,9 @@ def on_open(s, p):
 def on_list(s, p):
     mode, which, first, count = struct.unpack_from("<BBII", p)
     q = MODES.get(mode)
-    ids = arena.board(q) if q is not None else []
+    if q is None:
+        return
+    ids = arena.board(q)
     if which == MY_LEAGUE:
         mine = place(arena.record(s.hero["id"], q)["rating"])[0]
         ids = [i for i in ids if place(arena.record(i, q)["rating"])[0] == mine]
@@ -113,14 +116,15 @@ def on_list(s, p):
     page = []
     for k, c in enumerate(characters.by_ids(ids[first:first + min(count, 50)])):
         g = guild.of_id(c["id"])
-        page.append(arena.record_data(c["id"], q, first + k + 1, c) + arena.pstr(g["name"] if g else "")
-                    + struct.pack("<I", c.get("level", 1)))
+        name = arena.pstr(g["name"] if g else "")
+        if q == BATTLEFIELD:
+            r = arena.record(c["id"], q)
+            d = struct.pack("<Q5IB", arena.guid_of(c["id"]), r["rating"], r["win"], r["loss"], r["draw"], first + k + 1,
+                            c.get("kind", 1)) + arena.pstr(c["name"])
+        else:
+            d = arena.record_data(c["id"], q, first + k + 1, c)
+        page.append(d + name + struct.pack("<I", c.get("level", 1)))
     s.send(0xad3, struct.pack("<BBIII", mode, which, len(ids), first, len(page)) + b"".join(page))
 
 
-def on_battlefield(s, p):
-    """C->S 0x825 u32: the battlefield card."""
-    chat.system(s, "The Battlefield is not open on this server yet.")
-
-
-HANDLERS = ((0x825, on_battlefield, 4), (0xad0, on_open, 0), (0xad2, on_list, 10))
+HANDLERS = ((0xad0, on_open, 0), (0xad2, on_list, 10))

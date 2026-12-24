@@ -16,7 +16,7 @@ is ahead; from level 5 (wiki, update 2.5.0.0); prizes by mail (String_Mail 556..
 Energy Tablets (wiki, Dungeons) among them; the Southern Watcher Buck for the event of the Daily Quests (wiki).
 Our guesses, neither the client nor the wiki tells: how many at a time and which together (SLOTS), how long
 (LASTS), the scores to reach, the other prizes and how many.
-Left out: the events of what this server does not have yet (Dungeon Finder, battlefield, duels, online bonus, Trial
+Left out: the events of what this server does not have yet (Dungeon Finder, duels, online bonus, Trial
 Field, Nick's Arcade, festivals) and the kills in the arena, which are in the Weekly Tournament.
 """
 import datetime
@@ -38,6 +38,7 @@ FILE = SaveFile("events.json", lambda: {"next": FIRST_ID, "events": []})
 TYPES = {r[0]: r for r in tables.load("dailyevent_type")[1]}
 LEATHER, CLOTH, DAILY_QUESTS, AUCTION, DUNGEON, LEVEL_UP, LOTTERY = 3, 2, 4, 6, 7, 8, 9
 WORLD_BOSS, ARENA, LEGEND, HONOR, MOUNTS, PETS = 11, 14, 15, 20, 21, 22
+BATTLE_KILLS, BATTLES, FLAGS = 16, 17, 18       # battlefield
 MIN_LEVEL = 5
 LASTS = (1, 2, 3)                       # days
 PVP, PVE, SOLO = 0, 1, 2                # dailyevent_type col 1
@@ -45,7 +46,8 @@ SLOTS = (PVP, PVE, SOLO, SOLO)
 # type -> scores of the three prizes
 STEPS = {LEATHER: (3, 8, 15), CLOTH: (3, 8, 15), DAILY_QUESTS: (3, 8, 15), AUCTION: (1, 3, 6), DUNGEON: (1, 2, 4),
          LEVEL_UP: (1, 2, 4), LOTTERY: (1, 3, 5), WORLD_BOSS: (1, 2, 4), ARENA: (1, 3, 6), LEGEND: (1, 2, 4),
-         HONOR: (50, 150, 300), MOUNTS: (1, 2, 4), PETS: (1, 2, 3)}
+         HONOR: (50, 150, 300), MOUNTS: (1, 2, 4), PETS: (1, 2, 3),
+         BATTLE_KILLS: (3, 8, 15), BATTLES: (1, 3, 6), FLAGS: (1, 3, 6)}
 GOODS = {LEATHER: (5199, 5200, 5201, 5202, 5203), CLOTH: (5204, 5205, 5206, 5207, 5208)}   # what monsters leave
 PACKAGE, CHEST, ENERGY = 10948, 10949, 6520         # 3 Hero Emblems, 10 Hero Emblems, Energy Tablets
 STEP_PRIZES = (PACKAGE, CHEST, ENERGY)

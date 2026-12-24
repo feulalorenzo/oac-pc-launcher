@@ -16,6 +16,7 @@ price, ...): the price is the cheapest sum of hops.
 import heapq
 import re
 import struct
+import time
 
 import characters
 import tables
@@ -111,12 +112,19 @@ def go(s, map_id, pos, then=None, arena=False):
     s.send(0x4d, struct.pack("<QH3f", s.hero_guid, map_id, *c["pos"]))
 
 
+def landing(s, settle):
+    """Is the hero being moved, or there for less than settle seconds? (the client answers 0x4e a moment
+    before its map is really ready)"""
+    return getattr(s, "teleport_then", None) is not None or time.monotonic() - getattr(s, "landed", -1e9) < settle
+
+
 def on_loaded(s):
     """C->S 0x4e after a teleport. True if it was a move on the same map (nothing else to send)."""
     pending = getattr(s, "teleport_then", None)
     if pending is None:
         return False
     s.teleport_then = None
+    s.landed = time.monotonic()
     same, then = pending
     if not same:
         return False if then is None else (then() or False)

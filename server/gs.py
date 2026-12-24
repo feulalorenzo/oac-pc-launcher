@@ -17,6 +17,7 @@ import time
 import accounts
 import achievements
 import arena
+import battlefield
 import auction
 import characters
 import tables
@@ -625,6 +626,8 @@ def on_move(s, p, moving, op=0x223):
         if getattr(s, "usable", None):
             s.usable.on_move()
         teleport.on_move(s)
+        if battlefield.battle_of(s) is not None:
+            battlefield.battle_of(s).on_move(s)
         mounts.of(s).on_move()
         if not moving:
             characters.update(c["id"], pos=c["pos"], facing=o)
@@ -882,6 +885,11 @@ def on_cast(s, p):
         return
     spell, tgt = struct.unpack_from("<IQ", p)
     log(f"GS cast {skills.name(spell)} ({spell}) on {tgt:#x}")
+    if battlefield.battle_of(s) is not None:
+        if tgt >> 32 == quests.OBJECT_TYPE:
+            battlefield.battle_of(s).on_use(s, tgt)
+            return
+        battlefield.battle_of(s).stop_use(s)        # another spell: the flag is no longer being taken
     if mounts.of(s).on_cast(spell) or pets.of(s).on_cast(spell) or crafting.of(s).on_cast(spell):
         return
     mounts.of(s).dismount("spell cast")
@@ -1022,7 +1030,7 @@ for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4)
                          (0x40e, group.on_leader, 8), (0x51b, friends.on_open, 0), (0x51f, friends.on_add, 6),
                          (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13),
                          (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS,
-                         *arena.HANDLERS, *league.HANDLERS,
+                         *arena.HANDLERS, *battlefield.HANDLERS, *league.HANDLERS,
                          *tournament.HANDLERS, *daily.HANDLERS, *guildspells.HANDLERS, *guildrivals.HANDLERS,
                          *achievements.HANDLERS):
     handler(_op)(in_world(_fn, _least))
@@ -1069,6 +1077,9 @@ def on_revive_cemetery(s, p):
     nearest graveyard of its map and stands up there with half of the life (revive after the move:
     like in 1.3, a revive first would be followed by a move-stop with the old position)."""
     cb = fight(s)
+    if battlefield.battle_of(s) is not None:
+        battlefield.battle_of(s).revive(s)
+        return
     if not cb.dead or arena.match_of(s) is not None:
         return
     c = s.hero
@@ -1111,6 +1122,9 @@ def on_item_use(s, p):
         return
     pos, item, target = usable.parse(p)
     if target >> 32 == quests.OBJECT_TYPE:          # as in 1.3: "use" on a ground object
+        if battlefield.battle_of(s) is not None:
+            battlefield.battle_of(s).on_use(s, target)
+            return
         quests.of(s).use_object(target)
         return
     usable.use(s, fight(s), pos, item, target)
