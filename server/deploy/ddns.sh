@@ -6,7 +6,9 @@ set -e
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
 NAME=${1%.duckdns.org}
 case "$NAME" in ""|*[!A-Za-z0-9-]*) echo "Usage: sudo ./ddns.sh NAME"; exit 1;; esac
-[ -f /opt/oac-server/tools/ddns.py ] || { echo "Run install.sh first."; exit 1; }
+UNIT=/etc/systemd/system/oac-server.service
+DEST=$(sed -n 's/^WorkingDirectory=//p' "$UNIT" 2>/dev/null || true)
+[ -n "$DEST" ] && [ -f "$DEST/tools/ddns.py" ] || { echo "Run install.sh first."; exit 1; }
 trap 'stty echo 2>/dev/null || true' EXIT
 printf "Duck DNS token (it is not shown): "
 stty -echo 2>/dev/null || true
@@ -27,8 +29,9 @@ Wants=network-online.target
 Type=oneshot
 User=oac
 EnvironmentFile=/etc/oac-ddns.conf
-ExecStart=/usr/bin/env python3 -E -s /opt/oac-server/tools/ddns.py
 U
+# the same view of the home folders as the server
+{ grep -E '^(ProtectHome|BindPaths)=' "$UNIT"; echo "ExecStart=/usr/bin/env python3 -E -s $DEST/tools/ddns.py"; } >> /etc/systemd/system/oac-ddns.service
 cat > /etc/systemd/system/oac-ddns.timer <<'U'
 [Unit]
 Description=Duck DNS name of the Order & Chaos Online server, every 5 minutes

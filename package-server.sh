@@ -11,7 +11,7 @@ rm -rf "$OUT" "$OUT.tar.gz"
 mkdir -p "$OUT/server/tools"
 cp "$ROOT"/server/*.py "$ROOT/server/creature_loot.txt" "$OUT/server/"
 cp "$ROOT/server/tools/admin.py" "$ROOT/server/tools/ddns.py" "$OUT/server/tools/"
-cp "$ROOT/server/deploy/install.sh" "$ROOT/server/deploy/ddns.sh" "$ROOT/server/deploy/oac-server.service" "$OUT/"
+cp "$ROOT/server/deploy/install.sh" "$ROOT/server/deploy/ddns.sh" "$ROOT/server/deploy/admin.sh" "$ROOT/server/deploy/oac-server.service" "$OUT/"
 cp "$ROOT/dist-files/SERVER.txt" "$OUT/README.txt"
 python3 "$ROOT/server/tools/export_tables.py" "$OUT/server/tables.bin"
 if [ "$1" = "--with-data" ]; then

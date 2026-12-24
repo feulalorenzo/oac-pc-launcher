@@ -15,7 +15,9 @@ Then, on the machine:
   tar xzf OaC-server.tar.gz
   sudo ./OaC-server/install.sh
 It goes in /opt/oac-server, starts by itself with the machine and again if it falls. Updating is the same:
-accounts and characters stay.
+accounts and characters stay. For another place give the name of a new folder, also in a home:
+  sudo ./OaC-server/install.sh /home/me/oac-server
+Then do not move or rename it, and read that folder where /opt/oac-server is written below.
 
 PORTS (TCP): 8080, 8443, 9001, 9002, 20001
 install.sh opens them on the machine. Most providers have a firewall of their own as well, on their web site:
@@ -47,9 +49,9 @@ EVERYDAY
   sudo systemctl restart oac-server
 Accounts (stop the server first, start it again after):
   sudo systemctl stop oac-server
-  sudo -u oac python3 /opt/oac-server/tools/admin.py list
-  sudo -u oac python3 /opt/oac-server/tools/admin.py password NAME      forgotten password
-  sudo -u oac python3 /opt/oac-server/tools/admin.py ban NAME           (unban NAME)
+  sudo /opt/oac-server/admin.sh list
+  sudo /opt/oac-server/admin.sh password NAME      forgotten password
+  sudo /opt/oac-server/admin.sh ban NAME           (unban NAME)
   sudo systemctl start oac-server
 
 COPIES OF THE SAVES
