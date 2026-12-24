@@ -69,7 +69,11 @@ static void test_code(void) {
 }
 
 // ------------------------------------------------------------------ threads
-static u64 mtx, cnd; static u32 key; static int atomic_n, plain_n, ready, go; static unsigned __int128 wide __attribute__((aligned(16)));
+// (aligned to 4 bytes only and across 16, as some of the game's are)
+static u32 locks[32] __attribute__((aligned(16)));
+#define mtx (*(u64*)(locks + 3))
+#define cnd (*(u64*)(locks + 19))
+static u32 key; static int atomic_n, plain_n, ready, go; static unsigned __int128 wide __attribute__((aligned(16)));
 static void* worker(void* arg) {
     pthread_setspecific(key, arg);
     pthread_mutex_lock(&mtx); ready++; pthread_cond_broadcast(&cnd); while (!go) pthread_cond_wait(&cnd, &mtx); pthread_mutex_unlock(&mtx);

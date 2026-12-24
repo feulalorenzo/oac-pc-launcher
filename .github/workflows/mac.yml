@@ -1,6 +1,12 @@
 # Mac application for Intel and Apple Silicon. The result has no game files and no server address in it.
 name: Mac
-on: workflow_dispatch   # (started by hand: gh workflow run mac.yml)
+on:
+  workflow_dispatch:          # gh workflow run mac.yml
+    inputs:
+      version: { description: "version, if not the one in mac/bundle.sh", default: "" }
+      arm: { description: "machine that builds for Apple Silicon (the queues are not all the same)", default: macos-15 }
+env:
+  VER: ${{ inputs.version }}
 permissions:
   contents: read
 jobs:
@@ -18,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, arch: arm64 }
+          - { os: "${{ inputs.arm }}", arch: arm64 }
           - { os: macos-15-intel, arch: x86_64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -36,6 +42,13 @@ jobs:
         run: OAC_SELFTEST_NO_GL=1 build/mac/oac --root "$RUNNER_TEMP/t" --selftest libselftest.so
       - name: Self-test (OpenGL)
         run: OAC_GLCHECK=1 build/mac/oac --root "$RUNNER_TEMP/t" --selftest libselftest.so
+      - name: Application for this kind of Mac alone (for a quick trial)
+        run: |
+          mac/bundle.sh out build/mac/oac
+          (cd out && ditto -c -k --norsrc --keepParent "Order and Chaos.app" ../OaC-mac-${{ matrix.arch }}.zip)
+          "out/Order and Chaos.app/Contents/MacOS/oac" --root "$RUNNER_TEMP/t" --selftest libselftest.so | tail -1
+      - uses: actions/upload-artifact@v4
+        with: { name: "OaC-mac-${{ matrix.arch }}", path: "OaC-mac-${{ matrix.arch }}.zip" }
 
   bundle:
     needs: build
@@ -45,7 +58,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: in, pattern: oac-* }
       - run: |
-          mac/bundle.sh in/oac-arm64/oac in/oac-x86_64/oac out
+          mac/bundle.sh out in/oac-arm64/oac in/oac-x86_64/oac
           codesign -dvvv "out/Order and Chaos.app"
           (cd out && ditto -c -k --norsrc --keepParent "Order and Chaos.app" ../OaC-mac.zip)
       - name: The server's address can be added without breaking the seal

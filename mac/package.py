@@ -36,7 +36,7 @@ def main(src, address, out):
     if not n:
         sys.exit("server.txt is not in the seal")
     exe, n = swap(files[at[EXE]][1], files[at[SEAL]][1], seal, bytes)
-    if n < 2:      # one for each kind of processor
+    if n < int.from_bytes(exe[4:8], "big"):      # one for each kind of processor
         sys.exit("the seal is not in the executable")
     for end, data in ((RES, new), (SEAL, seal), (EXE, exe)):
         files[at[end]] = (files[at[end]][0], data)

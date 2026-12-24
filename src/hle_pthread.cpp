@@ -28,8 +28,12 @@ struct GuestMutex {
 struct HMutex { GuestMutex m; };
 struct HCond { std::condition_variable_any cv; };
 
+// Our object's address is kept inside the game's one, which Android aligns to 4 bytes only: an atomic operation on 8
+// bytes needs them aligned to 8 (Apple Silicon stops the program). There is room: 40 and 48 bytes.
+static std::atomic<u64>* slot_of(u64 p) { return (std::atomic<u64>*)((p + 7) & ~7ull); }
+
 static HMutex* get_mutex(u64 p) {
-    auto* slot = (std::atomic<u64>*)p;
+    auto* slot = slot_of(p);
     u64 v = slot->load(std::memory_order_acquire);
     if (v == 0 || v == 0x4000 || v == 0x8000 || v == 0x2000) {
         auto* m = new HMutex();
@@ -41,7 +45,7 @@ static HMutex* get_mutex(u64 p) {
     return (HMutex*)v;
 }
 static HCond* get_cond(u64 p) {
-    auto* slot = (std::atomic<u64>*)p;
+    auto* slot = slot_of(p);
     u64 v = slot->load(std::memory_order_acquire);
     if (v == 0) {
         auto* c = new HCond();
@@ -117,14 +121,14 @@ void hle_register_pthread() {
     hle_regw("pthread_mutexattr_init", +[](i32* a) { *a = 0; return 0; });
     hle_regw("pthread_mutexattr_destroy", +[](i32*) { return 0; });
     hle_regw("pthread_mutexattr_settype", +[](i32* a, int t) { *a = t; return 0; });
-    hle_regw("pthread_mutex_init", +[](u64 m, i32*) { *(u64*)m = (u64) new HMutex(); return 0; });
-    hle_regw("pthread_mutex_destroy", +[](u64 m) { u64 v = *(u64*)m; if (v > 0x10000) delete (HMutex*)v; *(u64*)m = 0; return 0; });
+    hle_regw("pthread_mutex_init", +[](u64 m, i32*) { *slot_of(m) = (u64) new HMutex(); return 0; });
+    hle_regw("pthread_mutex_destroy", +[](u64 m) { u64 v = slot_of(m)->exchange(0); if (v > 0x10000) delete (HMutex*)v; return 0; });
     hle_regw("pthread_mutex_lock", +[](u64 m) { get_mutex(m)->m.lock(); return 0; });
     hle_regw("pthread_mutex_trylock", +[](u64 m) { return get_mutex(m)->m.try_lock() ? 0 : 16 /*EBUSY*/; });
     hle_regw("pthread_mutex_unlock", +[](u64 m) { get_mutex(m)->m.unlock(); return 0; });
 
-    hle_regw("pthread_cond_init", +[](u64 c, void*) { *(u64*)c = (u64) new HCond(); return 0; });
-    hle_regw("pthread_cond_destroy", +[](u64 c) { u64 v = *(u64*)c; if (v) delete (HCond*)v; *(u64*)c = 0; return 0; });
+    hle_regw("pthread_cond_init", +[](u64 c, void*) { *slot_of(c) = (u64) new HCond(); return 0; });
+    hle_regw("pthread_cond_destroy", +[](u64 c) { u64 v = slot_of(c)->exchange(0); if (v) delete (HCond*)v; return 0; });
     hle_regw("pthread_cond_signal", +[](u64 c) { get_cond(c)->cv.notify_one(); return 0; });
     hle_regw("pthread_cond_broadcast", +[](u64 c) { get_cond(c)->cv.notify_all(); return 0; });
     hle_regw("pthread_cond_wait", +[](u64 c, u64 m) { get_cond(c)->cv.wait(get_mutex(m)->m); return 0; });
