@@ -75,15 +75,15 @@ def friends_hit(f, e, ally=None):
     """The fights (combat.Combat) a helpful effect reaches: the ally it was cast on, or the hero; with
     a radius also the group members around (spell_effect col 4: 11 around the caster, 9 and 10 around
     the ally)."""
-    import group
     import gs
+    import pvp
     radius = (e[5] or 0) / 100
     if e[4] not in (9, 10, 11) or radius <= 0:
         return [ally or f]
     mid = f if e[4] == 11 or ally is None else ally
     x, _, z = mid.hero.get("pos", (0, 0, 0))
     out = [mid]
-    for s in group.mates(f.s):
+    for s in pvp.allies(f.s):
         o = gs.fight(s)
         p = s.hero.get("pos", (0, 0, 0))
         if o is not mid and not o.dead and getattr(s, "visible", False) \
@@ -159,9 +159,7 @@ class Cast:
         else:
             cx, _, cz = self.c.get("pos", (0, 0, 0))
         out = []
-        for cr in getattr(self.f.s, "creatures", {}).values():
-            if cr.dead or cr.hp <= 0 or cr.friendly:
-                continue
+        for cr in self.f.foes():
             if (cr.pos[0] - cx) ** 2 + (cr.pos[2] - cz) ** 2 <= radius * radius:
                 out.append(cr)
         return out
@@ -192,7 +190,7 @@ class Cast:
             if n < 0:
                 heal = talents.apply(-n, self.m, "healing")
                 for f in friends_hit(self.f, e, self.ally):
-                    f.heal(heal)
+                    self.f.count_healing(f.heal(heal))
                     log(f"GS   {self.row[3]}: heals {f.hero['name']} {heal}")
                 continue
             for victim in self.targets(e, cr):
@@ -204,7 +202,7 @@ class Cast:
                 crit = random.random() < chance
                 if crit:
                     dmg = int(dmg * (stats.SPELL_CRIT_MULT if magic else stats.CRIT_MULT))
-                self.f.hit(victim, max(1, dmg), crit)
+                self.f.hit(victim, max(1, dmg), crit, magic)
                 hit.append(victim)
         return hit
 

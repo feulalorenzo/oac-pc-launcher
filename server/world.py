@@ -120,6 +120,10 @@ def creature(spawn_id):
     return _live.get((spawn_id, False))
 
 
+def spawns(map_id):
+    return [r for r in _spawns if r[2] == map_id]
+
+
 def creatures_near(map_id, pos, radius, legend=False):
     x0, _, z0 = pos
     r2 = radius * radius

@@ -30,6 +30,7 @@ import castfx
 import equipment
 import power
 import procs
+import pvp
 import spells
 import stats
 import talents
@@ -207,6 +208,13 @@ class Combat:
         self.set_hp(self.hp + talents.apply(amount, self.mods(), "healing"))
         return self.hp - before
 
+    def count_healing(self, amount):
+        """Life given back by the hero's spells: a column of the arena's results."""
+        import arena
+        m = arena.match_of(self.s)
+        if m is not None and amount:
+            m.count(self.s, healing=amount)
+
     async def regen_loop(self):
         try:
             while True:
@@ -220,7 +228,7 @@ class Combat:
 
     def provoke(self, cr):
         """cr fights back until it or the hero dies (or the hero gets away)."""
-        if cr.friendly or cr.guid in self.aggro:
+        if cr.friendly or cr.guid in self.aggro or isinstance(cr, pvp.Rival):
             return
         foe = getattr(cr, "foe", None)
         if foe is not None and foe is not self and cr.guid in foe.aggro and not foe.dead:
@@ -340,6 +348,10 @@ class Combat:
             import loot
             loot.give_money(self.s, -lost)
             log(f"GS death: {lost} copper lost")
+        self.fall()
+
+    def fall(self):
+        """The hero is on the ground: its attack and the monsters' ones stop."""
         self.stop_auto()
         if getattr(self.s, "mounts", None):
             self.s.mounts.dismount("dead")
@@ -362,7 +374,15 @@ class Combat:
         return self.s.hero_guid
 
     def creature(self, guid):
-        return getattr(self.s, "creatures", {}).get(guid)
+        """The unit the hero can hit: a creature, or a rival in the arena (pvp.py)."""
+        return getattr(self.s, "creatures", {}).get(guid) or pvp.target(self.s, guid)
+
+    def foes(self):
+        """Everything around that the hero can hit."""
+        import arena
+        if arena.match_of(self.s) is not None:
+            return [r for r in pvp.enemies(self.s) if not r.dead]
+        return [cr for cr in getattr(self.s, "creatures", {}).values() if not (cr.friendly or cr.dead or cr.hp <= 0)]
 
     def in_range(self, cr, rng=MELEE_RANGE):
         x, _, z = self.hero["pos"]
@@ -412,6 +432,10 @@ class Combat:
                 if cr is None or cr.hp <= 0:
                     break
                 if self.in_range(cr) and not self.stunned:
+                    if isinstance(cr, pvp.Rival) and random.random() < cr.f.dodge_chance():
+                        self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=HIT_DODGE), quiet=True)
+                        await asyncio.sleep(self.swing())
+                        continue
                     crit = random.random() < self.crit_chance()
                     self.hit(cr, int(self.damage() * (stats.CRIT_MULT if crit else 1)), crit)
                     procs.fire(self, procs.MELEE_DONE, cr)
@@ -420,7 +444,10 @@ class Combat:
             return
         self.task = None
 
-    def hit(self, cr, dmg, crit=False):
+    def hit(self, cr, dmg, crit=False, magic=False):
+        if isinstance(cr, pvp.Rival):
+            pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic)
+            return
         dmg = min(int(dmg * TEST_DMG), cr.hp)
         cr.hp -= dmg
         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
@@ -444,7 +471,11 @@ class Combat:
         import gs
         import loot
         import quests
+        import tournament
         team = group.sharing(self.s, cr)         # the hero and the group members around
+        if bosses.is_boss(cr):
+            for x in team:
+                tournament.on_boss_killed(x, cr)
         lucky = [x for x in team if not bosses.is_boss(cr) or dungeon.on_boss_killed(x, cr)]
         stay = loot.on_kill(lucky, cr, LOOT_TEST) if lucky else 0
         asyncio.ensure_future(self.corpse(cr, stay or CORPSE_S))
@@ -495,19 +526,16 @@ class Combat:
     def nearest_enemy(self, rng=8.0):
         best, bd = None, rng * rng
         x, _, z = self.hero["pos"]
-        for cr in getattr(self.s, "creatures", {}).values():
-            if cr.friendly or cr.dead or cr.hp <= 0:
-                continue
+        for cr in self.foes():
             d = (cr.pos[0] - x) ** 2 + (cr.pos[2] - z) ** 2
             if d < bd:
                 best, bd = cr, d
         return best
 
     def ally(self, guid, spell):
-        """The fight of the living group member with this guid, if the spell reaches it."""
-        import group
+        """The fight of the living group (or arena team) member with this guid, if the spell reaches it."""
         import gs
-        for s in group.mates(self.s):
+        for s in pvp.allies(self.s):
             if s is self.s or s.hero_guid != guid or not getattr(s, "visible", False):
                 continue
             p, q = s.hero["pos"], self.hero["pos"]

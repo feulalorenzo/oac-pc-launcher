@@ -19,11 +19,11 @@ import characters
 import combat
 from common import log
 
-COPPER, EMBLEMS = 0, 8
+COPPER, EMBLEMS, HONOR = 0, 8, "honor"
 RUNES = "runes"      # kept on the account; prices: items col 103 (merchants.py)
 RUNE_COUNT = 0x23
-FIELDS = {EMBLEMS: 80}
-NAMES = {0: "copper", 8: "Hero Emblems", RUNES: "runes"}
+FIELDS = {EMBLEMS: 80, HONOR: 75}     # Honor Points: arena.py
+NAMES = {0: "copper", 8: "Hero Emblems", RUNES: "runes", HONOR: "Honor Points"}
 EMBLEMS_PER_QUEST = 2
 EMBLEM_DROP_CHANCE = 0.05
 

@@ -80,12 +80,16 @@ def nearest_graveyard(map_id, pos):
     return min(rows, key=lambda r: (r[1] - pos[0]) ** 2 + (r[3] - pos[2]) ** 2)
 
 
-def go(s, map_id, pos, then=None):
+def go(s, map_id, pos, then=None, arena=False):
     """Sends the hero to map_id/pos; then() runs when the client reports the place is loaded."""
+    import arena as arenas
     import dungeon
     import pets
     import mounts
     import players
+    if arenas.match_of(s) is not None and not arena:
+        log("GS teleport: not from an arena")
+        return
     mounts.of(s).cancel_cast("teleport")
     pets.of(s).dismiss("teleport")
     map_id, pos = dungeon.entry(s.hero, map_id, pos)

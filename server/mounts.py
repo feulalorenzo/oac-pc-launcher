@@ -29,6 +29,7 @@ import os
 import struct
 
 import castfx
+import arena
 import characters
 import tables
 from common import log
@@ -200,6 +201,8 @@ class Mounts:
             log(f"GS mount {spell} not known")
         elif PERMITS.get(race, (None,))[0] not in known:
             log(f"GS {SPELLS[spell][3]}: the riding permit of the race is needed")
+        elif arena.match_of(self.s) is not None:
+            log("GS mount: not in an arena")
         elif family(spell) not in (None, race):
             log(f"GS {SPELLS[spell][3]}: a mount of another race")
         else:
@@ -250,7 +253,8 @@ class Mounts:
         fight = getattr(self.s, "combat", None)
         buffs = fight.auras.active_buffs() if fight is not None else []
         return (MOUNT_SPELLS[self.mounted][1] if self.mounted else 0) + \
-            sum(e[9] for sp in buffs for e in _effects(sp) if e[7] == SPEEDUP)
+            sum(e[9] for sp in buffs for e in _effects(sp) if e[7] == SPEEDUP) - \
+            (fight.auras.slowed() if fight is not None else 0)
 
     def send_speed(self):
         import combat

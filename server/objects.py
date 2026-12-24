@@ -12,7 +12,7 @@ and reads its data with vtable +0x20 = 0x2fd7e0:
   u32 (+0x6a4), u32 (+0x6a8) proto col 16, col 17 (0 -> 200)
   u32 (+0x6ac)              0   (new in 4.2.5)
   u32 (object field 1)      1
-  u32 state (+0x66c)        0
+  u32 state (+0x66c)        0; doors: 1 = open. S->C 0x305 u64 guid, u8 1 open / 0 close plays the animation
   u8 (+0x671)               0
   3 float                   scale (vtable +0x348)
   u8 (+0x6b0)               0   (new in 4.2.5)
@@ -58,6 +58,7 @@ class StaticObject:
         self.scale = (row[11] or 1.0, row[12] or 1.0, row[13] or 1.0)
         p = _PROTO[self.proto]
         self.kind, self.display, self.datum = p[1], p[3], p[8]
+        self.state = 0
         self.used_until = 0.0      # picked up: back after a while
         self.respawn = max(p[16], 30)   # proto col 16: seconds before it comes back (at least 30)
 
@@ -78,7 +79,7 @@ class StaticObject:
         d = struct.pack("<IQ6fI", self.map, 0, x, y, z, math.sin(o), 0.0, -math.cos(o), 0)
         d += struct.pack("<4I", self.proto, self.display, self.kind, self.datum)
         d += struct.pack("<BIII", 1, p[16], p[17], 0)
-        d += struct.pack("<IIB", 1, 0, 0)
+        d += struct.pack("<IIB", 1, self.state, 0)
         d += struct.pack("<3fB", *self.scale, 0)
         return d
 
@@ -88,6 +89,11 @@ _live = {}
 
 def get(guid):
     return _live.get(guid & 0xffffffff)
+
+
+def all_of(map_id, protos):
+    """Every object of these kinds on a map, wherever it is."""
+    return [_live.setdefault(r[0], StaticObject(r)) for r in _SPAWNS if r[2] == map_id and r[1] in protos]
 
 
 def near(map_id, pos, radius):

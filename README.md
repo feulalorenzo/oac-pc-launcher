@@ -78,6 +78,8 @@ or set `OAC_NO_SERVER=1`.
 | `OAC_NETLOG=1` | log network connections |
 | `OAC_NETTRACE=1` | trace DNS resolution |
 | `OAC_NO_SERVER=1` | do not start the bundled server |
+| `OAC_ARENA_SIDE=N` | server: arena matches with N players a side (1 = two friends one against one) |
+| `OAC_ARENA_LEVEL=N` | server: level needed for the arena (75) |
 | `OAC_TAPS` / `OAC_KEYS` | scripted taps (`frame:x,y;...`) and typing (`frame:text;...`) for tests |
 | `OAC_LIVE` | file with commands for a running game (tests): `t n:x,y` tap, `k n:text` typing, `s n` picture, n frames from now |
 | `OAC_WASD` | scripted movement keys for tests (`frame:wa@frames;...`) |

@@ -14,6 +14,7 @@ import struct
 import time
 
 import chat
+import pvp
 from common import log
 
 PLAYER_TYPE, CREATURE_TYPE = 0x20a, 0x40a
@@ -45,6 +46,9 @@ def seen_by(s):
 
 
 def _far(a, b, limit):
+    import arena
+    if arena.match_of(a) is not None and arena.match_of(a) is arena.match_of(b):
+        return a.hero.get("map", 1) != b.hero.get("map", 1)      # an arena is small: always in sight
     p, q = a.hero.get("pos", (0, 0, 0)), b.hero.get("pos", (0, 0, 0))
     return a.hero.get("map", 1) != b.hero.get("map", 1) or (p[0] - q[0]) ** 2 + (p[2] - q[2]) ** 2 > limit ** 2
 
@@ -55,7 +59,7 @@ def show(to, s):
     import gs
     fight = gs.fight(s)
     to.players[s.hero_guid] = s
-    to.send(CREATE, struct.pack("<Q", s.hero_guid) + gs.unit_data(s), quiet=True, relay=False)
+    to.send(CREATE, struct.pack("<Q", s.hero_guid) + gs.unit_data(s, pvp.team_for(to, s)), quiet=True, relay=False)
     to.send(STATUS, fight.hero_status(), quiet=True, relay=False)
     if getattr(s, "mounts", None) is not None and s.mounts.mounted:
         to.send(0x900, s.mounts.packet(), relay=False)

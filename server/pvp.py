@@ -1,0 +1,184 @@
+"""Player against player: what the fight code (combat.py, spells.py, auras.py) needs to hit a hero.
+
+For the attacker another hero looks like a creature: `Rival` wraps the other player's Combat with the
+names the code uses for monsters (guid, pos, hp, dead, disabled_until...). Who may be hit is decided in
+one place, enemies(): the other team of the same arena match while it is being fought (arena.py).
+
+The client lets the hero attack a player whose team, in the 0x94 data (gs.unit_block), is not its own (0):
+every client receives its own side as team 0 and the other as 1.
+
+Rules of the original (String_Menu 8312..8318): resilience (item attribute 59) reduces the damage taken
+from players; slow, sleep, stun and silence on the same hero within 15 s last less and less, after three
+of them the hero is immune until 15 s have passed. Our guesses, the game's files give no numbers:
+0.1% per point of resilience as for the other "levels" (at most RESILIENCE_MAX), half the time at each
+repeated control effect, and the armor against physical hits: armor / (armor + 400 + 85 x level), as in WoW
+(the flat reduction used for the monsters' hits would make a hero in plate immune).
+"""
+import struct
+import time
+
+import stats
+from common import log
+
+RESILIENCE = 59
+RESILIENCE_MAX = 60             # %
+CONTROL_S = 15.0
+ARMOR_MAX = 0.75
+PLAYER_TYPE = 0x20a
+
+
+class Rival:
+    """The hero of `f` (combat.Combat) as a target."""
+    friendly = False
+    aggressive = False
+    rank = 0
+    entry = 0
+
+    def __init__(self, f):
+        self.f = f
+
+    @property
+    def guid(self):
+        return self.f.s.hero_guid
+
+    @property
+    def pos(self):
+        return tuple(self.f.hero.get("pos", (0.0, 0.0, 0.0)))
+
+    @property
+    def map(self):
+        return self.f.hero.get("map", 1)
+
+    @property
+    def level(self):
+        return self.f.hero.get("level", 1)
+
+    @property
+    def hp(self):
+        return self.f.hp if getattr(self.f.s, "hero", None) is not None else 0
+
+    @property
+    def max_hp(self):
+        return self.f.max_hp
+
+    @property
+    def dead(self):
+        return self.hp <= 0
+
+
+def of(s):
+    """The one Rival of a session's hero."""
+    import gs
+    f = gs.fight(s)
+    if getattr(f, "rival", None) is None:
+        f.rival = Rival(f)
+    return f.rival
+
+
+def enemies(s):
+    """Rivals the hero of `s` may hit now."""
+    import arena
+    m = arena.match_of(s)
+    if m is None or not m.fighting or not m.playing(s):
+        return []
+    return [of(x) for x in m.sessions(1 - m.team(s)) if m.playing(x)]
+
+
+def allies(s):
+    """The session itself and those on its side: the arena team in a match, else its group."""
+    import arena
+    import group
+    m = arena.match_of(s)
+    if m is None:
+        return group.mates(s)
+    return [x for x in m.sessions(m.team(s)) if m.playing(x)] or [s]
+
+
+def target(s, guid):
+    return next((r for r in enemies(s) if r.guid == guid), None) if guid >> 32 == PLAYER_TYPE else None
+
+
+def team_for(viewer, s):
+    """Team of `s` on the screen of `viewer`: 0 its own, 1 a rival."""
+    import arena
+    m = arena.match_of(viewer)
+    return int(m is not None and arena.match_of(s) is m and m.team(viewer) != m.team(s))
+
+
+def reduced(attacker, victim, dmg, magic):
+    """Damage left after the victim's armor (physical), resilience, damage reductions and shield."""
+    if not magic:
+        a = max(0, victim.armor())
+        dmg *= 1 - min(ARMOR_MAX, a / (a + 400 + 85 * attacker.hero.get("level", 1)))
+    res = stats.attributes(victim.hero).get(RESILIENCE, 0) * stats.LEVEL_PCT
+    dmg *= 1 - min(RESILIENCE_MAX, res) / 100
+    return min(victim.auras.absorb(max(1, int(dmg))), victim.hp)
+
+
+_depth = 0          # a talent that answers to damage with damage must not go back and forth for ever
+
+
+def hit(attacker, rival, dmg, crit, magic):
+    global _depth
+    import arena
+    import combat
+    import procs
+    v = rival.f
+    if v.dead or target(attacker.s, rival.guid) is None:
+        return
+    dmg = reduced(attacker, v, dmg, magic)
+    v.last_hit = attacker.last_hit = time.monotonic()
+    attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, dmg, crit), quiet=True)
+    attacker.power.on_hit_dealt()
+    v.power.on_hit_taken()
+    v.set_hp(v.hp - dmg)
+    log(f"GS {attacker.hero['name']} hits {v.hero['name']}: {dmg} (life {v.hp}/{v.max_hp})")
+    m = arena.match_of(v.s)
+    m.count(attacker.s, damage=dmg)
+    if v.dead:
+        v.fall()
+        if attacker.target == rival.guid:
+            attacker.stop_auto()
+        m.on_death(v.s, attacker.s)
+    elif _depth < 2:
+        _depth += 1
+        try:
+            procs.fire(v, procs.DAMAGE_TAKEN | (0 if magic else procs.MELEE_TAKEN), of(attacker.s))
+        finally:
+            _depth -= 1
+
+
+def control(victim, secs):
+    """How long a control effect of `secs` lasts on this hero now (0: immune)."""
+    now = time.monotonic()
+    start, n = getattr(victim, "controls", (0.0, 0))
+    if now - start > CONTROL_S:
+        start, n = now, 0
+    victim.controls = (start, n + 1)
+    return 0 if n >= 3 else secs / 2 ** n
+
+
+def stun(attacker, rival, spell, secs):
+    secs = control(rival.f, secs)
+    if secs <= 0:
+        log(f"GS {rival.f.hero['name']} is immune to control effects")
+        return
+    rival.f.stun(spell, of(attacker.s), secs)
+
+
+def slow(attacker, rival, spell, pct, secs):
+    secs = control(rival.f, secs)
+    if secs > 0:
+        rival.f.auras.start_slow(spell, attacker.hero_guid(), pct, secs)
+
+
+def show_aura(caster_guid, rival, spell, ms):
+    """The icon of an aura on a rival: sent to it, which passes it to everyone who sees it."""
+    import auras
+    rival.f.s.send(auras.AURA_ADD, struct.pack("<QQIIIIBII", rival.guid, caster_guid, spell, 0, int(ms), 0, 0, 1, 0))
+
+
+def hide_aura(caster_guid, rival, spell):
+    import auras
+    if getattr(rival.f.s, "hero", None) is not None:
+        rival.f.s.send(auras.AURA_REMOVE, struct.pack("<QQII", caster_guid, rival.guid, spell, 0))

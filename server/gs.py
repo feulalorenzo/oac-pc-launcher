@@ -14,6 +14,7 @@ import math
 import struct
 
 import accounts
+import arena
 import auction
 import characters
 import tables
@@ -26,6 +27,8 @@ import dungeon
 import power
 import quests
 import items
+import league
+import tournament
 import loot
 import equipment
 import friends
@@ -160,6 +163,8 @@ def leave_world(s):
     """The hero leaves the world (disconnection, Main Menu, Character List): fights and timers stop,
     the position is saved and every piece of state of that hero is dropped from the session, so the
     next character login starts clean."""
+    if getattr(s, "hero", None) is not None and chat.ONLINE.get(s.hero["id"]) is s:
+        arena.on_leave_world(s)
     players.leave(s)
     cb = getattr(s, "combat", None)
     if cb is not None:
@@ -256,7 +261,7 @@ def hero_fields(c):
     f[19], f[20], f[21], f[22] = fbits(6.0), fbits(0.0), fbits(6.0), fbits(0.0)
     f[combat.XP], f[combat.XP_NEXT] = c.get("xp", 0), combat.xp_next(f[3])
     f[loot.MONEY] = c.get("money", 0)
-    for k, v in list(currency.hero_fields(c).items()) + list(crafting.fields(c).items()):
+    for k, v in list(currency.hero_fields(c).items()) + list(crafting.fields(c).items()) + list(arena.honor_fields(c).items()):
         f[k] = v
     for k, v in equipment.look_fields(c).items():
         f[k] = v
@@ -287,7 +292,7 @@ def hero_data(c):
     return d
 
 
-def unit_data(s):
+def unit_data(s, team=0):
     """The hero of `s` as the other players receive it (0x94): the first part of hero_data (libGame
     0x2f0a90), with its life, speed and look of the moment and without the private fields."""
     c, cb = s.hero, fight(s)
@@ -297,15 +302,15 @@ def unit_data(s):
     f[7], f[8] = max(cb.hp, 0), cb.max_hp
     f[mounts.SPEED_FIELD] = fbits(mounts.of(s).bonus_speed() / 100)
     f = [v if i in players.PUBLIC else 0 for i, v in enumerate(f)]
-    return unit_block(c, f, own_look)
+    return unit_block(c, f, own_look, team)
 
 
-def unit_block(c, f, own_look):
+def unit_block(c, f, own_look, team=0):
     x, y, z = c.get("pos", (0.0, 0.0, 0.0))
     o = c.get("facing", 0.0)
     d = struct.pack("<IQ6fI", c.get("map", 1), 0, x, y, z, math.sin(o), 0.0, -math.cos(o), 0)
     d += struct.pack("<31I", *f[1:32])
-    d += bytes(3) + struct.pack("<II", 0, 0)
+    d += bytes(3) + struct.pack("<II", team, 0)          # team: not 0 = a rival (pvp.py)
     d += pstr(c["name"]) + guild.tag(c)
     d += struct.pack("<61I", *f[32:93])
     d += struct.pack("<23I", *(f[i] for i in HERO_EXTRA))
@@ -340,7 +345,7 @@ def on_2c(s, p):
 def on_rune_service(s, p):
     """C->S 0x2a u32 kind: something paid with runes (2 = "Revive here for N rune(s)!")."""
     kind = struct.unpack_from("<I", p)[0] if len(p) >= 4 else 0
-    if kind == 2 and getattr(s, "hero", None) is not None:
+    if kind == 2 and getattr(s, "hero", None) is not None and arena.match_of(s) is None:
         revive.on_revive(s, fight(s), True)
     else:
         log(f"GS rune service {kind}: not handled")
@@ -404,6 +409,7 @@ def on_char_login(s, p):
         c = next(c for c in characters.of_account(s.uid) if c["id"] == cid)      # as just saved
     s.left_world = False
     s.hero = c
+    arena.go_back(c)               # the server stopped during a match
     s.hero_guid = guid(c)
     m, (x, y, z) = c.get("map", 1), c.get("pos", (0.0, 0.0, 0.0))
     log(f"GS character login {c['name']!r} id={cid} map={m} pos={x:.1f},{y:.1f},{z:.1f}")
@@ -656,12 +662,23 @@ async def accept_loop(lsock):
         t.add_done_callback(SESSIONS.discard)
 
 
+async def run_seasons():
+    """The ends of the League season and of the tournament week, also with nobody online."""
+    while True:
+        for m in (league, tournament):
+            try:
+                m.settle()
+            except Exception as e:                  # one must not stop the other
+                log(f"{m.__name__}: {e!r}")
+        await asyncio.sleep(60)
+
+
 class _Server:
     def __init__(self, lsocks):
         self.lsocks = lsocks
 
     async def serve_forever(self):
-        await asyncio.gather(auction.run(), *(accept_loop(x) for x in self.lsocks))
+        await asyncio.gather(auction.run(), run_seasons(), *(accept_loop(x) for x in self.lsocks))
 
 
 async def start_gs(port=GS_PORT):
@@ -945,7 +962,9 @@ for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4)
                          (0x408, group.on_answer, 1), (0x40a, group.on_quit, 0), (0x40d, group.on_kick, 8),
                          (0x40e, group.on_leader, 8), (0x51b, friends.on_open, 0), (0x51f, friends.on_add, 6),
                          (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13),
-                         (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS):
+                         (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS,
+                         *arena.HANDLERS, *league.HANDLERS,
+                         *tournament.HANDLERS):
     handler(_op)(in_world(_fn, _least))
 
 
@@ -990,7 +1009,7 @@ def on_revive_cemetery(s, p):
     nearest graveyard of its map and stands up there with half of the life (revive after the move:
     like in 1.3, a revive first would be followed by a move-stop with the old position)."""
     cb = fight(s)
-    if not cb.dead:
+    if not cb.dead or arena.match_of(s) is not None:
         return
     c = s.hero
     g = teleport.nearest_graveyard(c.get("map", 1), c.get("pos", [0, 0, 0]))
@@ -1004,7 +1023,7 @@ def on_revive_cemetery(s, p):
 @handler(0xaca)
 def on_revive_here(s, p):
     """C->S 0xaca u32 0: "Revive here for N Hero Emblems!"."""
-    if getattr(s, "hero", None) is not None:
+    if getattr(s, "hero", None) is not None and arena.match_of(s) is None:
         revive.on_revive(s, fight(s), False)
 
 

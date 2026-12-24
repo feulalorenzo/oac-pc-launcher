@@ -18,6 +18,7 @@ import asyncio
 import struct
 import time
 
+import pvp
 import tables
 from common import log
 
@@ -27,6 +28,7 @@ AURA_ADD, AURA_REMOVE, MODEL = 0x2b6, 0x2b8, 0x2ba
 BUFF_TARGETS = (1, 6, 11)  # spell_effect col 4 of modifiers on the caster (6: item scrolls)
 MORPH = 17                # spell_effect col 7: "META: Aura state metamorphoses", col 11 = creaturedisplayinfo
 SPEEDUP = 16              # spell_effect col 7: base = % speed
+CHILL_PCT = 30            # % slower under a chill (the table gives no number: our guess)
 UNLIMITED = 9999999      # Energy Field base: not a shield, a change of the damage taken
 
 
@@ -53,6 +55,8 @@ def kind(desc):
         return "shield"
     if d.startswith(("stun", "sleep", "fear")):
         return "disable"
+    if d.startswith(("slow", "chill")):
+        return "slow"
     if d.startswith(("modifier", "modify")):
         return "buff"        # stats not changed yet: only the icon
     return None
@@ -66,6 +70,7 @@ class Auras:
         self.reduce = {}         # spell -> (end, PCT): damage taken changed while it lasts
         self.tasks = []
         self.buffs = {}          # spell -> end (monotonic): modifiers on the hero (talents.mods)
+        self.slows = {}          # spell -> (end, PCT): another player slowed the hero (mounts.bonus_speed)
         self.active = {}         # spell -> end: every aura on the hero (talent procs that need one)
 
     def active_buffs(self):
@@ -87,6 +92,12 @@ class Auras:
     def show(self, unit, spell, ms):
         self.s.send(AURA_ADD, struct.pack("<QQIIIIBII", unit, self.s.hero_guid, spell, 0, int(ms), 0, 0, 1, 0))
 
+    def show_on(self, cr, spell, ms):
+        if isinstance(cr, pvp.Rival):
+            pvp.show_aura(self.s.hero_guid, cr, spell, ms)
+        else:
+            self.show(cr.guid, spell, ms)
+
     def hide(self, unit, spell):
         self.s.send(AURA_REMOVE, struct.pack("<QQII", self.s.hero_guid, unit, spell, 0))
 
@@ -106,6 +117,13 @@ class Auras:
                 tick = talents.modify(hero, spell, talents.DAMAGE, int(base * (1 + 0.05 * level)))
                 self.spawn(self.dot(cr, spell, tick, interval, dur / 1000))
                 on_cr = True
+            elif k in ("disable", "slow") and isinstance(cr, pvp.Rival):
+                if k == "disable":
+                    pvp.stun(self.s.combat, cr, spell, dur / 1000)
+                else:
+                    pvp.slow(self.s.combat, cr, spell, int(base or CHILL_PCT), dur / 1000)
+            elif k == "slow":
+                on_cr = on_cr or cr is not None      # monsters do not walk: only the icon
             elif k == "disable" and cr is not None:
                 cr.disabled_until = time.monotonic() + dur / 1000
                 on_cr = True
@@ -134,7 +152,7 @@ class Auras:
             self.active[spell] = time.monotonic() + dur / 1000
             self.show(self.s.hero_guid, spell, dur)
         if on_cr:
-            self.show(cr.guid, spell, dur)
+            self.show_on(cr, spell, dur)
             self.spawn(self.hide_later(cr, spell, dur / 1000))
 
     def start_buff(self, spell, secs):
@@ -146,6 +164,39 @@ class Auras:
             log(f"GS   {SPELLS[spell][3]}: buff for {secs:.0f} s")
             self.changed(spell)
         self.spawn(self.end_buff(spell, secs))
+
+    def start_slow(self, spell, caster, pct, secs):
+        """Another player slows the hero down (pvp.slow)."""
+        import mounts
+        self.slows[spell] = (time.monotonic() + secs, pct)
+        self.s.send(AURA_ADD, struct.pack("<QQIIIIBII", self.s.hero_guid, caster, spell, 0, int(secs * 1000), 0, 0, 1, 0))
+        mounts.of(self.s).send_speed()
+
+        async def end():
+            await asyncio.sleep(secs)
+            if self.slows.get(spell, (0,))[0] <= time.monotonic() + 0.05:
+                self.slows.pop(spell, None)
+                self.s.send(AURA_REMOVE, struct.pack("<QQII", caster, self.s.hero_guid, spell, 0))
+                mounts.of(self.s).send_speed()
+        self.spawn(end())
+
+    def slowed(self):
+        """% of speed lost now: the strongest slow counts."""
+        now = time.monotonic()
+        return max((pct for end, pct in self.slows.values() if end > now), default=0)
+
+    def clear(self, shorter=None):
+        """Arena: the buffs that end within `shorter` seconds (None: all) and every other aura end now."""
+        now = time.monotonic()
+        for sp, end in list(self.buffs.items()):
+            if shorter is None or end - now < shorter:
+                self.stop_buff(sp)
+        if self.shield_spell:
+            self.drop_shield()
+        for sp in list(self.reduce):
+            del self.reduce[sp]
+            self.hide(self.s.hero_guid, sp)
+        self.slows.clear()
 
     def changed(self, spell):
         """A buff came or went: attributes, speed and look again."""
@@ -178,16 +229,18 @@ class Auras:
 
     async def hide_later(self, cr, spell, secs):
         await asyncio.sleep(secs)
-        if not cr.dead:
+        if isinstance(cr, pvp.Rival):
+            pvp.hide_aura(self.s.hero_guid, cr, spell)
+        elif not cr.dead:
             self.hide(cr.guid, spell)
 
     async def dot(self, cr, spell, per_tick, interval, secs):
         try:
             for _ in range(max(1, int(secs / interval))):
                 await asyncio.sleep(interval)
-                if cr.dead or cr.hp <= 0 or cr.guid not in getattr(self.s, "creatures", {}):
+                if cr.dead or cr.hp <= 0 or self.s.combat.creature(cr.guid) is None:
                     return
-                self.s.combat.hit(cr, per_tick)
+                self.s.combat.hit(cr, per_tick, magic=True)
         except asyncio.CancelledError:
             pass
 
@@ -198,7 +251,7 @@ class Auras:
                 await asyncio.sleep(interval)
                 if cb.dead:
                     return
-                cb.heal(per_tick)
+                cb.count_healing(cb.heal(per_tick))
             self.hide(self.s.hero_guid, spell)
         except asyncio.CancelledError:
             pass
