@@ -18,6 +18,11 @@ the server can still be reached from 127.0.0.1 too. The game server only accepts
 For a server on another PC: in the launcher copy `hosts.txt.example` to `gamedata/hosts.txt`
 and put the server's address in it (it sends every `*.gameloft.com` there and remaps 80/443 to 8080/8443).
 
+The other way round, with the server always on somewhere: `../dist-files/SERVER.txt`.
+
+`data/` is kept in memory and written once a second (`savefile.py`), with a copy a day in `backups/`. Do not edit
+its files while the server runs. A server open to others writes a short log (`OAC_LOG=full` for every packet).
+
 ## What is there (December 2026)
 
 | File | Contents |
@@ -27,6 +32,11 @@ and put the server's address in it (it sends every `*.gameloft.com` there and re
 | `gllive.py` | old XPlayer (ServerConfig.php, GenericXPlayer_v1.php, iphone_subscription_player.php), as in 1.3 |
 | `glblob.py` | encoding of XPlayer's `b=` parameters |
 | `accounts.py` | local accounts (from 1.3), created at the first login |
+| `savefile.py` | the files in `data/`: in memory, written together a moment after a change, daily copies |
+| `guard.py` | limits for a server open to everybody: connections and new accounts per address, wrong passwords, packets, chat |
+| `tools/admin.py` | accounts: list, new password, ban (with the server stopped) |
+| `tools/export_tables.py` | takes the game tables out of the OBB, for a server without the game |
+| `deploy/` | installer and systemd service for a machine that is always on (`../package-server.sh`) |
 | `certgen.py` | self-signed TLS certificate generated at the first start |
 | `lobby.py` | GLXFaceBookLobby lobby (TCP 9002, same as 1.3): login, room list, joining a room |
 | `world.py` | creatures and NPCs of the world from the client's tables (creature_spawns, creature_proto, creature_appearance) |

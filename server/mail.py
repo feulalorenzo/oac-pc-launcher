@@ -23,8 +23,6 @@ Packets (libGame 4.2.5; str = u16 length + UTF-8 bytes):
      With result 0 the client asks again for the list and the letter.
 Letters live in data/mail.json for 30 days.
 """
-import json
-import os
 import struct
 import time
 
@@ -33,8 +31,9 @@ import chat
 import items
 import loot
 from common import log
+from savefile import SaveFile, plain
 
-FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "mail.json")
+FILE = SaveFile("mail.json", lambda: {"next_id": 1, "mails": []})
 LIFETIME = 30 * 24 * 3600
 MAX_TEXT = 500
 ERR = 0x6010
@@ -48,25 +47,20 @@ def pstr(s):
     return struct.pack("<H", len(b)) + b
 
 
+MAX_BOX = 100            # letters of other players waiting for somebody
+
+
 def rstr(p, o):
     n = struct.unpack_from("<H", p, o)[0]
     return p[o + 2:o + 2 + n].decode("utf-8", "replace"), o + 2 + n
 
 
 def _load():
-    try:
-        with open(FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {"next_id": 1, "mails": []}
+    return FILE.data
 
 
 def _save(db):
-    os.makedirs(os.path.dirname(FILE), exist_ok=True)
-    tmp = FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(db, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, FILE)
+    FILE.save()
 
 
 def _clean(db):
@@ -85,7 +79,7 @@ def deliver(to_id, from_id, from_name, title, body, money=0, its=(), kind=0):
     db = _load()
     _clean(db)
     m = {"id": db["next_id"], "to": to_id, "from": from_id, "from_name": from_name, "kind": kind,
-         "title": title, "body": body, "money": money, "items": list(its),
+         "title": title, "body": body, "money": money, "items": plain(list(its)),
          "sent": int(time.time()), "expires": int(time.time()) + LIFETIME, "read": False}
     db["next_id"] += 1
     db["mails"].append(m)
@@ -99,8 +93,7 @@ def deliver(to_id, from_id, from_name, title, body, money=0, its=(), kind=0):
 
 
 def _find_char(name):
-    name = name.strip().lower()
-    return next((c for c in characters._load() if c["name"].lower() == name), None)
+    return characters.by_name(name)
 
 
 def _update(mail_id, fn):
@@ -211,6 +204,8 @@ class Mail:
             return self.fail(2, f"There is no character named {to}.")
         if target["id"] == c["id"]:
             return self.fail(2, "You cannot send mail to yourself.")
+        if sum(m["from"] != 0 for m in mailbox(target["id"])) >= MAX_BOX:
+            return self.fail(2, f"The mailbox of {target['name']} is full.")
         if money > loot.money(c):
             return self.fail(2, "You do not have enough money.")
         bag = items.bag(c)

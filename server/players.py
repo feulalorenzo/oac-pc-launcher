@@ -15,7 +15,7 @@ import time
 
 import chat
 import pvp
-from common import log
+from common import BRIEF, log
 
 PLAYER_TYPE, CREATURE_TYPE = 0x20a, 0x40a
 SEE, LOSE = 40.0, 50.0          # metres: another player appears / disappears
@@ -71,7 +71,8 @@ def show(to, s):
     pet = getattr(getattr(s, "pets", None), "cr", None)
     if pet is not None:
         to.send(CREATE, struct.pack("<Q", pet.guid) + pet.data(), quiet=True, relay=False)
-    log(f"players: {to.hero['name']} sees {s.hero['name']}")
+    if not BRIEF:
+        log(f"players: {to.hero['name']} sees {s.hero['name']}")
 
 
 def hide(to, s):
@@ -81,7 +82,8 @@ def hide(to, s):
     if pet is not None:
         to.send(REMOVE, struct.pack("<Q", pet.guid), relay=False)
     to.send(OUT_OF_SIGHT, struct.pack("<Q", s.hero_guid), relay=False)
-    log(f"players: {to.hero['name']} no longer sees {s.hero['name']}")
+    if not BRIEF:
+        log(f"players: {to.hero['name']} no longer sees {s.hero['name']}")
 
 
 def update(s):

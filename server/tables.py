@@ -6,7 +6,8 @@ have the signature "GBMP" instead of "PK\\3\\4". Each .tbl is in FTABLE format:
   u32 offset of the data, u32 row size, u32 file size; types: one letter per column
   (u = u32, i = s32, k = u32, f = float, c = u8, h = u16, s = string: u32 offset + u16 length).
 
-The OBB is searched in $OAC_OBB, then in ../gamedata/ (package) and ../build/linux/gamedata/ (development).
+The OBB is searched in $OAC_OBB, then tables.bin alone next to this file (a server without the game,
+tools/export_tables.py), then in ../gamedata/ (package) and ../build/linux/gamedata/ (development).
 """
 import glob
 import io
@@ -24,6 +25,8 @@ _cache = {}
 def find_obb():
     if os.environ.get("OAC_OBB"):
         return os.environ["OAC_OBB"]
+    if os.path.exists(os.path.join(HERE, "tables.bin")):
+        return os.path.join(HERE, "tables.bin")
     for d in ("../gamedata", "../build/linux/gamedata", "../build/windows/gamedata", "../.."):
         for pat in ("main.obb", "main.*.obb", "*.obb"):
             hits = sorted(glob.glob(os.path.join(HERE, d, pat)))
@@ -32,15 +35,22 @@ def find_obb():
     return None
 
 
+def read_tables():
+    """tables.bin as it is in the OBB."""
+    obb = find_obb()
+    if obb is None:
+        raise FileNotFoundError("game OBB not found (set OAC_OBB)")
+    if obb.endswith("tables.bin"):
+        with open(obb, "rb") as f:
+            return f.read()
+    with zipfile.ZipFile(obb) as z:
+        return z.read("tables.bin")
+
+
 def _tables_zip():
     global _zip
     if _zip is None:
-        obb = find_obb()
-        if obb is None:
-            raise FileNotFoundError("game OBB not found (set OAC_OBB)")
-        with zipfile.ZipFile(obb) as z:
-            data = z.read("tables.bin")
-        _zip = zipfile.ZipFile(io.BytesIO(data.replace(b"GBMP", b"PK\x03\x04")))
+        _zip = zipfile.ZipFile(io.BytesIO(read_tables().replace(b"GBMP", b"PK\x03\x04")))
     return _zip
 
 

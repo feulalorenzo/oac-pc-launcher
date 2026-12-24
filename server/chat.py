@@ -10,11 +10,13 @@ group, Guild to its members. Nothing reaches those who ignore the sender.
 """
 import struct
 
+import guard
 from common import log
 
 ONLINE = {}          # character id -> session (players in the world)
 SAY, YELL, TEAM, GUILD, LOCAL, GLOBAL = 0, 1, 2, 3, 5, 6
 SAY_RANGE = 40.0
+TEXT_MAX = 500
 MESSAGE = 0x421
 
 
@@ -96,7 +98,12 @@ def on_chat(s, p):
     if len(p) < 14 or not getattr(s, "hero", None):
         return
     channel, _target = struct.unpack_from("<IQ", p)
+    pace = s.__dict__.setdefault("chat_pace", guard.Bucket(guard.CHAT_S, guard.CHAT_BURST))
+    if pace.take() and not guard.local(s.ip):
+        pace.left += 1                      # what is not said does not count
+        return system(s, "You are writing too fast.")
     text, o = rstr(p, 12)
+    text = text[:TEXT_MAX]
     to = rstr(p, o)[0] if o + 2 <= len(p) else ""
     log(f"GS chat [{channel}] {s.hero['name']}{' -> ' + to if to else ''}: {text}")
     if to:

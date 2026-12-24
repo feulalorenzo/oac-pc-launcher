@@ -12,6 +12,7 @@ import socket
 import ssl
 import math
 import struct
+import time
 
 import accounts
 import arena
@@ -32,6 +33,7 @@ import tournament
 import loot
 import equipment
 import friends
+import guard
 import group
 import guild
 import guildrivals
@@ -52,7 +54,7 @@ import chat
 import talents
 import teleport
 import trade
-from common import CERT, KEY, LISTEN, hexdump, log
+from common import BRIEF, CERT, KEY, LISTEN, hexdump, log
 
 GS_PORT = 9001
 HANDLERS = {}
@@ -111,6 +113,7 @@ class Session:
         self.r, self.w = reader, writer
         self.peer = writer.get_extra_info("peername")
         self.uid = None
+        self.ip = self.peer[0] if self.peer else "?"
 
     def send(self, op, payload=b"", quiet=False, relay=True):
         """relay: what the hero does goes also to the players who see it (players.py)."""
@@ -119,33 +122,45 @@ class Session:
             log(f"GS S->C 0x{op:03x} dropped: the hero has left the world")
             return
         pkt = struct.pack("<HHH", len(payload) + 6, op, 0) + payload
-        if not quiet:
+        if not quiet and not BRIEF:
             log(f"GS S->C 0x{op:03x} len={len(payload)}\n{hexdump(payload)}")
         self.w.write(pkt)
+        if self.w.transport.get_write_buffer_size() > MAX_WAITING and not self.w.transport.is_closing():
+            log(f"GS {self.peer}: it does not read what it is sent, disconnected")
+            self.w.transport.abort()
         if relay:
             players.relay(self, op, payload)
 
     async def run(self):
         buf = b""
+        pace = guard.Bucket(guard.PACKETS_S, guard.PACKETS_BURST)
         try:
             while True:
-                data = await self.r.read(65536)
+                # the client sends a heartbeat every second: silence = a connection that is no longer there
+                data = await asyncio.wait_for(self.r.read(65536), SILENCE_S if self.uid else LOGIN_S)
                 if not data:
                     break
                 buf += data
                 while len(buf) >= 6:
                     ln, op = struct.unpack_from("<HH", buf)
-                    if ln < 6 or len(buf) < ln:
+                    if ln < 6:
+                        raise ConnectionError(f"packet of {ln} bytes")
+                    if len(buf) < ln:
                         break
                     payload, buf = buf[6:ln], buf[ln:]
+                    wait = pace.take()
+                    if wait and not guard.local(self.ip):
+                        await asyncio.sleep(min(wait, 1))
                     h = HANDLERS.get(op)
-                    if op not in QUIET:
+                    if self.uid is None and op not in BEFORE_LOGIN:
+                        continue
+                    if op not in QUIET and not BRIEF:
                         log(f"GS C->S 0x{op:03x} len={len(payload)}" + ("" if h else " (not handled)")
                             + f"\n{hexdump(payload[:1024])}")
                     if h:
                         h(self, payload)
                 await self.w.drain()
-        except (ConnectionError, ssl.SSLError) as e:
+        except (asyncio.TimeoutError, ConnectionError, ssl.SSLError) as e:
             log(f"GS connection error: {e!r}")
         except Exception:  # noqa: BLE001  (a bug in a handler: log it, do not lose the trace)
             import traceback
@@ -158,7 +173,10 @@ class Session:
 # What the login and character select screens receive: everything else is world traffic.
 SELECT_OPS = {0x05, 0x07, 0x2d, 0x33, 0x44, 0x46, 0x48, 0x4c, 0x4d, 0x5d}
 # Session attributes that belong to the connection, not to the hero in the world.
-SESSION_KEYS = {"r", "w", "peer", "uid", "token"}
+SESSION_KEYS = {"r", "w", "peer", "ip", "uid", "token"}
+BEFORE_LOGIN = {0x04, 0x18}
+LOGIN_S, SILENCE_S = 30, 180         # seconds without a word
+MAX_WAITING = 8_000_000              # bytes a client has not taken yet
 
 
 def leave_world(s):
@@ -377,6 +395,11 @@ def on_check_name(s, p):
     s.send(0x5d, struct.pack("<B", 1 if free else 0) + pstr(name))
 
 
+NAME_MAX = 32
+CLASSES = {r[0] for r in tables.load("character_class")[1]}
+RACES = {r[0] for r in tables.load("character_race")[1]}
+
+
 @handler(0x47)  # character creation (libGame 0x54a850, called by 0x3ff9bc)
 def on_create(s, p):
     """name string, u8 class, u8 sex, u16 race (character_race: 0, 1, 2, 3, 7), 5 u8 of look
@@ -386,7 +409,13 @@ def on_create(s, p):
     kind, sex, race = r.u8(), r.u8(), r.u16()
     looks = [r.u8() for _ in range(5)]
     log(f"GS character creation {name!r}: class={kind} sex={sex} race={race} look={looks}")
-    if not name or characters.name_taken(name):
+    if not 0 < len(name) <= NAME_MAX or not all(ch.isalnum() or ch in " '-_." for ch in name) or name != name.strip() \
+            or kind not in CLASSES or race not in RACES or sex > 1 \
+            or len(characters.of_account(s.uid)) >= characters.MAX_PER_ACCOUNT:
+        log("GS creation refused")
+        s.send(0x48, struct.pack("<I", 0x5004))
+        return
+    if characters.name_taken(name):
         log("GS name already used")
         s.send(0x48, struct.pack("<I", 0x5004))
         return
@@ -411,6 +440,7 @@ def on_char_login(s, p):
         c = next(c for c in characters.of_account(s.uid) if c["id"] == cid)      # as just saved
     s.left_world = False
     s.hero = c
+    c.setdefault("pos", [0.0, 0.0, 0.0])       # a new character that has not moved yet
     arena.go_back(c)               # the server stopped during a match
     s.hero_guid = guid(c)
     m, (x, y, z) = c.get("map", 1), c.get("pos", (0.0, 0.0, 0.0))
@@ -577,7 +607,11 @@ def on_move(s, p, moving, op=0x223):
     x, y, z, o = struct.unpack_from("<4f", p, 8)
     if all(math.isfinite(v) for v in (x, y, z, o)):
         c["pos"], c["facing"] = [x, y, z], o
-        refresh_view(s)
+        # the search goes through the whole map: once every 1.5 m or second is enough
+        seen, now = getattr(s, "view_from", None), time.monotonic()
+        if seen is None or now - seen[2] > 1 or (x - seen[0]) ** 2 + (z - seen[1]) ** 2 > 1.5 ** 2:
+            s.view_from = (x, z, now)
+            refresh_view(s)
         players.on_move(s, op, p)
         players.update(s)
         if getattr(s, "crafting", None):
@@ -646,7 +680,11 @@ async def on_socket(sock):
         sock.close()
         return
     writer = asyncio.StreamWriter(transport, proto, reader, loop)
-    await Session(reader, writer).run()
+    s = Session(reader, writer)
+    try:
+        await s.run()
+    finally:
+        s.w.close()
 
 
 SESSIONS = set()
@@ -655,14 +693,24 @@ SESSIONS = set()
 async def accept_loop(lsock):
     loop = asyncio.get_running_loop()
     while True:
-        sock, _ = await loop.sock_accept(lsock)
+        try:
+            sock, addr = await loop.sock_accept(lsock)
+        except OSError as e:                # too many open files...: the others go on playing
+            log(f"GS accept: {e!r}")
+            await asyncio.sleep(1)
+            continue
         sock.setblocking(False)
+        ip = addr[0]
+        if not guard.enter(ip):
+            sock.close()
+            continue
         # strong reference: the loop keeps tasks only weakly, and StreamReaderProtocol holds its
         # reader by weakref, so a session waiting for data could be garbage-collected (seen with
         # Python 3.12: "Task was destroyed but it is pending!", the client gets disconnected)
         t = asyncio.ensure_future(on_socket(sock))
         SESSIONS.add(t)
         t.add_done_callback(SESSIONS.discard)
+        t.add_done_callback(lambda _t, ip=ip: guard.leave(ip))
 
 
 async def run_seasons():
@@ -699,7 +747,7 @@ async def start_gs(port=GS_PORT):
         lsock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         lsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         lsock.bind((addr, port))
-        lsock.listen(16)
+        lsock.listen(128)
         lsock.setblocking(False)
         lsocks.append(lsock)
     log(f"game server listening on {', '.join(LISTEN)}:{port}")

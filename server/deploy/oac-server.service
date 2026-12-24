@@ -1,0 +1,32 @@
+[Unit]
+Description=Order & Chaos Online private server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=oac
+WorkingDirectory=/opt/oac-server
+Environment=OAC_LISTEN=0.0.0.0 OAC_LOG=brief PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -E -s /opt/oac-server/server.py
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=8192
+# a program open to everybody: it can write only its own folder
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/oac-server
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

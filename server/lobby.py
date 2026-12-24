@@ -15,7 +15,8 @@ import asyncio
 import struct
 
 import accounts
-from common import LISTEN, PUBLIC_HOST, hexdump, log
+import guard
+from common import BRIEF, LISTEN, PUBLIC_HOST, hexdump, log
 
 T_CONT, T_U8, T_U16, T_I32, T_STR = 0, 1, 2, 3, 6
 
@@ -100,7 +101,8 @@ class LobbyClient:
 
     def send(self, data):
         cmd = struct.unpack_from(">H", data, 4)[0]
-        log(f"LOBBY -> 0x{cmd:04x} ({len(data)}B)\n{hexdump(data)}")
+        if not BRIEF:
+            log(f"LOBBY -> 0x{cmd:04x} ({len(data)}B)\n{hexdump(data)}")
         self.w.write(data)
 
     async def run(self):
@@ -134,9 +136,10 @@ class LobbyClient:
         _, _zero, cmd, extra = struct.unpack_from(">HHHI", pkt)
         fields = parse_tlvs(pkt[10:])
         name = CMD_NAMES.get(cmd, "?")
-        log(f"LOBBY <- 0x{cmd:04x} {name} extra={extra} fields="
-            + ", ".join(f"{k:04x}:{t}={v!r}" for k, t, v in fields)
-            + f"\n{hexdump(pkt)}")
+        if not BRIEF:
+            log(f"LOBBY <- 0x{cmd:04x} {name} extra={extra} fields="
+                + ", ".join(f"{k:04x}:{t}={v!r}" for k, t, v in fields)
+                + f"\n{hexdump(pkt)}")
         h = getattr(self, f"on_{cmd:04x}", None)
         if h is None:
             log(f"LOBBY command 0x{cmd:04x} not handled: answering with a generic success")
@@ -194,6 +197,6 @@ class LobbyClient:
 
 
 async def start_lobby(port):
-    srv = await asyncio.start_server(lambda r, w: LobbyClient(r, w).run(), LISTEN, port)
+    srv = await asyncio.start_server(guard.guarded(lambda r, w: LobbyClient(r, w).run()), LISTEN, port)
     log(f"lobby listening on :{port}")
     return srv

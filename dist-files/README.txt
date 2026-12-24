@@ -21,7 +21,14 @@ ACCOUNTS: type any name and password on the login screen and press Login; the
 account is created on first login (server/data/accounts.json).
 To use another server, copy gamedata/hosts.txt.example to gamedata/hosts.txt.
 
-PLAYING WITH FRIENDS
+PLAYING ON A SERVER THAT IS ALWAYS ON
+If gamedata/server.txt has the address of a server, the game goes there and starts
+none of its own: accounts and characters are on that server, the same world for
+everybody. Remove the file to play alone again (packages made for a server have no
+server of their own). Setting one up: SERVER.txt in the "dist-files" folder of the
+source code.
+
+PLAYING WITH FRIENDS, ONE OF THEM HOSTING
 One person hosts the server; the others connect to that PC.
   - Host: create the file server/listen.txt with the address of your PC on the
     network you share (for example the VPN one), or 0.0.0.0 to accept connections

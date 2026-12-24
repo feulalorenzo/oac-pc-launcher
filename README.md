@@ -28,6 +28,7 @@ cd oac-pc-launcher
 ./build.sh        # Linux   -> build/linux/oac
 ./build-win.sh    # Windows -> build/windows/oac.exe + SDL2.dll
 ./package.sh      # both, stripped, ready-to-run folders + archives in dist/
+./package-server.sh   # the server alone, for a machine that is always on
 ```
 
 If you cloned without `--recursive`, the scripts fetch the dynarmic submodule themselves.
@@ -66,7 +67,12 @@ press *Login*. They are stored in `server/data/accounts.json` (passwords only as
 hashes); the TLS certificate is generated at first start in `server/certs/` (the client does
 not check it). See [server/README.md](server/README.md) for the protocol notes.
 
-To use another server instead, put a `gamedata/hosts.txt` (see `dist-files/hosts.txt.example`)
+To play on a server that is always on, write its address (or name) in `gamedata/server.txt`: the
+launcher then starts none of its own. `./package-server.sh` makes the package for that machine
+(any Linux with Python 3.12, x86 or ARM) and `SERVER=<address> ./package.sh` the players' ones: see
+[dist-files/SERVER.txt](dist-files/SERVER.txt).
+
+To redirect the hosts by hand instead, put a `gamedata/hosts.txt` (see `dist-files/hosts.txt.example`)
 or set `OAC_NO_SERVER=1`.
 
 ### Debug environment variables

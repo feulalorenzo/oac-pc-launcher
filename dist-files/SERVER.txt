@@ -1,0 +1,53 @@
+Order & Chaos Online 4.2.5 - server for a machine that is always on
+===================================================================
+
+One world for everybody: the server runs here, and the games on the players' PCs connect to it.
+
+WHAT IT NEEDS
+A Linux machine with a public address and Python 3.12 or later (Ubuntu 24.04, Debian 13), x86 or ARM,
+1 GB of RAM (the server uses about 200 MB). No game files besides server/tables.bin, already in here.
+
+INSTALL OR UPDATE
+From the PC, with the address of the machine in place of ADDRESS (the user may be another, e.g. root):
+  scp OaC-server.tar.gz ubuntu@ADDRESS:
+  ssh ubuntu@ADDRESS
+Then, on the machine:
+  tar xzf OaC-server.tar.gz
+  sudo ./OaC-server/install.sh
+It goes in /opt/oac-server, starts by itself with the machine and again if it falls. Updating is the same:
+accounts and characters stay.
+
+PORTS (TCP): 8080, 8443, 9001, 9002, 20001
+install.sh opens them on the machine. Most providers have a firewall of their own as well, on their web site:
+open them there too, from any address (0.0.0.0/0).
+
+THE PLAYERS
+They need no VPN and nothing to configure if their package was made with the address in it:
+  SERVER=ADDRESS ./package.sh
+Otherwise: a file gamedata/server.txt with the address on a line. An address (203.0.113.5) or a name
+(play.example.com) will do; with a name the machine can change without touching the players' PCs.
+
+EVERYDAY
+  sudo systemctl status oac-server            is it running?
+  sudo journalctl -u oac-server -f            what is happening
+  sudo systemctl restart oac-server
+Accounts (stop the server first, start it again after):
+  sudo systemctl stop oac-server
+  sudo -u oac python3 /opt/oac-server/tools/admin.py list
+  sudo -u oac python3 /opt/oac-server/tools/admin.py password NAME      forgotten password
+  sudo -u oac python3 /opt/oac-server/tools/admin.py ban NAME           (unban NAME)
+  sudo systemctl start oac-server
+
+COPIES OF THE SAVES
+Every day the server puts accounts and characters in /opt/oac-server/backups (the last 14 days). They are on
+the same machine: now and then copy them to the PC, in case the machine is lost.
+  ssh ubuntu@ADDRESS "sudo tar cz -C /opt/oac-server backups" > oac-backups.tar.gz
+To put one back: stop the server, unzip it over /opt/oac-server/data, "sudo chown -R oac:oac
+/opt/oac-server/data", start it.
+
+GOOD TO KNOW
+- Anybody with the address can create an account: the first login with a new name makes it. An address can
+  create 10 a day, and after 15 wrong passwords it waits 10 minutes.
+- The client does not check who the server is, and the game's own connection is not encrypted, as in the
+  original: players should use a password they use nowhere else.
+- The client decides where its hero is and how long its spells take: a modified client could cheat.

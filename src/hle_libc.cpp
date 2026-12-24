@@ -194,14 +194,14 @@ static std::vector<std::pair<std::string, std::string>> g_host_map;
 static std::vector<std::pair<u16, u16>> g_port_map;
 static std::vector<u32> g_redirect_ips;  // network order
 static std::vector<std::pair<u32, u32>> g_fake_ips;  // (address shown to the game, real address)
-std::string g_default_hosts;   // used when gamedata/hosts.txt is missing (set when the bundled server runs)
+std::string g_default_hosts;   // used when gamedata/hosts.txt is missing (set by local_server.cpp)
 static void load_hosts() {
     static std::once_flag once;
     std::call_once(once, [] {
         std::string text, src = "hosts.txt";
         if (FILE* f = fopen((g_root_dir + "/hosts.txt").c_str(), "r")) {
             char buf[4096]; size_t n; while ((n = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n); fclose(f);
-        } else if (!g_default_hosts.empty()) { text = g_default_hosts; src = "built-in hosts (local server)"; }
+        } else if (!g_default_hosts.empty()) { text = g_default_hosts; src = "built-in hosts (local or remote server)"; }
         else return;
         char a[256], b[256];
         size_t pos = 0;

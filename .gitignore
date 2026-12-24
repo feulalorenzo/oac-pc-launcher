@@ -53,3 +53,4 @@ server/logs/
 server/**/certs/
 server/python/
 server/listen.txt
+server/backups/

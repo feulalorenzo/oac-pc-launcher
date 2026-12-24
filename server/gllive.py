@@ -8,8 +8,6 @@ The 4.2.5 client still uses them:
 The XPlayer parameters arrive in b=<blob> (glblob) as text 'f|<function>|key|value|...'.
 """
 import datetime
-import json
-import os
 import struct
 
 import accounts
@@ -65,12 +63,11 @@ def patch_file(name):
 
 
 @xpfunc(15)
-def xp_login(req, fields):
-    acc = accounts.login(fields.get("u", ""), fields.get("p", ""))
+async def xp_login(req, fields):
+    import services
+    acc = await services.login(req.ip, fields.get("u", ""), fields.get("p", ""))
     if acc is None:
-        log(f"LOGIN refused for {fields.get('u')!r}: wrong password")
         return xp_err(15, 3)
-    log(f"LOGIN ok: {acc['name']} uid={acc['uid']}")
     return xp_ok(15, [("u", acc["uid"]), ("t", 1), ("un", acc["name"]), ("n", acc["name"]),
                       ("tk", acc["token"]), ("tke", 1440), ("sid", acc["token"][:16])])
 
@@ -131,7 +128,7 @@ def api_verify_token(req):
     """After the Janus login the game sends its token here and gets the ids and tokens for lobby/OSP.
     Fields read by the client: status ("0" = ok), msg, uuid, id, osptoken, osptoken_valid_minutes, lobbytoken."""
     import services
-    info = services.TOKENS.get(req.arg("token"))
+    info = services.tokens().get(req.arg("token"))
     if not info or "uid" not in info:
         log(f"WEBAPI verifytoken: unknown token {req.arg('token')!r}")
         return {"status": "1", "msg": "invalid token"}

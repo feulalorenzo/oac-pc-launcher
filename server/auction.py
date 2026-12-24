@@ -25,8 +25,6 @@ mail when somebody bids more; goods and earnings come by mail too. Fees are not 
 Kept in data/auctions.json.
 """
 import asyncio
-import json
-import os
 import struct
 import time
 
@@ -35,8 +33,8 @@ import items
 import loot
 import mail
 from common import log
+from savefile import SaveFile
 
-FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "auctions.json")
 HOURS = (12 * 3600, 24 * 3600, 48 * 3600)
 PAGE = 25
 MAX_PRICE = 0x7fffffff
@@ -73,26 +71,15 @@ TYPES = {
     11: [(3, ALL, ALL)],
 }
 
-_db = None
+DB = SaveFile("auctions.json", lambda: {"next_id": 1, "auctions": []})
 
 
 def db():
-    global _db
-    if _db is None:
-        try:
-            with open(FILE, encoding="utf-8") as f:
-                _db = json.load(f)
-        except FileNotFoundError:
-            _db = {"next_id": 1, "auctions": []}
-    return _db
+    return DB.data
 
 
 def save():
-    os.makedirs(os.path.dirname(FILE), exist_ok=True)
-    tmp = FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(_db, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, FILE)
+    DB.save()
 
 
 def find(aid):

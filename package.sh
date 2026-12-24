@@ -3,6 +3,8 @@
 #   dist/OaC-PC-linux-x64/      oac + gamedata/ + server/ (needs python3 on the system)
 #   dist/OaC-PC-windows-x64/    oac.exe + SDL2.dll + gamedata/ + server/ (with an embeddable Python)
 # The launcher starts server/ by itself: the game works standalone, without Gameloft's servers.
+# SERVER=<address> ./package.sh: for playing on a server that is always on. The packages have its address in
+# gamedata/server.txt and no server of their own.
 # The game files (APK + OBB) are NOT included: the user drops their own into gamedata/.
 set -e
 ROOT=$(cd "$(dirname "$0")" && pwd)
@@ -29,14 +31,17 @@ cp "$ROOT/build/windows-rel/oac.exe" "$ROOT/build/windows-rel/SDL2.dll" "$DIST/O
 for d in "$DIST/OaC-PC-linux-x64" "$DIST/OaC-PC-windows-x64"; do
     cp "$ROOT/dist-files/README.txt" "$d/"
     cp "$ROOT/dist-files/hosts.txt.example" "$ROOT/dist-files/PUT-APK-AND-OBB-HERE.txt" "$d/gamedata/"
+    [ -z "$SERVER" ] || printf '# Address of the server. Without this file the game starts its own.\r\n%s\r\n' "$SERVER" > "$d/gamedata/server.txt"
 done
 cp "$ROOT/dist-files/oac.desktop" "$DIST/OaC-PC-linux-x64/"
+if [ -z "$SERVER" ]; then
 # bundled private server: only the files it runs (no accounts, logs or certificates: made at first start)
 for d in "$DIST/OaC-PC-linux-x64" "$DIST/OaC-PC-windows-x64"; do
     mkdir -p "$d/server"
     cp "$ROOT"/server/*.py "$ROOT/server/creature_loot.txt" "$ROOT/server/README.md" "$ROOT/server/hosts.txt.example" "$d/server/"
 done
 cp -r "$DEPS/python-embed-win64" "$DIST/OaC-PC-windows-x64/server/python"
+fi
 
 cd "$DIST"
 rm -f "OaC-PC-linux-x64-$VER.tar.gz" "OaC-PC-windows-x64-$VER.zip"

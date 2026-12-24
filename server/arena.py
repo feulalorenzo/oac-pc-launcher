@@ -34,7 +34,6 @@ OAC_ARENA_SIDE=n starts matches with n players a side (e.g. 1 for two friends), 
 the level needed.
 """
 import asyncio
-import json
 import math
 import os
 import random
@@ -46,8 +45,8 @@ import chat
 import currency
 import objects
 from common import log
+from savefile import SaveFile
 
-FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "arena.json")
 SIZE = {0: 2, 2: 4}                     # queue -> players a side
 SIDE = int(os.environ.get("OAC_ARENA_SIDE", "0"))
 MIN_LEVEL = int(os.environ.get("OAC_ARENA_LEVEL", "75"))
@@ -85,26 +84,16 @@ def online(cid):
 
 
 # ---------------------------------------------------------------------- ratings, kept in data/arena.json
-_db = None
+DB = SaveFile("arena.json", dict)
 
 
 def db():
-    global _db
-    if _db is None:
-        try:
-            with open(FILE, encoding="utf-8") as f:
-                _db = json.load(f)
-        except (OSError, ValueError):
-            _db = {}
-        _db.setdefault("players", {})
-    return _db
+    DB.data.setdefault("players", {})
+    return DB.data
 
 
 def save():
-    os.makedirs(os.path.dirname(FILE), exist_ok=True)
-    with open(FILE + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(db(), f, ensure_ascii=False, indent=1)
-    os.replace(FILE + ".tmp", FILE)
+    DB.save()
 
 
 def record(cid, mode):

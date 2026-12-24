@@ -1,0 +1,58 @@
+#!/bin/sh
+# Installs or updates the server on a Linux machine with systemd (Ubuntu 24.04, Debian 13; x86 or ARM):
+#   sudo ./install.sh
+# It goes in /opt/oac-server, runs as the user "oac", starts with the machine and again if it falls.
+# Accounts and characters (data/), certs/ and backups/ of an installed server are never touched; those in
+# this package (package-server.sh --with-data) are used only if there are none yet.
+set -e
+[ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
+SRC=$(cd "$(dirname "$0")" && pwd)
+DEST=/opt/oac-server
+PORTS="8080 8443 9001 9002 20001"
+
+command -v python3 >/dev/null || { apt-get update && apt-get install -y python3; }
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "Python 3.12 or later is needed (Ubuntu 24.04, Debian 13)."; exit 1; }
+[ -f "$SRC/server/tables.bin" ] || { echo "server/tables.bin is missing: make the package with package-server.sh."; exit 1; }
+
+id oac >/dev/null 2>&1 || useradd --system --home-dir "$DEST" --shell /usr/sbin/nologin oac
+systemctl stop oac-server 2>/dev/null || true
+mkdir -p "$DEST/tools"
+rm -f "$DEST"/*.py
+cp "$SRC"/server/*.py "$SRC/server/creature_loot.txt" "$SRC/server/tables.bin" "$DEST/"
+cp "$SRC"/server/tools/*.py "$DEST/tools/"
+if [ -d "$SRC/server/data" ] && [ ! -e "$DEST/data" ]; then
+    cp -r "$SRC/server/data" "$DEST/data"
+    echo "Accounts and characters of the package installed."
+fi
+chown -R oac:oac "$DEST"
+chmod 700 "$DEST"
+cp "$SRC/oac-server.service" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable oac-server >/dev/null 2>&1
+systemctl start oac-server
+
+# the machine's own firewall; the provider's one is opened from its web site
+if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
+    for p in $PORTS; do ufw allow "$p/tcp" >/dev/null; done
+elif command -v iptables >/dev/null && iptables -S INPUT 2>/dev/null | grep -Eq -- "-j (REJECT|DROP)|-P INPUT DROP"; then
+    # Oracle Cloud's Ubuntu images come with everything closed but SSH
+    for p in $PORTS; do
+        iptables -C INPUT -p tcp --dport "$p" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$p" -j ACCEPT
+    done
+    if command -v netfilter-persistent >/dev/null; then
+        netfilter-persistent save >/dev/null 2>&1
+    else
+        echo "NOTE: the ports are open until the next restart of the machine: install iptables-persistent and run this again."
+    fi
+fi
+
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    if python3 -c 'import socket; [socket.create_connection(("127.0.0.1", p), 1) for p in (8080, 8443, 9001, 9002, 20001)]' 2>/dev/null; then
+        echo "The server is running. Open TCP ports $PORTS on the provider's firewall too."
+        exit 0
+    fi
+    sleep 2
+done
+echo "The server does not answer. Its last messages:"
+journalctl -u oac-server -n 30 --no-pager
+exit 1

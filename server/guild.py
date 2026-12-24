@@ -31,8 +31,6 @@ Ranks: 0 leader, 1 administrator, 2 member, 3 new member. Our guesses: what a le
 Vitality a quest or a lottery draw gives (the client only tells that they do). The guild spells are in
 guildspells.py, the mailbox and the rivals in guildrivals.py, the leaderboard in tournament.py.
 """
-import json
-import os
 import struct
 import time
 
@@ -43,12 +41,12 @@ import group
 import items
 import players
 from chat import pstr, rstr
-from common import DATA_DIR, log
+from common import log
+from savefile import SaveFile
 
 import guildrivals          # noqa: E402  (they need this module)
 import guildspells          # noqa: E402
 
-PATH = os.path.join(DATA_DIR, "guilds.json")
 STONE = 3800
 LEVEL = 70
 MAX_MEMBERS = 240         # the window of the client has no more places
@@ -64,28 +62,17 @@ BROADCAST, LEVEL_UP, DONATED = 0x8a6, 0x8ab, 0x8ac
 NO_LEVEL = "You cannot create or join a guild before you reach Level 70."
 
 INVITES = {}              # invited character id -> (guild id, inviter id, when)
-_db = None
+DB = SaveFile("guilds.json", lambda: {"next": 1, "guilds": {}})
 
 
 def db():
     """{"next": id, "guilds": {id: guild}}; guild: name, level, vitality, emblems, notice, titles (4),
     members {character id: {"rank", "note"}}."""
-    global _db
-    if _db is None:
-        try:
-            with open(PATH, encoding="utf-8") as f:
-                _db = json.load(f)
-        except FileNotFoundError:
-            _db = {"next": 1, "guilds": {}}
-    return _db
+    return DB.data
 
 
 def save():
-    os.makedirs(DATA_DIR, exist_ok=True)
-    tmp = PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(db(), f, indent=1, ensure_ascii=False)
-    os.replace(tmp, PATH)
+    DB.save()
 
 
 def of_id(cid):

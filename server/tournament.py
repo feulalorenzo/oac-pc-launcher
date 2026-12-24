@@ -23,8 +23,6 @@ Our guesses: the two themes take turns, a week each, from Monday; the amounts (G
 the dungeons gets the other emblem; a dungeon is finished when all its legendary bosses fell to the same hero.
 """
 import datetime
-import json
-import os
 import struct
 import time
 
@@ -34,8 +32,8 @@ import guild
 import mail
 import world
 from common import log
+from savefile import SaveFile
 
-FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "tournament.json")
 ID, KIND = 1, 2
 GUILDS, GUILDS_KIND, HONOR = 2, 3, 5
 GUILD_TEAM = 4
@@ -49,7 +47,7 @@ CHAMPION = {ARENAS: WOLF, DUNGEONS: BEAR}
 PRIZES = ((5, EXCITED, 10), (10, ENERGY, 10), (20, POTION, 10))
 GOLD = ((1, 100), (10, 50), (20, 30), (50, 10))     # last rank -> gold
 SHOWN = 50
-_db = None
+DB = SaveFile("tournament.json", dict)
 
 
 def monday(t=None):
@@ -62,23 +60,13 @@ def starts(day):
 
 
 def db():
-    global _db
-    if _db is None:
-        try:
-            with open(FILE, encoding="utf-8") as f:
-                _db = json.load(f)
-        except (OSError, ValueError):
-            _db = {}
-        if "week" not in _db:
-            _db.update(week=monday().isoformat(), scores={})
-    return _db
+    if "week" not in DB.data:
+        DB.data.update(week=monday().isoformat(), scores={})
+    return DB.data
 
 
 def save():
-    os.makedirs(os.path.dirname(FILE), exist_ok=True)
-    with open(FILE + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(db(), f, ensure_ascii=False, indent=1)
-    os.replace(FILE + ".tmp", FILE)
+    DB.save()
 
 
 def week():

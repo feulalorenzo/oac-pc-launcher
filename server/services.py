@@ -10,14 +10,14 @@ so the paths stay the original ones, at the root.
 The old XPlayer (gllive: ServerConfig.php, GenericXPlayer_v1.php, ...) is in gllive.py.
 """
 import hashlib
-import json
-import os
 import secrets
 import time
 
 import accounts
+import guard
 import web
-from common import DATA_DIR, log
+from common import log
+from savefile import SaveFile
 from web import response, route_prefix
 
 GAIA_SUFFIX = ".gaia.gameloft.com"
@@ -93,42 +93,80 @@ def pandora(req, name, rest):
 # ------------------------------------------------------------------ janus (auth)
 # Credential types that arrive as "type:name" + password (grant_type=password).
 ACCOUNT_CREDENTIALS = ("gllive", "gamecenter", "email", "glid")
-TOKENS_FILE = os.path.join(DATA_DIR, "tokens.json")
+TOKENS_FILE = SaveFile("tokens.json", dict)
 
 
-def _load_tokens():
-    try:
-        with open(TOKENS_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+TOKEN_S = 30 * 86400        # the client asks for a new one at every start
+MAX_TOKENS = 20000
 
 
-TOKENS = _load_tokens()
+def tokens():
+    return TOKENS_FILE.data
 
 
-def _save_tokens():
-    os.makedirs(DATA_DIR, exist_ok=True)
-    with open(TOKENS_FILE, "w", encoding="utf-8") as f:
-        json.dump(TOKENS, f, indent=1)
+def _drop_old():
+    now, db = time.time(), tokens()
+    for tok in [t for t, i in db.items() if now - i.get("t", 0) > TOKEN_S]:
+        del db[tok]
+    # those without an account first: anybody can ask for them
+    if len(db) >= MAX_TOKENS:
+        for tok in sorted(db, key=lambda t: ("uid" in db[t], db[t].get("t", 0)))[:MAX_TOKENS // 10]:
+            del db[tok]
 
 
 def fed_id_for(credential):
     return hashlib.sha1(credential.encode()).hexdigest()[:24]
 
 
+_issued = 0
+
+
 def issue_token(credential, scope, account=None):
+    global _issued
+    _issued += 1
+    if _issued % 100 == 1:
+        _drop_old()
     tok = f"local.{secrets.token_hex(16)}"
-    TOKENS[tok] = {"credential": credential, "fed_id": fed_id_for(credential), "scope": scope, "t": int(time.time())}
+    info = tokens()[tok] = {"credential": credential, "fed_id": fed_id_for(credential), "scope": scope, "t": int(time.time())}
     if account:
-        TOKENS[tok].update(uid=account["uid"], name=account["name"])
-    _save_tokens()
+        info.update(uid=account["uid"], name=account["name"])
+    TOKENS_FILE.save()
     return tok
 
 
 def token_info(req):
     tok = req.arg("access_token") or req.headers.get("authorization", "").split(" ")[-1]
-    return TOKENS.get(tok)
+    return tokens().get(tok)
+
+
+async def login(ip, name, password):
+    """accounts.login within the limits of guard.py."""
+    new = not accounts.exists(name)
+    if not guard.may_login(ip, new):
+        log(f"LOGIN of {name!r} from {ip}: too many attempts")
+        return None
+    account = await accounts.login(name, password)
+    if account is None:
+        guard.note("failed", ip)
+        log(f"LOGIN refused for {name!r} from {ip}: wrong password")
+        return None
+    if new:
+        guard.note("new", ip)
+    log(f"LOGIN {'new account' if new else 'ok'}: {account['name']!r} uid={account['uid']} from {ip}")
+    return account
+
+
+def token_answer(credential, scope, account=None):
+    tok = issue_token(credential, scope[:200], account)
+    return response(200, {"access_token": tok, "token_type": "bearer", "expires_in": 31536000, "scope": scope,
+                          "refresh_token": tok})
+
+
+async def password_login(req, kind, name, scope):
+    account = await login(req.ip, name, req.arg("password", ""))
+    if account is None:
+        return response(401, {"error": "invalid_grant", "error_description": "wrong password"})
+    return token_answer(f"{kind}:{account['name']}", scope, account)
 
 
 @service("auth", "janus")
@@ -136,23 +174,14 @@ def janus(req, name, rest):
     if rest.startswith("authorize"):
         user = req.arg("username", "") or req.arg("device_id", "") or "player"
         scope = req.arg("scope", "")
-        account = None
         kind, _, name = user.partition(":")
         if req.arg("grant_type") == "password" and kind in ACCOUNT_CREDENTIALS and name:
             # Login with name and password (the game's "Login" button): local account,
             # created automatically at the first login as in the 1.3 server.
-            account = accounts.login(name, req.arg("password", ""))
-            if account is None:
-                log(f"JANUS login refused for {name!r}: wrong password")
-                return response(401, {"error": "invalid_grant", "error_description": "wrong password"})
-            credential = f"{kind}:{account['name']}"
-            log(f"JANUS login ok: {account['name']} uid={account['uid']} scope={scope!r}")
-        else:
-            credential = f"{req.arg('credential_type', 'anonymous')}:{user}"
-            log(f"JANUS authorize {credential} scope={scope!r}")
-        tok = issue_token(credential, scope, account)
-        return response(200, {"access_token": tok, "token_type": "bearer", "expires_in": 31536000, "scope": scope,
-                              "refresh_token": tok})
+            return password_login(req, kind, name, scope)
+        credential = f"{req.arg('credential_type', 'anonymous')}:{user}"[:200]
+        log(f"JANUS authorize {credential} scope={scope!r}")
+        return token_answer(credential, scope)
     if rest.startswith("users/me"):
         info = token_info(req)
         if not info:

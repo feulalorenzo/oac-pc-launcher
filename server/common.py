@@ -4,6 +4,7 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(HERE, "logs")
 DATA_DIR = os.path.join(HERE, "data")
+BACKUP_DIR = os.path.join(HERE, "backups")
 CERT = os.path.join(HERE, "certs", "web_chain.crt")
 KEY = os.path.join(HERE, "certs", "web.key")
 
@@ -24,12 +25,18 @@ def _listen():
 
 
 LISTEN = _listen()
+# The full log has every packet, to study the protocol: good for one's own computer. A server open to others
+# writes one line per event ("brief"). OAC_LOG=full / brief to choose.
+BRIEF = os.environ.get("OAC_LOG", "full" if LISTEN == ["127.0.0.1"] else "brief") == "brief"
+LOG_SIZE, LOG_FILES = 20_000_000, 20
 # Name of the lobby and of the game server given to the clients: every launcher turns *.gameloft.com into the
 # server's address (gamedata/hosts.txt, or 127.0.0.1 with the bundled server), whatever it is from there.
 PUBLIC_HOST = "oac.gameloft.com"
 
 
 def hexdump(b, width=16):
+    if BRIEF:
+        return ""
     out = []
     for i in range(0, len(b), width):
         chunk = b[i:i + width]
@@ -42,12 +49,30 @@ def hexdump(b, width=16):
 class _Log:
     def __init__(self):
         os.makedirs(LOG_DIR, exist_ok=True)
+        self.f = None
+        self.open()
+
+    def open(self):
+        """A new file at the start and every LOG_SIZE; only the last LOG_FILES stay."""
+        if self.f:
+            self.f.close()
         ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.f = open(os.path.join(LOG_DIR, f"session_{ts}.log"), "a", encoding="utf-8")
+        self.f = open(os.path.join(LOG_DIR, f"session_{ts}.log"), "a", encoding="utf-8", errors="replace")
+        for old in sorted(n for n in os.listdir(LOG_DIR) if n.startswith("session_"))[:-LOG_FILES]:
+            try:
+                os.remove(os.path.join(LOG_DIR, old))
+            except OSError:                     # in use by another server (Windows)
+                pass
 
     def __call__(self, msg):
-        line = f"[{datetime.datetime.now():%H:%M:%S.%f}] {msg}"
-        print(line, flush=True)
+        msg = msg.rstrip("\n")
+        line = f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S.%f}] {msg}"
+        try:
+            print(line, flush=True)
+        except (OSError, ValueError):           # no terminal, or one that cannot write these letters
+            pass
+        if self.f.tell() > LOG_SIZE:
+            self.open()
         self.f.write(line + "\n")
         self.f.flush()
 

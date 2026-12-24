@@ -19,7 +19,7 @@ import accounts
 import chat
 import currency
 from common import log
-from services import TOKENS, generic_service, service
+from services import tokens, generic_service, service
 from web import response
 
 ITEM_TYPES = [{"id": "Rune_Stone", "name": "Rune_Stone", "consumable": True, "subscription": False,
@@ -44,7 +44,7 @@ def asset_service(req, name, rest):
 
 def buyer(req):
     """Account of the request's token; without a uid in the token, the only hero in the world."""
-    info = TOKENS.get(req.arg("token")) or TOKENS.get(req.arg("access_token")) or {}
+    info = tokens().get(req.arg("token")) or tokens().get(req.arg("access_token")) or {}
     if info.get("uid"):
         return info["uid"]
     uids = {s.hero["account"] for s in chat.ONLINE.values()}

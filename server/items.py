@@ -131,10 +131,12 @@ def remove_item(s, it):
 
 
 def give(s, entry, count=1):
-    """Puts count items in the bag (fills stacks first). False if the bag is full."""
+    """Puts count items in the bag (fills stacks first). False if they do not all fit: then none goes in."""
     c = s.hero
     bag(c)
     stack = ITEMS[entry][C_STACK] or 1
+    if stack_room(c, entry) + free_slots(c) * stack < count:
+        return False
     for it in c["bag"]:
         if it["entry"] == entry and it.get("count", 1) < stack and it["slot"] in bag_range(c):
             add = min(count, stack - it.get("count", 1))

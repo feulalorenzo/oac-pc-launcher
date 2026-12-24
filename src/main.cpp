@@ -91,7 +91,13 @@ int main(int argc, char** argv) {
     g_apk_path = apk;
     logf("OaC PC launcher: root=%s lib=%s obb=%s", root.c_str(), lib.c_str(), obb.c_str());
 
-    local_server_start(exe_dir, root);
+    bool remote; std::string why;
+    if (!remote_server(root, remote, why)) {
+        logf("%s", why.c_str());
+        platform_message("Order & Chaos Online", why.c_str());
+        return 1;
+    }
+    if (!remote) local_server_start(exe_dir, root);
     std::atexit(local_server_stop);
 
     install_crash_handler();

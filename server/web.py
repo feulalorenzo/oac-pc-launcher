@@ -8,13 +8,15 @@ Every request is written to the log: those not handled yet answer 404 and are
 implemented one by one.
 """
 import asyncio
+import inspect
 import json
 import ssl
 import urllib.parse
 from email.utils import formatdate
 
 import glblob
-from common import CERT, KEY, LISTEN, hexdump, log
+import guard
+from common import BRIEF, CERT, KEY, LISTEN, hexdump, log
 
 HTTP_PORT = 8080
 HTTPS_PORT = 8443
@@ -40,7 +42,8 @@ def route_prefix(prefix):
 
 
 class Request:
-    def __init__(self, method, target, version, headers, body, scheme, port):
+    def __init__(self, method, target, version, headers, body, scheme, port, ip="127.0.0.1"):
+        self.ip = ip
         self.method, self.target, self.version = method, target, version
         self.headers, self.body, self.scheme, self.port = headers, body, scheme, port
         u = urllib.parse.urlsplit(target)
@@ -91,6 +94,9 @@ def json_ok(obj, status=200):
     return response(status, obj)
 
 
+MAX_BODY = 1 << 20
+
+
 async def read_body(reader, headers):
     if headers.get("transfer-encoding", "").lower() == "chunked":
         out = b""
@@ -99,9 +105,13 @@ async def read_body(reader, headers):
             if size == 0:
                 await reader.readline()
                 return out
+            if size < 0 or len(out) + size > MAX_BODY:
+                raise ValueError("body too long")
             out += await reader.readexactly(size)
             await reader.readline()
     n = int(headers.get("content-length", "0") or 0)
+    if not 0 <= n <= MAX_BODY:
+        raise ValueError("body too long")
     return await reader.readexactly(n) if n else b""
 
 
@@ -111,6 +121,12 @@ SECRET_KEYS = ("password", "p", "np", "vp", "secret")
 def mask(text):
     import re
     return re.sub(r'(^|[&?|"])(' + "|".join(SECRET_KEYS) + r')([=|]|":")([^&|"]*)', r"\1\2\3***", text or "")
+
+
+def log_request(req, headers, body):
+    shown = body.decode("latin1") if body and all(32 <= c < 127 or c in (9, 10, 13) for c in body) else None
+    log(f"WEB {req.scheme}:{req.port} {req.method} {req.host}{mask(req.target)}\n    headers={headers}"
+        + (f"\n    body: {mask(shown)}" if shown is not None else (f"\n    body ({len(body)}B):\n{hexdump(body[:1024])}" if body else "")))
 
 
 TLS_CTX = None
@@ -157,14 +173,17 @@ async def handle_http(reader, writer, scheme, port):
             if ":" in l:
                 k, v = l.split(":", 1)
                 headers[k.strip().lower()] = v.strip()
-        body = await read_body(reader, headers)
-        req = Request(method, target, version, headers, body, scheme, port)
+        try:
+            body = await asyncio.wait_for(read_body(reader, headers), 30)
+            req = Request(method, target, version, headers, body, scheme, port, guard.ip_of(writer))
+        except Exception as e:  # noqa: BLE001
+            log(f"WEB {scheme}:{port} {peer}: invalid request ({e!r})")
+            break
         req.xp = decode_xplayer(req)
-        if req.xp is not None:
+        if req.xp is not None and not BRIEF:
             log(f"    XPlayer: {mask(req.xp)}")
-        shown = body.decode("latin1") if body and all(32 <= c < 127 or c in (9, 10, 13) for c in body) else None
-        log(f"WEB {scheme}:{port} {method} {req.host}{mask(target)}\n    headers={headers}"
-            + (f"\n    body: {mask(shown)}" if shown is not None else (f"\n    body ({len(body)}B):\n{hexdump(body[:1024])}" if body else "")))
+        if not BRIEF:
+            log_request(req, headers, body)
         fn = HOST_DISPATCH(req) if HOST_DISPATCH else None
         fn = fn or ROUTES.get(req.path)
         if fn is None:
@@ -175,6 +194,8 @@ async def handle_http(reader, writer, scheme, port):
         if fn:
             try:
                 out = fn(req)
+                if inspect.isawaitable(out):        # a login: the hash is worked out elsewhere
+                    out = await out
             except Exception as e:  # noqa: BLE001
                 import traceback
                 log(f"WEB error in the handler {req.path}: {e!r}\n{traceback.format_exc()}")
@@ -183,11 +204,13 @@ async def handle_http(reader, writer, scheme, port):
             log(f"WEB *** NOT HANDLED: {method} {req.host}{req.path}")
             out = response(404, "not found")
         head, _, rbody = out.partition(b"\r\n\r\n")
-        log(f"WEB answer {head.split(b'\r\n', 1)[0].decode()} body: {rbody[:1500].decode('latin1')}")
+        if not BRIEF:
+            status = head.split(b"\r\n", 1)[0].decode()
+            log(f"WEB answer {status} body: {rbody[:1500].decode('latin1')}")
         writer.write(out)
         try:
-            await writer.drain()
-        except ConnectionError:
+            await asyncio.wait_for(writer.drain(), 30)
+        except (ConnectionError, asyncio.TimeoutError):
             break
         break  # Connection: close
     try:
@@ -226,9 +249,9 @@ async def start_web(host=LISTEN):
         pass
     global TLS_CTX
     TLS_CTX = ctx
-    servers = [await asyncio.start_server(lambda r, w: handle_https(r, w, HTTPS_PORT), host, HTTPS_PORT),
-               await asyncio.start_server(lambda r, w: handle_http(r, w, "http", HTTP_PORT), host, HTTP_PORT)]
+    servers = [await asyncio.start_server(guard.guarded(lambda r, w: handle_https(r, w, HTTPS_PORT)), host, HTTPS_PORT),
+               await asyncio.start_server(guard.guarded(lambda r, w: handle_http(r, w, "http", HTTP_PORT)), host, HTTP_PORT)]
     for p in EXTRA_HTTP_PORTS:
-        servers.append(await asyncio.start_server(lambda r, w, p=p: handle_http(r, w, "http", p), host, p))
+        servers.append(await asyncio.start_server(guard.guarded(lambda r, w, p=p: handle_http(r, w, "http", p)), host, p))
     log(f"web listening on {host}: HTTPS {HTTPS_PORT}, HTTP {HTTP_PORT} {EXTRA_HTTP_PORTS}")
     return servers
