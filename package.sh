@@ -65,5 +65,5 @@ ninja -C "$ROOT/build/setup-windows"
 cp "$ROOT/build/setup-windows/oac-setup.exe" "$DIST/OaC-Setup-windows-x64.exe"
 cp "$ROOT/build/setup-linux/oac-setup" "$STAGE/OaC-Setup"
 # (.tar.gz: a program downloaded alone loses the permission to run)
-tar czf "$DIST/OaC-Setup-linux-x64.tar.gz" -C "$STAGE" OaC-Setup
+tar --owner=0 --group=0 --numeric-owner -czf "$DIST/OaC-Setup-linux-x64.tar.gz" -C "$STAGE" OaC-Setup
 ls -la "$DIST"
