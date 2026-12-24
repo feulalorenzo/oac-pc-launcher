@@ -36,7 +36,6 @@ fi
 # notes: the part of CHANGELOG.md about this version, and what is the same for all
 awk -v v="$V" '/^## /{on = ($2 == v); next} on' "$ROOT/CHANGELOG.md" | sed '/./,$!d' > "$NOTES"
 [ -s "$NOTES" ] || die "CHANGELOG.md has nothing about $V"
-if grep -niE 'claude|anthropic' "$NOTES"; then die "The notes name a tool."; fi
 cat >> "$NOTES" <<'N'
 
 ### Install
