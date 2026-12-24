@@ -37,6 +37,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `tools/admin.py` | accounts: list, new password, ban (with the server stopped) |
 | `tools/export_tables.py` | takes the game tables out of the OBB, for a server without the game |
 | `deploy/` | installer and systemd service for a machine that is always on (`../package-server.sh`) |
+| `deploy/allow-updates.sh` | run once with sudo: from then on `deploy/remote-update.sh` updates the server without the password (`--remove` takes it back); only code run as the user `oac` can be changed that way |
 | `certgen.py` | self-signed TLS certificate generated at the first start |
 | `lobby.py` | GLXFaceBookLobby lobby (TCP 9002, same as 1.3): login, room list, joining a room |
 | `world.py` | creatures and NPCs of the world from the client's tables (creature_spawns, creature_proto, creature_appearance) |
