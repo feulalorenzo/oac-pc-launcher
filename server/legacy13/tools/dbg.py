@@ -1,11 +1,11 @@
-"""Mini debugger per lo sviluppo: si aggancia a OrderAndChaos.exe e registra
-- quando il client passa da indirizzi scelti (breakpoint, indirizzi come nel file exe, base 0x140000000)
-- le eccezioni C++ lanciate (__cxa_throw) con l'indirizzo di chi le lancia.
+"""Small debugger for development: attaches to OrderAndChaos.exe and logs
+- when the client goes through chosen addresses (breakpoints, addresses as in the exe file, base 0x140000000)
+- the C++ exceptions thrown (__cxa_throw) with the address of the code that throws them.
 
-Uso:  python tools/dbg.py 1400e1f90 1400e20d2 ...
-      un argomento "indirizzo:registro+offset:byte" legge anche la memoria a [registro+offset]
-      (es. 1400f0270:rdx+30:2 = opcode del pacchetto smistato); "q" in fondo = non stampare i registri
-Scrive su logs/dbg.log. Si stacca da solo quando il gioco si chiude.
+Usage:  python tools/dbg.py 1400e1f90 1400e20d2 ...
+      an argument "address:register+offset:bytes" also reads the memory at [register+offset]
+      (e.g. 1400f0270:rdx+30:2 = opcode of the packet dispatched); a final "q" = do not print the registers
+Writes to logs/dbg.log. It detaches by itself when the game closes.
 """
 import ctypes
 import ctypes.wintypes as wt
@@ -60,7 +60,7 @@ class DEBUG_EVENT(ctypes.Structure):
     _fields_ = [("dwDebugEventCode", wt.DWORD), ("dwProcessId", wt.DWORD), ("dwThreadId", wt.DWORD), ("u", U)]
 
 
-# CONTEXT x64 (1232 byte, allineato a 16)
+# CONTEXT x64 (1232 bytes, aligned to 16)
 class CONTEXT(ctypes.Structure):
     _pack_ = 16
     _fields_ = [("P1Home", ctypes.c_uint64 * 6), ("ContextFlags", wt.DWORD), ("MxCsr", wt.DWORD),
@@ -99,8 +99,8 @@ class Dbg:
         self.peeks = peeks or {}
         self.hproc = None
         self.base = None
-        self.bps = {}       # indirizzo reale -> byte originale
-        self.restore = {}   # thread -> indirizzo da reinserire dopo il passo singolo
+        self.bps = {}       # real address -> original byte
+        self.restore = {}   # thread -> address to put back after the single step
         self.threads = {}
 
     def rd(self, addr, n):
@@ -122,7 +122,7 @@ class Dbg:
         return struct.unpack("<Q", b)[0] if b and len(b) == 8 else 0
 
     def dump_tree(self, hdr):
-        """std::map (libstdc++): header a hdr, radice a hdr+8; nodo: sinistro +0x10, destro +0x18, chiave int +0x20."""
+        """std::map (libstdc++): header at hdr, root at hdr+8; node: left +0x10, right +0x18, key int +0x20."""
         keys, stack, seen = [], [self.q(hdr + 8)], set()
         while stack and len(keys) < 5000:
             n = stack.pop()
@@ -133,7 +133,7 @@ class Dbg:
             if k:
                 keys.append(struct.unpack("<i", k)[0])
             stack += [self.q(n + 0x10), self.q(n + 0x18)]
-        log(f"albero a {hdr:x}: {len(keys)} chiavi: {sorted(keys)}")
+        log(f"tree at {hdr:x}: {len(keys)} keys: {sorted(keys)}")
 
     def real(self, a):
         return a - IMAGE + self.base
@@ -144,7 +144,7 @@ class Dbg:
     def set_bp(self, a):
         orig = self.rd(a, 1)
         if orig is None:
-            log(f"impossibile leggere {a:x}")
+            log(f"cannot read {a:x}")
             return
         self.bps[a] = orig
         self.wr(a, b"\xcc")
@@ -154,7 +154,7 @@ class Dbg:
         self.threads[tid] = h
         buf = ctypes.create_string_buffer(ctypes.sizeof(CONTEXT) + 16)
         c = CONTEXT.from_address((ctypes.addressof(buf) + 15) & ~15)
-        c._buf = buf  # tiene vivo il buffer allineato
+        c._buf = buf  # keeps the aligned buffer alive
         c.ContextFlags = CONTEXT_FULL
         k32.GetThreadContext(h, ctypes.byref(c))
         return h, c
@@ -163,10 +163,10 @@ class Dbg:
         self.hits = {}
         k32.DebugSetProcessKillOnExit.argtypes = [wt.BOOL]
         if not k32.DebugActiveProcess(self.pid):
-            log(f"DebugActiveProcess fallito: {ctypes.get_last_error()}")
+            log(f"DebugActiveProcess failed: {ctypes.get_last_error()}")
             return
         k32.DebugSetProcessKillOnExit(False)
-        log(f"agganciato al pid {self.pid}")
+        log(f"attached to pid {self.pid}")
         ev = DEBUG_EVENT()
         while True:
             if not k32.WaitForDebugEvent(ctypes.byref(ev), 1000):
@@ -178,11 +178,11 @@ class Dbg:
                 self.hproc = ci.hProcess
                 self.base = ci.lpBaseOfImage
                 self.threads[ev.dwThreadId] = ci.hThread
-                log(f"base immagine {self.base:x}")
+                log(f"image base {self.base:x}")
                 for a in self.want + [CXA_THROW]:
                     self.set_bp(self.real(a))
             elif code == EXIT_PROCESS_DEBUG_EVENT:
-                log("il gioco si e' chiuso")
+                log("the game has closed")
                 break
             elif code == EXCEPTION_DEBUG_EVENT:
                 er = ev.u.Exception.ExceptionRecord
@@ -192,14 +192,14 @@ class Dbg:
                     a = self.rel(addr)
                     if a == CXA_THROW:
                         ret = struct.unpack("<Q", self.rd(c.Rsp, 8))[0]
-                        log(f"ECCEZIONE C++ lanciata da {self.rel(ret):x}")
+                        log(f"C++ EXCEPTION thrown by {self.rel(ret):x}")
                     else:
                         extra = ""
                         if a in self.peeks and self.peeks[a][2] == "stack":
                             raw = self.rd(c.Rsp, 0x400) or b""
                             rets = [self.rel(v) for (v,) in struct.iter_unpack("<Q", raw[:len(raw) // 8 * 8])
                                     if self.base <= v < self.base + 0xb00000]
-                            log(f"passaggio da {a:x}  catena: " + " ".join(f"{r:x}" for r in rets[:24]))
+                            log(f"passed through {a:x}  chain: " + " ".join(f"{r:x}" for r in rets[:24]))
                         elif a in self.peeks and self.peeks[a][2] == "tree":
                             reg, off, _, _ = self.peeks[a]
                             self.dump_tree(getattr(c, reg.capitalize()) + off)
@@ -210,14 +210,14 @@ class Dbg:
                                 p = struct.unpack("<Q", self.rd(p, 8) or bytes(8))[0] + d2
                             data = self.rd(p, n) or b""
                             extra = f"  [{reg}+{off:x}]={data[::-1].hex() if n <= 8 else data.hex(' ')}"
-                            log(f"passaggio da {a:x}{extra}")
+                            log(f"passed through {a:x}{extra}")
                         else:
-                            log(f"passaggio da {a:x}  rax={c.Rax:x} rbx={c.Rbx:x} rcx={c.Rcx:x} rdx={c.Rdx:x} rsi={c.Rsi:x} rdi={c.Rdi:x} r8={c.R8:x} r9={c.R9:x}")
+                            log(f"passed through {a:x}  rax={c.Rax:x} rbx={c.Rbx:x} rcx={c.Rcx:x} rdx={c.Rdx:x} rsi={c.Rsi:x} rdi={c.Rdi:x} r8={c.R8:x} r9={c.R9:x}")
                     self.wr(addr, self.bps[addr])
                     c.Rip = addr
                     self.hits[addr] = self.hits.get(addr, 0) + 1
-                    if self.hits[addr] >= MAX_HITS:   # chiamata troppo spesso: non riarmare
-                        log(f"{a:x}: {MAX_HITS} passaggi, punto di arresto tolto")
+                    if self.hits[addr] >= MAX_HITS:   # called too often: do not arm it again
+                        log(f"{a:x}: {MAX_HITS} passes, breakpoint removed")
                         del self.bps[addr]
                     else:
                         c.EFlags |= 0x100
@@ -227,10 +227,10 @@ class Dbg:
                     a = self.restore.pop(ev.dwThreadId)
                     self.wr(a, b"\xcc")
                 elif er.ExceptionCode == EXC_BREAKPOINT:
-                    pass  # breakpoint iniziale dell'aggancio
+                    pass  # initial breakpoint of the attach
                 else:
                     if er.ExceptionCode not in (0x406D1388,):
-                        log(f"eccezione {er.ExceptionCode:08x} a {self.rel(addr):x} "
+                        log(f"exception {er.ExceptionCode:08x} at {self.rel(addr):x} "
                             f"(first chance={ev.u.Exception.dwFirstChance})")
                     cont = DBG_EXCEPTION_NOT_HANDLED
             k32.ContinueDebugEvent(ev.dwProcessId, ev.dwThreadId, cont)
@@ -240,7 +240,7 @@ class Dbg:
 if __name__ == "__main__":
     pid = find_pid()
     if not pid:
-        print("OrderAndChaos.exe non in esecuzione")
+        print("OrderAndChaos.exe is not running")
         sys.exit(1)
     addrs, peeks = [], {}
     for arg in sys.argv[1:]:
@@ -248,7 +248,7 @@ if __name__ == "__main__":
         a = int(parts[0], 16)
         addrs.append(a)
         if len(parts) == 3:
-            # reg+off oppure reg+off>off2 (legge un puntatore a reg+off e poi off2 da li')
+            # reg+off or reg+off>off2 (reads a pointer at reg+off and then off2 from there)
             chain = parts[1].split(">")
             reg, off = (chain[0].split("+") + ["0"])[:2]
             derefs = [int(x, 16) for x in chain[1:]]

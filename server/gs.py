@@ -1,10 +1,10 @@
-"""Game server (GS) per il client 4.2.5: per ora registra tutto quello che arriva.
+"""Game server (GS) for the 4.2.5 client: for now it logs everything that arrives.
 
-La lobby (lobby.py) manda il client qui con JoinRoom (0x2106). Connessione TCP in chiaro.
-Frame (libGame 0x5719cc invio, 0x571630 ricezione): u16 lunghezza totale | u16 opcode | u16 contatore | dati.
-Il terzo campo il client lo calcola in invio e lo ignora in ricezione: noi mandiamo 0.
-Tabella dei gestori del client: CGameSession + 0x400 + opcode*16 (riempita da 0x552638).
-Gli opcode sono diversi dalla 1.3: login 0x04 -> 0x05, crea 0x47 -> 0x48, lista 0x4b -> 0x4c.
+The lobby (lobby.py) sends the client here with JoinRoom (0x2106). Plain TCP connection.
+Frame (libGame 0x5719cc send, 0x571630 receive): u16 total length | u16 opcode | u16 counter | data.
+The client computes the third field when sending and ignores it when receiving: we send 0.
+Handler table of the client: CGameSession + 0x400 + opcode*16 (filled by 0x552638).
+The opcodes are not those of 1.3: login 0x04 -> 0x05, create 0x47 -> 0x48, list 0x4b -> 0x4c.
 """
 import asyncio
 import os
@@ -51,7 +51,7 @@ from common import CERT, KEY, LISTEN, hexdump, log
 
 GS_PORT = 9001
 HANDLERS = {}
-QUIET = {0x15, 0x58, 0x223, 0x229, 0x443}  # battito del client ogni secondo
+QUIET = {0x15, 0x58, 0x223, 0x229, 0x443}  # client heartbeat every second
 
 
 def handler(op):
@@ -96,7 +96,7 @@ class Reader:
 
 
 def pstr(s):
-    """Stringa del protocollo: u16 lunghezza + byte UTF-8."""
+    """Protocol string: u16 length + UTF-8 bytes."""
     b = s.encode("utf-8")
     return struct.pack("<H", len(b)) + b
 
@@ -111,7 +111,7 @@ class Session:
         """relay: what the hero does goes also to the players who see it (players.py)."""
         if getattr(self, "left_world", False) and op not in SELECT_OPS:
             # a timer of the hero that has just left the world (Main Menu / Character List)
-            log(f"GS S->C 0x{op:03x} scartato: l'eroe ha lasciato il mondo")
+            log(f"GS S->C 0x{op:03x} dropped: the hero has left the world")
             return
         pkt = struct.pack("<HHH", len(payload) + 6, op, 0) + payload
         if not quiet:
@@ -135,17 +135,17 @@ class Session:
                     payload, buf = buf[6:ln], buf[ln:]
                     h = HANDLERS.get(op)
                     if op not in QUIET:
-                        log(f"GS C->S 0x{op:03x} len={len(payload)}" + ("" if h else " (non gestito)")
+                        log(f"GS C->S 0x{op:03x} len={len(payload)}" + ("" if h else " (not handled)")
                             + f"\n{hexdump(payload[:1024])}")
                     if h:
                         h(self, payload)
                 await self.w.drain()
         except (ConnectionError, ssl.SSLError) as e:
-            log(f"GS errore connessione: {e!r}")
+            log(f"GS connection error: {e!r}")
         except Exception:  # noqa: BLE001  (a bug in a handler: log it, do not lose the trace)
             import traceback
-            log(f"GS errore nel server:\n{traceback.format_exc()}")
-        log(f"GS disconnesso {self.peer}")
+            log(f"GS server error:\n{traceback.format_exc()}")
+        log(f"GS disconnected {self.peer}")
         leave_world(self)
         self.w.close()
 
@@ -187,7 +187,7 @@ LOGIN_OK = 0x4001
 LOGIN_REFUSED = 0x4002
 CREATE_OK = 0x5001
 DELETE_OK = 0x5002
-PLAYER_TYPE = 0x20a  # parte alta dell'id oggetto di un personaggio giocante
+PLAYER_TYPE = 0x20a  # high part of the object id of a player character
 
 
 def guid(c):
@@ -195,19 +195,19 @@ def guid(c):
 
 
 def race_model(race, sex):
-    """character_race.tbl: id razza -> modello maschile (col. 3) / femminile (col. 4)."""
+    """character_race.tbl: race id -> male model (col. 3) / female one (col. 4)."""
     try:
         rows = {r[0]: r for r in tables.load("character_race")[1]}
         r = rows.get(race) or rows[0]
         return r[4] if sex else r[3]
     except Exception as e:  # noqa: BLE001
-        log(f"GS tabella delle razze non disponibile: {e!r}")
+        log(f"GS race table not available: {e!r}")
         return 1684
 
 
 def char_fields(c):
-    """Campi dell'oggetto personaggio (u32 per indice). Come nella 1.3 ma dal 32 in poi spostati di uno:
-    3 livello, 4 sesso, 5 razza, 6 modello, 33 classe, 34..37 pelle, acconciatura, colore capelli, volto."""
+    """Fields of the character object (one u32 per index). As in 1.3 but shifted by one from 32 on:
+    3 level, 4 sex, 5 race, 6 model, 33 class, 34..37 skin, hair style, hair colour, face."""
     f = [0] * 0x60
     f[0] = PLAYER_TYPE
     f[3] = c.get("level", 1)
@@ -217,13 +217,13 @@ def char_fields(c):
     f[33] = c.get("kind", 1)
     looks = (list(c.get("looks", [])) + [0] * 5)[:5]
     f[34:38] = looks[:4]
-    f[79] = looks[4]  # quinto valore dell aspetto (da verificare)
+    f[79] = looks[4]  # fifth value of the look (to be checked)
     return f
 
 
-# record della lista 0x4c dopo l'id u64 (letto da libGame 0x2f02a4): stringa nome, poi 43 u32.
-# Ogni voce e' l'indice del campo; "obj" = valore salvato fuori dai campi, "pos" = posizione (3 float),
-# None = letto e scartato, "flag" = bit 0 azzera il campo 38.
+# record of list 0x4c after the u64 id (read by libGame 0x2f02a4): name string, then 43 u32.
+# Each entry is the field index; "obj" = value stored outside the fields, "pos" = position (3 floats),
+# None = read and dropped, "flag" = bit 0 clears field 38.
 LIST_LAYOUT = (4, 3, 5, 33, 6, 34, 35, 36, 37, 79, "obj", "pos", 57, 58, 38, None, 39, 40, 41, 42, 43, 44,
                None, None, None, None, 45, 46, 48, 50, 51, 52, 53, 54, 25, 26, 27, 28, 59, "flag", 80)
 
@@ -248,8 +248,8 @@ def fbits(x):
 
 
 def hero_fields(c):
-    """Campi dell'eroe in gioco: quelli della lista piu' vita, mana e velocita' (indici come nella 1.3,
-    da verificare in 4.2.5: 7/8 vita, 10/11 mana, 19..22 velocita' come float)."""
+    """Fields of the hero in game: those of the list plus life, mana and speed (indices as in 1.3,
+    to be checked in 4.2.5: 7/8 life, 10/11 mana, 19..22 speed as floats)."""
     f = char_fields(c)
     f[7] = f[8] = stats.max_hp(c)
     f[10], f[11] = min(c.get("mp", power.start_value(c)), power.max_of(c)), power.max_of(c)
@@ -263,7 +263,7 @@ def hero_fields(c):
     return f
 
 
-# i 23 campi letti dal metodo virtuale +0x350 dell'eroe (libGame 0x2f1110), in quest'ordine
+# the 23 fields read by the hero's virtual method +0x350 (libGame 0x2f1110), in this order
 HERO_EXTRA = (38, 39, 40, 41, 42, 43, 44, 45, 46, 25, 26, 48, 27, 28, 50, 29, 30, 51, 52, 53, 54, 56, 55)
 
 
@@ -273,12 +273,12 @@ STATS_LEN = 75 * 4
 
 
 def hero_data(c):
-    """Dati dell'eroe per 0x94 (creazione oggetto), letti da libGame 0x2c9b10:
-    0x2f0a90 -> 0x2f0d20 -> 0x2c6cb0 posizione: u32 mappa, u64, 6 float (posizione, direzione), u32;
-    31 u32 (campi 1..31; 19 e 20 float); u8, u8, u8, u32, u32 quanti + voci (0);
-    stringa nome, stringa gilda, u32; 61 u32 (campi 32..92); 23 u32 (HERO_EXTRA); u32 stato (0);
-    u32 confrontato col campo 6 (modello); poi 0x2c8e5c: STATS_LEN byte di statistiche (72 u32, piu' 3 liste u32 n + n u32);
-    zaino (0x2c9e04): 8 u32 + u32 numero oggetti; u32 numero quest; u32; 8 u8."""
+    """Hero data for 0x94 (object creation), read by libGame 0x2c9b10:
+    0x2f0a90 -> 0x2f0d20 -> 0x2c6cb0 position: u32 map, u64, 6 floats (position, direction), u32;
+    31 u32 (fields 1..31; 19 and 20 floats); u8, u8, u8, u32, u32 count + entries (0);
+    name string, guild string, u32; 61 u32 (fields 32..92); 23 u32 (HERO_EXTRA); u32 state (0);
+    u32 compared with field 6 (model); then 0x2c8e5c: STATS_LEN bytes of statistics (72 u32, plus 3 lists u32 n + n u32);
+    bag (0x2c9e04): 8 u32 + u32 number of items; u32 number of quests; u32; 8 u8."""
     f = hero_fields(c)
     d = unit_block(c, f, f[6])
     d += stats.packet(c) + bytes(STATS_LEN - stats.N * 4)   # Attributes tab, then 3 empty lists
@@ -312,12 +312,12 @@ def unit_block(c, f, own_look):
     return d + struct.pack("<II", 0, own_look)
 
 
-@handler(0x18)  # u16 (0x17): versione del protocollo? arriva subito prima del login, nessuna risposta
+@handler(0x18)  # u16 (0x17): protocol version? it arrives right before the login, no answer
 def on_hello(s, p):
     pass
 
 
-@handler(0x04)  # login: stringa uid, stringa token, stringa id dispositivo, ..., nome account, versione
+@handler(0x04)  # login: uid string, token string, device id string, ..., account name, version
 def on_login(s, p):
     r = Reader(p)
     uid, s.token = r.str(), r.str()
@@ -327,7 +327,7 @@ def on_login(s, p):
         return
     s.uid = uid
     log(f"GS login uid={s.uid}")
-    # 0x05 (libGame 0x54c350): u32 esito (0x4001 = ok), u32 livello (salvato in un globale)
+    # 0x05 (libGame 0x54c350): u32 result (0x4001 = ok), u32 level (stored in a global)
     s.send(0x05, struct.pack("<II", LOGIN_OK, 0))
 
 
@@ -346,54 +346,54 @@ def on_rune_service(s, p):
         log(f"GS rune service {kind}: not handled")
 
 
-@handler(0x32)  # dopo il login, senza dati -> 0x33 (libGame 0x56416c): u32
+@handler(0x32)  # after the login, no data -> 0x33 (libGame 0x56416c): u32
 def on_32(s, p):
     s.send(0x33, struct.pack("<I", 0))
 
 
-@handler(0x4b)  # lista personaggi
+@handler(0x4b)  # character list
 def on_char_list(s, p):
     chars = characters.of_account(s.uid)
-    log(f"GS lista personaggi di {s.uid}: {len(chars)}")
-    # 0x4c (libGame 0x54c8a4): u32 quanti + record (u64 id + dati letti da 0x2f02a4);
-    # poi (se un flag globale e' attivo) u32 n + n x u64; poi u32 m + m x u64 (personaggi segnati)
+    log(f"GS character list of {s.uid}: {len(chars)}")
+    # 0x4c (libGame 0x54c8a4): u32 count + records (u64 id + data read by 0x2f02a4);
+    # then (if a global flag is set) u32 n + n x u64; then u32 m + m x u64 (marked characters)
     s.send(0x4c, struct.pack("<I", len(chars)) + b"".join(char_record(c) for c in chars)
            + struct.pack("<II", 0, 0))
 
 
-@handler(0x5c)  # controllo del nome nella pagina 4/4: stringa nome + 8 byte
+@handler(0x5c)  # name check on page 4/4: name string + 8 bytes
 def on_check_name(s, p):
     name = Reader(p).str()
     free = not characters.name_taken(name)
-    log(f"GS controllo nome {name!r}: {'libero' if free else 'gia usato'}")
-    # 0x5d (libGame 0x54dde0): u8 (1 = libero, 0 = gia' usato -> errore 0x5004), stringa nome
+    log(f"GS name check {name!r}: {'free' if free else 'already used'}")
+    # 0x5d (libGame 0x54dde0): u8 (1 = free, 0 = already used -> error 0x5004), name string
     s.send(0x5d, struct.pack("<B", 1 if free else 0) + pstr(name))
 
 
-@handler(0x47)  # creazione personaggio (libGame 0x54a850, chiamata da 0x3ff9bc)
+@handler(0x47)  # character creation (libGame 0x54a850, called by 0x3ff9bc)
 def on_create(s, p):
-    """stringa nome, u8 classe, u8 sesso, u16 razza (character_race: 0, 1, 2, 3, 7), 5 u8 di aspetto
-    (pelle, acconciatura, colore capelli, volto, ...)."""
+    """name string, u8 class, u8 sex, u16 race (character_race: 0, 1, 2, 3, 7), 5 u8 of look
+    (skin, hair style, hair colour, face, ...)."""
     r = Reader(p)
     name = r.str()
     kind, sex, race = r.u8(), r.u8(), r.u16()
     looks = [r.u8() for _ in range(5)]
-    log(f"GS creazione personaggio {name!r}: classe={kind} sesso={sex} razza={race} aspetto={looks}")
+    log(f"GS character creation {name!r}: class={kind} sex={sex} race={race} look={looks}")
     if not name or characters.name_taken(name):
-        log("GS nome gia' usato")
+        log("GS name already used")
         s.send(0x48, struct.pack("<I", 0x5004))
         return
     c = characters.create(s.uid, name, kind=kind, sex=sex, race=race, looks=looks)
-    log(f"GS creato personaggio {name!r} id={c['id']}")
+    log(f"GS created character {name!r} id={c['id']}")
     s.send(0x48, struct.pack("<I", CREATE_OK))
 
 
-@handler(0x43)  # PLAY: u64 id del personaggio scelto
+@handler(0x43)  # PLAY: u64 id of the chosen character
 def on_char_login(s, p):
     cid = Reader(p).u64() & 0xffffffff
     c = next((c for c in characters.of_account(s.uid) if c["id"] == cid), None)
     if c is None:
-        log(f"GS login personaggio: {cid} non trovato")
+        log(f"GS character login: {cid} not found")
         s.send(0x44, struct.pack("<I", 0x4002))
         return
     old = chat.ONLINE.get(cid)
@@ -406,11 +406,11 @@ def on_char_login(s, p):
     s.hero = c
     s.hero_guid = guid(c)
     m, (x, y, z) = c.get("map", 1), c.get("pos", (0.0, 0.0, 0.0))
-    log(f"GS login personaggio {c['name']!r} id={cid} mappa={m} pos={x:.1f},{y:.1f},{z:.1f}")
-    # 0x44 (libGame 0x54cb68): u32 esito (0x4001 ok, 0x4008 coda), u64 id, u16 mappa, 3 float posizione,
-    # stringa (salvata nell'oggetto dell'eroe a +0x1f8: il nome)
+    log(f"GS character login {c['name']!r} id={cid} map={m} pos={x:.1f},{y:.1f},{z:.1f}")
+    # 0x44 (libGame 0x54cb68): u32 result (0x4001 ok, 0x4008 queue), u64 id, u16 map, 3 floats position,
+    # string (stored in the hero's object at +0x1f8: the name)
     s.send(0x44, struct.pack("<IQH3f", LOGIN_OK, guid(c), m, x, y, z) + pstr(c["name"]))
-    # 0x4d (libGame 0x54d818): carica la mappa: u64 id, u16 mappa, 3 float posizione
+    # 0x4d (libGame 0x54d818): load the map: u64 id, u16 map, 3 floats position
     s.send(0x4d, struct.pack("<QH3f", guid(c), m, x, y, z))
 
 
@@ -418,7 +418,7 @@ def on_char_login(s, p):
 def on_main_menu(s, p):
     """The hero leaves the world and the client goes back to the account screen: 0x07 (libGame
     0x54db30, no data) runs the return to the main menu; the client then logs in again from scratch."""
-    log(f"GS Main Menu: {getattr(s, 'hero', {}).get('name')!r} lascia il mondo")
+    log(f"GS Main Menu: {getattr(s, 'hero', {}).get('name')!r} leaves the world")
     leave_world(s)
     s.send(0x07)
 
@@ -427,7 +427,7 @@ def on_main_menu(s, p):
 def on_char_logout(s, p):
     """The hero leaves the world on the same connection: 0x46 (libGame 0x54daf8, no data) brings the
     client back to the character select screen, which then asks for the list again (0x4b)."""
-    log(f"GS Character List: {getattr(s, 'hero', {}).get('name')!r} lascia il mondo")
+    log(f"GS Character List: {getattr(s, 'hero', {}).get('name')!r} leaves the world")
     leave_world(s)
     s.send(0x46)
 
@@ -438,7 +438,7 @@ def on_rune_count(s, p):
         currency.send_runes(s)
 
 
-@handler(0x4e)  # mappa caricata: u16 mappa, u32, u32 (ora del client?)
+@handler(0x4e)  # map loaded: u16 map, u32, u32 (client time?)
 def on_load_map_finish(s, p):
     c = getattr(s, "hero", None)
     if c is None:
@@ -449,13 +449,13 @@ def on_load_map_finish(s, p):
         refresh_view(s)
         players.update(s)
         return
-    log(f"GS mappa caricata, invio l'eroe {c['name']!r}")
-    # 0x94 (libGame 0x5546d0): u64 id + dati dell'oggetto; per l'eroe il client usa l'oggetto creato con 0x44
+    log(f"GS map loaded, sending the hero {c['name']!r}")
+    # 0x94 (libGame 0x5546d0): u64 id + object data; for the hero the client uses the object created with 0x44
     s.send(0x94, struct.pack("<Q", guid(c)) + hero_data(c))
     items.send_bag(s, c)
     s.send(0x246, skills.spell_init(c))
-    log(f"GS abilita': {[skills.name(x) for x in skills.bar(c)]}")
-    # di nuovo quando l'interfaccia di gioco e' pronta (il primo puo' arrivare prima della HUD)
+    log(f"GS abilities: {[skills.name(x) for x in skills.bar(c)]}")
+    # again when the game interface is ready (the first one may arrive before the HUD)
     asyncio.get_running_loop().call_later(6, lambda: s.send(0x246, skills.spell_init(c)))
     pets.of(s).dismiss("load screen", gone=True)
     s.creatures = {}
@@ -536,7 +536,7 @@ VIEW_RADIUS = 40.0
 
 
 def refresh_view(s):
-    """Manda (0x94) le creature entrate nel raggio di vista dell'eroe."""
+    """Sends (0x94) the creatures that came within the hero's sight."""
     c = getattr(s, "hero", None)
     if c is None or not hasattr(s, "creatures"):
         return
@@ -547,7 +547,7 @@ def refresh_view(s):
         s.creatures[cr.guid] = cr
         s.send(0x94, struct.pack("<Q", cr.guid) + cr.data(), quiet=True)
     if new:
-        log(f"GS creature inviate: {len(new)} (totale {len(s.creatures)})")
+        log(f"GS creatures sent: {len(new)} (total {len(s.creatures)})")
     if not hasattr(s, "objects"):
         s.objects = set()
     objs = [o for o in objects.near(c.get("map", 1), tuple(c.get("pos", (0, 0, 0))), VIEW_RADIUS)
@@ -560,8 +560,8 @@ def refresh_view(s):
 
 
 def on_move(s, p, moving, op=0x223):
-    """0x223 movimento (45 byte) / 0x224 fermo (29 byte): u64 id, float x, y, z, float angolo, u32, u8
-    (1 in movimento), poi in 0x223 altri 16 byte (direzione/velocita', da decodificare)."""
+    """0x223 movement (45 bytes) / 0x224 stopped (29 bytes): u64 id, float x, y, z, float angle, u32, u8
+    (1 moving), then in 0x223 another 16 bytes (direction/speed, to be decoded)."""
     c = getattr(s, "hero", None)
     if c is None or len(p) < 24 or struct.unpack_from("<Q", p)[0] != s.hero_guid:
         return
@@ -591,7 +591,7 @@ def on_move_stop(s, p):
     on_move(s, p, False, 0x224)
 
 
-# varianti di movimento viste nei log (stesso inizio: u64 id, 4 float); 0x22a e 0x226 dopo il salto
+# movement variants seen in the logs (same start: u64 id, 4 floats); 0x22a and 0x226 after a jump
 def _move(op):
     @handler(op)
     def on_move_other(s, p):
@@ -606,7 +606,7 @@ TLS_CTX = None
 
 
 async def wait_first_byte(sock):
-    """Guarda il primo byte senza consumarlo: 0x16 = il client apre una connessione TLS."""
+    """Looks at the first byte without consuming it: 0x16 = the client is opening a TLS connection."""
     loop = asyncio.get_running_loop()
     fut = loop.create_future()
     loop.add_reader(sock.fileno(), lambda: fut.done() or fut.set_result(None))
@@ -623,17 +623,17 @@ async def on_socket(sock):
     try:
         first = await wait_first_byte(sock)
     except Exception as e:  # noqa: BLE001
-        log(f"GS {peer}: nessun dato ({e!r})")
+        log(f"GS {peer}: no data ({e!r})")
         sock.close()
         return
     tls = first == b"\x16"
-    log(f"GS connessione da {peer}, primo byte {first.hex()} ({'TLS' if tls else 'in chiaro'})")
+    log(f"GS connection from {peer}, first byte {first.hex()} ({'TLS' if tls else 'plain'})")
     reader = asyncio.StreamReader()
     proto = asyncio.StreamReaderProtocol(reader)
     try:
         transport, _ = await loop.connect_accepted_socket(lambda: proto, sock, ssl=TLS_CTX if tls else None)
     except Exception as e:  # noqa: BLE001
-        log(f"GS {peer}: handshake TLS fallito ({e!r})")
+        log(f"GS {peer}: TLS handshake failed ({e!r})")
         sock.close()
         return
     writer = asyncio.StreamWriter(transport, proto, reader, loop)
@@ -682,13 +682,13 @@ async def start_gs(port=GS_PORT):
         lsock.listen(16)
         lsock.setblocking(False)
         lsocks.append(lsock)
-    log(f"game server in ascolto su {', '.join(LISTEN)}:{port}")
+    log(f"game server listening on {', '.join(LISTEN)}:{port}")
     return _Server(lsocks)
 
 
 @handler(0x138)
 def on_select_target(s, p):
-    """C->S 0x138: u64 guid della creatura toccata (bersaglio)."""
+    """C->S 0x138: u64 guid of the creature tapped (target)."""
     s.target = struct.unpack_from("<Q", p)[0] if len(p) >= 8 else 0
     cr = getattr(s, "creatures", {}).get(s.target)
     if cr is not None and cr.dead:
@@ -698,7 +698,7 @@ def on_select_target(s, p):
     if cr is not None and cr.friendly:
         quests.of(s).on_talk(cr, log)
         return
-    log(f"GS attacco su {s.target:#x}")
+    log(f"GS attack on {s.target:#x}")
     fight(s).start_auto(s.target)
 
 
@@ -748,7 +748,7 @@ def on_quest_drop(s, p):
         quests.of(s).on_drop(*struct.unpack_from("<II", p), log)
 
 
-@handler(0x442)  # u64 npc, u32: arriva quando si apre il dialogo (nessuna risposta)
+@handler(0x442)  # u64 npc, u32: arrives when the dialog opens (no answer)
 def on_quest_talk(s, p):
     pass
 
@@ -801,11 +801,11 @@ def on_reset_talents(s, p):
 
 @handler(0x247)
 def on_cast(s, p):
-    """C->S 0x247: u32 abilita', u64 bersaglio."""
+    """C->S 0x247: u32 ability, u64 target."""
     if getattr(s, "hero", None) is None or len(p) < 12:
         return
     spell, tgt = struct.unpack_from("<IQ", p)
-    log(f"GS lancio {skills.name(spell)} ({spell}) su {tgt:#x}")
+    log(f"GS cast {skills.name(spell)} ({spell}) on {tgt:#x}")
     if mounts.of(s).on_cast(spell) or pets.of(s).on_cast(spell) or crafting.of(s).on_cast(spell):
         return
     mounts.of(s).dismount("spell cast")
@@ -814,7 +814,7 @@ def on_cast(s, p):
 
 @handler(0x50c)
 def on_tutorial_step(s, p):
-    """C->S 0x50c (0x59afe0): u32 passo del tutorial, u8 fatto. Lo salvo per il prossimo accesso."""
+    """C->S 0x50c (0x59afe0): u32 tutorial step, u8 done. Saved for the next login."""
     c = getattr(s, "hero", None)
     if c is None or len(p) < 5:
         return
@@ -823,7 +823,7 @@ def on_tutorial_step(s, p):
     steps.add(step) if done else steps.discard(step)
     c["tutorial"] = sorted(steps)
     characters.update(c["id"], tutorial=c["tutorial"])
-    log(f"GS tutorial passo {step} {'fatto' if done else 'annullato'}")
+    log(f"GS tutorial step {step} {'done' if done else 'cancelled'}")
 
 
 @handler(0x30d)

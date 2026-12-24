@@ -1,8 +1,8 @@
-"""Abilità dell'eroe (client 4.2.5).
+"""The hero's abilities (client 4.2.5).
 
-spell_new: col 0 id, col 1 insieme, col 3 nome, col 6 grado. character_class col 3..5: insiemi della
-classe (due specializzazioni). spell_skillset_skills: col 1 insieme, col 2 abilità, col 3 1 = fa parte
-dell'insieme, col 4 pulsante della barra (1..6, 0 = nessuno).
+spell_new: col 0 id, col 1 set, col 3 name, col 6 rank. character_class col 3..5: sets of the
+class (two specialisations). spell_skillset_skills: col 1 set, col 2 ability, col 3 1 = belongs
+to the set, col 4 button of the bar (1..6, 0 = none).
 """
 import struct
 
@@ -25,14 +25,14 @@ def name(spell):
 
 
 def spec_set(c):
-    """Insieme della specializzazione scelta (per ora la prima della classe)."""
+    """Set of the chosen specialisation (for now the first one of the class)."""
     cl = _CLASS.get(c.get("kind", 1))
     return cl[3] if cl else 0
 
 
 def known(c):
-    """Per ora solo le abilita' della barra: con tutto l'insieme (passive come "Warrior" o "Berserk(M)")
-    il modello dell'eroe sparisce."""
+    """For now only the abilities of the bar: with the whole set (passives like "Warrior" or "Berserk(M)")
+    the hero's model disappears."""
     import talents
     out = BASE_SPELLS + [s for s in bar(c) if s and s not in BASE_SPELLS]
     out += [s for s in c.get("learned", []) if s in SPELLS and s not in out]          # mounts, permits
@@ -42,7 +42,7 @@ def known(c):
 
 
 def bar(c):
-    """6 pulsanti della barra: dalla colonna 4 di spell_skillset_skills (pulsante 1..6)."""
+    """6 buttons of the bar: from column 4 of spell_skillset_skills (button 1..6)."""
     slots = [0] * 6
     for r in _SETS.get(spec_set(c), []):
         if r[3] == 1 and 1 <= r[4] <= 6 and r[2] in SPELLS:
@@ -55,24 +55,24 @@ TUTORIAL_OFF = (0xfffd, 0xfffe)
 
 
 def tutorial_done(c):
-    """Passi del tutorial gia' fatti (salvati da 0x50c) + tutorial spento: i suoi suggerimenti
-    bloccano la ruota delle abilita' finche' non si arriva al passo 14."""
+    """Tutorial steps already done (saved from 0x50c) + tutorial off: its hints
+    lock the ability wheel until step 14 is reached."""
     return sorted(set(c.get("tutorial", [])) | set(TUTORIAL_OFF))
 
 
 def spell_init(c):
-    """0x246 (libGame 0x5567ac): u16 n + n u32 abilità conosciute; talenti (0x59b188): 3 x (u32 albero,
-    u32 punti, u32 n + n u32), u32, u32 n + n u32; 0x59b780: u32 n + n u32, u32 n + n u8, u32 n + n u8;
-    6 pulsanti (u32 abilità, u8, u16); 49 scorciatoie (u32, u8, u16)."""
+    """0x246 (libGame 0x5567ac): u16 n + n u32 known abilities; talents (0x59b188): 3 x (u32 tree,
+    u32 points, u32 n + n u32), u32, u32 n + n u32; 0x59b780: u32 n + n u32, u32 n + n u8, u32 n + n u8;
+    6 buttons (u32 ability, u8, u16); 49 shortcuts (u32, u8, u16)."""
     sp = known(c)
     import talents
     d = struct.pack("<H", len(sp)) + b"".join(struct.pack("<I", x) for x in sp)
     d += talents.block(c)
-    # 0x59b780: u32 n + n u32 = passi del tutorial completati (insieme in eroe+0xa380, 0x2d9b64):
-    #   id 1..N tutorial base, 0x100+i secondo elenco; 0xfffd spegne il tutorial base, 0xfffe il secondo
-    #   (0x53c5a0). La ruota delle abilita' resta nascosta finche' il passo 0xe non e' fatto (0x3fa328).
-    # u32 m + m u8 (a +0x1188c); u32 k + k u8: bit k della maschera globale 0x1624058 = parti
-    # dell'interfaccia sbloccate (0x635e08).
+    # 0x59b780: u32 n + n u32 = tutorial steps completed (set at hero+0xa380, 0x2d9b64):
+    #   id 1..N basic tutorial, 0x100+i second list; 0xfffd turns off the basic tutorial, 0xfffe the second
+    #   (0x53c5a0). The ability wheel stays hidden until step 0xe is done (0x3fa328).
+    # u32 m + m u8 (at +0x1188c); u32 k + k u8: bit k of the global mask 0x1624058 = parts
+    # of the interface that are unlocked (0x635e08).
     done = tutorial_done(c)
     d += struct.pack("<I", len(done)) + b"".join(struct.pack("<I", x) for x in done)
     d += struct.pack("<I", 16) + bytes([1]) * 16

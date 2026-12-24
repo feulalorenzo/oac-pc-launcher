@@ -1,6 +1,6 @@
-"""Account locali del server privato (data/accounts.json).
+"""Local accounts of the private server (data/accounts.json).
 
-Il primo login con un nome nuovo crea l'account; le password sono salvate solo come hash.
+The first login with a new name creates the account; passwords are saved only as hashes.
 """
 import hashlib
 import json
@@ -35,7 +35,7 @@ def _hash(password, salt):
 
 
 def login(username, password):
-    """Restituisce il dizionario dell'account, oppure None se la password e' sbagliata."""
+    """Returns the account's dictionary, or None if the password is wrong."""
     key = username.lower()
     with _lock:
         db = _load()

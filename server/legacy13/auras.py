@@ -1,22 +1,22 @@
-"""Effetti nel tempo delle abilità dell'eroe (spell_effect col 6 = 1: aura).
+"""Effects over time of the hero's abilities (spell_effect col 6 = 1: aura).
 
-Durata = spell_new col 31 (ms), intervallo dei tick = col 32 (ms, 2000 se manca). Effetti gestiti
-(per descrizione, col 22; la col 7 è un codice di tipo ma lo stesso codice copre effetti diversi):
-  sulla creatura bersaglio
-    "Periodic Damage"            danno base x (1 + 5% x livello) a ogni tick
-    Stun / Sleep / Fear          la creatura non attacca e non si muove per la durata
-    Slow / Chill                 la creatura insegue più piano (base = % di rallentamento)
-  sull'eroe
-    "Periodic Health"            cura base x (1 + 10% x livello) a ogni tick
-    "Energy Field"               scudo: assorbe base x (1 + 10% x livello) danni
-    Modify/Modifier Attribute    statistiche (usable.add_buff: forza, agilità, resistenza, saggezza,
-                                 armatura; gli altri attributi si vedono ma non fanno niente)
-    Speedup                      velocità (campo 20, base = %; negativo = più lento)
-    Stealth                      i mostri non lo vedono: niente aggressione a distanza; attaccare o
-                                 lanciare un'abilità lo fa tornare visibile
-L'icona sotto il ritratto (eroe) o sopra il bersaglio (creatura): S->C 0x291 AURA_ADD u64 unità,
-u64 lanciatore, u32 abilità, u32 0, u32 ms, u32 0, u8 0, u32 1; 0x293 AURA_REMOVE u64 lanciatore,
-u64 unità, u32 abilità, u32 0.
+Duration = spell_new col 31 (ms), tick interval = col 32 (ms, 2000 if missing). Effects handled
+(by description, col 22; col 7 is a kind code but the same code covers different effects):
+  on the target creature
+    "Periodic Damage"            base damage x (1 + 5% x level) at every tick
+    Stun / Sleep / Fear          the creature neither attacks nor moves for the duration
+    Slow / Chill                 the creature chases more slowly (base = % of slowdown)
+  on the hero
+    "Periodic Health"            heals base x (1 + 10% x level) at every tick
+    "Energy Field"               shield: absorbs base x (1 + 10% x level) damage
+    Modify/Modifier Attribute    statistics (usable.add_buff: strength, agility, stamina, wisdom,
+                                 armour; the other attributes are shown but do nothing)
+    Speedup                      speed (field 20, base = %; negative = slower)
+    Stealth                      monsters do not see the hero: no attacks from a distance; attacking or
+                                 casting an ability makes the hero visible again
+The icon under the portrait (hero) or over the target (creature): S->C 0x291 AURA_ADD u64 unit,
+u64 caster, u32 ability, u32 0, u32 ms, u32 0, u8 0, u32 1; 0x293 AURA_REMOVE u64 caster,
+u64 unit, u32 ability, u32 0.
 """
 import asyncio
 import struct
@@ -69,7 +69,7 @@ class Auras:
         self.speed_task = None
         self.tasks = []
 
-    # --- pacchetti ---------------------------------------------------------------------------
+    # --- packets -----------------------------------------------------------------------------
     def show(self, unit, spell, ms):
         g = self.s.hero_guid
         self.s.send(0x291, struct.pack("<QQIIIIBI", unit, g, spell, 0, int(ms), 0, 0, 1))
@@ -77,9 +77,9 @@ class Auras:
     def hide(self, unit, spell):
         self.s.send(0x293, struct.pack("<QQII", self.s.hero_guid, unit, spell, 0))
 
-    # --- applicazione ------------------------------------------------------------------------
+    # --- application ------------------------------------------------------------------------
     def apply(self, spell, cr, level):
-        """Effetti nel tempo dell'abilità appena andata a segno (cr = bersaglio, se c'è)."""
+        """Effects over time of the ability that has just landed (cr = target, if there is one)."""
         r = SPELLS[spell]
         dur = r[31]
         if dur <= 0:
@@ -95,7 +95,7 @@ class Auras:
             elif k == "disable" and cr is not None:
                 cr.disabled_until = time.monotonic() + dur / 1000
                 on_cr = True
-                log(f"  {r[3]}: creatura {cr.guid & 0xffffffff} bloccata per {dur / 1000:.0f} s")
+                log(f"  {r[3]}: creature {cr.guid & 0xffffffff} held for {dur / 1000:.0f} s")
             elif k == "slow" and cr is not None and base > 0:
                 cr.slow_until, cr.slow_pct = time.monotonic() + dur / 1000, min(base, 90)
                 on_cr = True
@@ -106,7 +106,7 @@ class Auras:
                 self.shield, self.shield_spell = int(base * (1 + 0.1 * level)), spell
                 self.spawn(self.expire_shield(spell, dur / 1000))
                 on_hero = True
-                log(f"  {r[3]}: scudo di {self.shield}")
+                log(f"  {r[3]}: shield of {self.shield}")
             elif k == "attr" and base:
                 mods.append((misc, base, "PCT" in e[22] or "Percent" in e[22]))
             elif k == "speed" and base:
@@ -116,9 +116,9 @@ class Auras:
                 self.stealth_until = time.monotonic() + dur / 1000
                 self.stealth_spell = spell
                 on_hero = True
-                log(f"  {r[3]}: invisibile per {dur / 1000:.0f} s")
+                log(f"  {r[3]}: invisible for {dur / 1000:.0f} s")
         if mods:
-            self.s.usable.add_buff(spell, dur, mods)     # mostra anche l'icona
+            self.s.usable.add_buff(spell, dur, mods)     # shows the icon too
         elif on_hero:
             self.show(g, spell, dur)
         if on_cr:
@@ -140,7 +140,7 @@ class Auras:
                 await asyncio.sleep(interval)
                 if cr.dead or cr.guid not in self.s.creatures:
                     return
-                self.s.combat.hit(cr, dmg=per_tick, what=f"{SPELLS[spell][3]} (nel tempo)", crit_ok=False)
+                self.s.combat.hit(cr, dmg=per_tick, what=f"{SPELLS[spell][3]} (over time)", crit_ok=False)
         except asyncio.CancelledError:
             pass
 
@@ -167,13 +167,13 @@ class Auras:
         self.shield, self.shield_spell = 0, None
 
     def absorb(self, dmg):
-        """Danno all'eroe dopo lo scudo."""
+        """Damage to the hero after the shield."""
         if self.shield <= 0:
             return dmg
         taken = min(self.shield, dmg)
         self.shield -= taken
         if self.shield <= 0:
-            log("  scudo esaurito")
+            log("  shield used up")
             self.drop_shield()
         return dmg - taken
 
@@ -200,7 +200,7 @@ class Auras:
         if self.stealthed:
             self.stealth_until = 0.0
             self.hide(self.s.hero_guid, self.stealth_spell)
-            log("  di nuovo visibile")
+            log("  visible again")
 
     def stop(self):
         for t in self.tasks:

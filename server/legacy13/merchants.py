@@ -1,30 +1,30 @@
-"""Mercanti: lista degli oggetti in vendita, comprare e vendere.
+"""Merchants: list of the items for sale, buying and selling.
 
-Tabelle del client:
-  creature_proto col 55             programmi di vendita dell'NPC, es. "121,118,119,120," (uno per scheda, max 4)
-  creature_machant_sell_program     id, nome, tipo
-  creature_machant_sell_program_item  id, programma, oggetto, quantità, ...
-  items col 8 / col 9               prezzo d'acquisto / di vendita in rame
+Client tables:
+  creature_proto col 55             the NPC's sell programs, e.g. "121,118,119,120," (one per tab, max 4)
+  creature_machant_sell_program     id, name, kind
+  creature_machant_sell_program_item  id, program, item, quantity, ...
+  items col 8 / col 9               buy / sell price in copper
 
-Pacchetti (ricavati da OrderAndChaos.exe):
-  C->S 0x310 u64 npc                clic su un mercante (0x140103130)
-  S->C 0x315 (0x140105280)          u32 schede; per scheda: u32 titolo (0 = icona normale, altrimenti id
-                                    di testo, finestra +0x330), u32 n, u32 modo = valuta della scheda
-                                    (0x1401c1fb0, vedi currency.py), n x (u64 oggetto, dati oggetto come loot.item_data)
-  C->S 0x311 u64 npc, u32 0, u32 posizione nella scheda, u32 voce, u32 quantità   compra (0x1401031f0)
-                                    (la scheda non c'è: con più schede la posizione da sola non basta); il client
-                                    mostra prezzo = items col 8 x quantità della riga del programma
-  C->S 0x313 u64 npc, u32 posizione nello zaino, u64 oggetto   vendi tutta la pila (0x140103350):
-                                    scheda Sell -> tocco sull'oggetto -> popup dlgGoodsDesc (modo 2) ->
-                                    pulsante Sell (0x1401f6ff0); dlgsell vende anche una lista (0x140284350)
-  S->C 0x314 u32 esito             esito dell'acquisto (0x140104910): 0x6000 = riuscito (suono di conferma),
-                                    altro = suono d'errore; se riuscito il client chiede di nuovo la lista
-  C->S 0x316 u64 npc                (0x140103440) clic sulla scheda Buy Back e dopo un acquisto: chiede
-                                    la lista 0x317 (rispondere con 0x315 riporta la finestra sulla scheda Buy)
-  C->S 0x318 u64 npc, u64 oggetto  ricompra (0x140103500, pulsante del popup dlgGoodsDesc 0x1401f7b38)
-  S->C 0x317 (0x1401056a0)          lista della scheda Buy Back: u32 n, n x (u32 prezzo?, u64 oggetto,
-                                    u64 ?, dati oggetto come loot.item_data) -> dlgBuy 0x1401c6050
-  S->C 0x312 (0x1401045c0)          u32 esito, u8: 0x6000 = riuscito, altro = suono d'errore + testo
+Packets (worked out from OrderAndChaos.exe):
+  C->S 0x310 u64 npc                click on a merchant (0x140103130)
+  S->C 0x315 (0x140105280)          u32 tabs; per tab: u32 title (0 = normal icon, otherwise a text
+                                    id, window +0x330), u32 n, u32 mode = currency of the tab
+                                    (0x1401c1fb0, see currency.py), n x (u64 item, item data like loot.item_data)
+  C->S 0x311 u64 npc, u32 0, u32 position in the tab, u32 entry, u32 quantity   buy (0x1401031f0)
+                                    (the tab is missing: with several tabs the position alone is not enough); the client
+                                    shows price = items col 8 x quantity of the program's row
+  C->S 0x313 u64 npc, u32 bag slot, u64 item   sell the whole stack (0x140103350):
+                                    Sell tab -> tap on the item -> dlgGoodsDesc popup (mode 2) ->
+                                    Sell button (0x1401f6ff0); dlgsell also sells a list (0x140284350)
+  S->C 0x314 u32 result            result of the purchase (0x140104910): 0x6000 = done (confirmation sound),
+                                    otherwise = error sound; if done the client asks for the list again
+  C->S 0x316 u64 npc                (0x140103440) click on the Buy Back tab and after a purchase: asks
+                                    for list 0x317 (answering with 0x315 takes the window back to the Buy tab)
+  C->S 0x318 u64 npc, u64 item     buy back (0x140103500, button of the dlgGoodsDesc popup 0x1401f7b38)
+  S->C 0x317 (0x1401056a0)          list of the Buy Back tab: u32 n, n x (u32 price?, u64 item,
+                                    u64 ?, item data like loot.item_data) -> dlgBuy 0x1401c6050
+  S->C 0x312 (0x1401045c0)          u32 result, u8: 0x6000 = done, otherwise = error sound + text
 """
 import struct
 
@@ -38,10 +38,10 @@ for _r in tables.load("creature_machant_sell_program_item")[1]:
     PROGRAM_ITEMS.setdefault(_r[1], []).append(_r)
 PROTO = {r[0]: r for r in tables.load("creature_proto")[1]}
 PROGRAM_TYPE = {r[0]: r[2] for r in tables.load("creature_machant_sell_program")[1]}
-PRICE_OTHER = 103           # items: prezzo nella valuta della scheda (col 8 = prezzo in rame)
+PRICE_OTHER = 103           # items: price in the tab's currency (col 8 = price in copper)
 BUY_OK, BUY_FAIL = 0x6000, 0x6001
-VENDOR_ID = 0x40000000      # id degli oggetti in vendita: VENDOR_ID + riga del programma
-BUYBACK_MAX = 12            # oggetti venduti che si possono ricomprare (solo per questa sessione)
+VENDOR_ID = 0x40000000      # ids of the items for sale: VENDOR_ID + row of the program
+BUYBACK_MAX = 12            # sold items that can be bought back (only for this session)
 
 
 def programs(entry):
@@ -52,19 +52,19 @@ def programs(entry):
 
 
 def stock(entry):
-    """[[riga programma, ...] per scheda] degli oggetti che l'NPC vende (solo oggetti noti al client)."""
+    """[[program row, ...] per tab] of the items the NPC sells (only items the client knows)."""
     return [[r for r in PROGRAM_ITEMS.get(pr, []) if r[2] in loot.ITEMS] for pr in programs(entry)]
 
 
 def tab_currency(program):
-    """Valuta di una scheda = tipo del programma (vedi currency.py); i tipi senza campo (5, 7) restano
-    in rame come prima."""
+    """Currency of a tab = kind of the program (see currency.py); the kinds without a field (5, 7) stay
+    in copper as before."""
     t = PROGRAM_TYPE.get(program, 0)
     return t if t in currency.FIELDS else currency.COPPER
 
 
 def tabs(entry):
-    """[(valuta, [riga programma, ...])] delle schede non vuote, nell'ordine mandato al client."""
+    """[(currency, [program row, ...])] of the tabs that are not empty, in the order sent to the client."""
     return [(tab_currency(pr), rows) for pr, rows in zip(programs(entry), stock(entry)) if rows]
 
 
@@ -81,7 +81,7 @@ def list_packet(entry):
     ts = tabs(entry)
     d = struct.pack("<I", len(ts))
     for cur, tab in ts:
-        d += struct.pack("<III", 0, len(tab), cur)      # modo della scheda = valuta (prezzo col 103)
+        d += struct.pack("<III", 0, len(tab), cur)      # mode of the tab = currency (price in col 103)
         for i, r in enumerate(tab):
             it = vendor_item(r, i)
             d += struct.pack("<Q", loot.item_guid(it)) + loot.item_data(it)
@@ -92,7 +92,7 @@ class Merchant:
     def __init__(self, s):
         self.s = s
         self.npc = None
-        self.sold = []          # [(oggetto venduto, prezzo pagato)], il più recente per ultimo
+        self.sold = []          # [(item sold, price paid)], the latest one last
 
     def send_buyback(self):
         d = struct.pack("<I", len(self.sold))
@@ -105,7 +105,7 @@ class Merchant:
         if cr is None:
             return
         tabs = stock(cr.entry)
-        log(f"mercante {cr.entry}: programmi {programs(cr.entry)}, {sum(map(len, tabs))} oggetti")
+        log(f"merchant {cr.entry}: programs {programs(cr.entry)}, {sum(map(len, tabs))} items")
         if not any(tabs):
             return
         self.npc = npc
@@ -113,43 +113,43 @@ class Merchant:
         self.send_buyback()
 
     def on_buy(self, npc, pos, entry, n):
-        """pos = posizione dell'oggetto nella sua scheda (la scheda non arriva: si cerca in tutte)."""
+        """pos = position of the item in its tab (the tab is not sent: all of them are searched)."""
         cr = self.s.creatures.get(npc)
         found = [(i, cur, r) for cur, t in (tabs(cr.entry) if cr else []) for i, r in enumerate(t)
                  if r[2] == entry]
         cur, r = next(((c, r) for i, c, r in found if i == pos),
                       found[0][1:] if found else (None, None))
         if r is None:
-            log(f"compra: {entry} non in vendita da questo mercante")
+            log(f"buy: {entry} not for sale at this merchant")
             self.s.send(0x314, struct.pack("<I", BUY_FAIL))
             return
         n = max(n, 1)
         count = max(r[3], 1) * n
         price = unit_price(r, cur) * count
         if currency.get(self.s.hero, cur) < price:
-            log(f"compra {loot.name(entry)}: servono {price} {currency.name(cur)}")
+            log(f"buy {loot.name(entry)}: needs {price} {currency.name(cur)}")
             self.s.send(0x314, struct.pack("<I", BUY_FAIL))
             return
         if not self.s.give_item(entry, count):
-            log(f"compra {loot.name(entry)}: zaino pieno")
+            log(f"buy {loot.name(entry)}: bag full")
             self.s.send(0x314, struct.pack("<I", BUY_FAIL))
             return
         currency.give(self.s, cur, -price)
         self.s.send(0x314, struct.pack("<I", BUY_OK))
-        log(f"comprato {loot.name(entry)} x{count} per {price} {currency.name(cur)}")
+        log(f"bought {loot.name(entry)} x{count} for {price} {currency.name(cur)}")
         self.s.save()
 
     def on_sell(self, npc, slot, item_guid):
         bag = self.s.hero.get("bag", [])
         it = next((x for x in bag if loot.item_guid(x) == item_guid), None)
         if it is None or it["slot"] < loot.BAG_FIRST:
-            log(f"vendi: oggetto {item_guid:x} (posizione {slot}) non nello zaino")
+            log(f"sell: item {item_guid:x} (slot {slot}) not in the bag")
             return
         n = it["count"]
         price = loot.ITEMS[it["entry"]][9] * n
         self.s.take_item_at(it, n)
         self.s.give_money(price)
-        log(f"venduto {loot.name(it['entry'])} x{n} per {price} rame")
+        log(f"sold {loot.name(it['entry'])} x{n} for {price} copper")
         self.sold.append((dict(it, count=n), price))
         del self.sold[:-BUYBACK_MAX]
         self.send_buyback()
@@ -158,21 +158,21 @@ class Merchant:
     def on_buyback(self, npc, item_guid):
         i = next((i for i, (it, _) in enumerate(self.sold) if loot.item_guid(it) == item_guid), None)
         if i is None:
-            log(f"ricompra: oggetto {item_guid:x} non tra quelli venduti")
+            log(f"buy back: item {item_guid:x} not among those sold")
             self.s.send(0x312, struct.pack("<IB", BUY_FAIL, 0))
             return
         it, price = self.sold[i]
         if self.s.hero.get("money", 0) < price:
-            log(f"ricompra {loot.name(it['entry'])}: servono {price} rame")
+            log(f"buy back {loot.name(it['entry'])}: needs {price} copper")
             self.s.send(0x312, struct.pack("<IB", BUY_FAIL, 0))
             return
         if not self.s.give_item(it["entry"], it["count"]):
-            log(f"ricompra {loot.name(it['entry'])}: zaino pieno")
+            log(f"buy back {loot.name(it['entry'])}: bag full")
             self.s.send(0x312, struct.pack("<IB", BUY_FAIL, 0))
             return
         del self.sold[i]
         self.s.give_money(-price)
         self.s.send(0x312, struct.pack("<IB", BUY_OK, 0))
         self.send_buyback()
-        log(f"ricomprato {loot.name(it['entry'])} x{it['count']} per {price} rame")
+        log(f"bought back {loot.name(it['entry'])} x{it['count']} for {price} copper")
         self.s.save()

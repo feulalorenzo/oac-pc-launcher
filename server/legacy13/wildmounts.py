@@ -1,21 +1,21 @@
-"""Cavalcature selvatiche da catturare (trappole: mounts.capture).
+"""Wild mounts to catch (traps: mounts.capture).
 
-Dati del client (creature_spawns):
-  col 1 creatura, col 26 percorso (id del server originale: i punti non sono nel client), col 28..33
-  tre varianti (creatura, probabilità %): es. 35/35/30 oppure 45/45/10. Le righe senza varianti sono
-  le cavalcature speciali (Glimmermoor Rangers' Stag, Buskin Howler Lion, ...).
-  Le righe con col 26 = 0 sono le cavalcature ferme delle stalle (Aryurumoka, tutorial): restano
-  creature normali.
+Client data (creature_spawns):
+  col 1 creature, col 26 path (id of the original server: the points are not in the client), col 28..33
+  three variants (creature, chance %): e.g. 35/35/30 or 45/45/10. The rows without variants are
+  the special mounts (Glimmermoor Rangers' Stag, Buskin Howler Lion, ...).
+  The rows with col 26 = 0 are the still mounts of the stables (Aryurumoka, tutorial): they stay
+  normal creatures.
 
-Regole:
-  - per ogni mappa c'è una sola cavalcatura selvatica alla volta, in uno dei suoi punti di spawn;
-  - la variante si sceglie con le probabilità della tabella; i punti speciali escono di rado (SPECIAL);
-  - rare sono le varianti con probabilità <= RARE_WEIGHT % e i punti speciali: la loro apparizione si
-    annuncia in chat a tutti (leggendaria se l'oggetto Legame è arancione, qualità 5);
-  - cammina sempre, anche senza nessuno vicino, lungo un giro fisso attorno al suo punto di spawn
-    (i percorsi originali non ci sono: PATH_POINTS punti a PATH_RADIUS, sempre gli stessi per punto);
-  - se viene catturata (o uccisa) ne compare un'altra dopo RESPAWN secondi; se nessuno la prende,
-    dopo LIFETIME secondi se ne va e ne compare un'altra.
+Rules:
+  - on every map there is only one wild mount at a time, in one of its spawn points;
+  - the variant is chosen with the chances of the table; the special points come up rarely (SPECIAL);
+  - the variants with chance <= RARE_WEIGHT % and the special points are rare: their appearance is
+    announced in chat to everyone (legendary if the Bond item is orange, quality 5);
+  - it always walks, even with nobody near, along a fixed round about its spawn point
+    (the original paths are not there: PATH_POINTS points at PATH_RADIUS, always the same for each point);
+  - if it is caught (or killed) another one appears after RESPAWN seconds; if nobody takes it,
+    after LIFETIME seconds it leaves and another one appears.
 """
 import asyncio
 import math
@@ -30,27 +30,27 @@ import tables
 import world
 from common import log
 
-SPECIAL = 0.05          # probabilità di scegliere un punto speciale (senza varianti)
-RARE_WEIGHT = 10        # varianti al 10% (e punti speciali): rare, annunciate in chat
+SPECIAL = 0.05          # chance of choosing a special point (without variants)
+RARE_WEIGHT = 10        # 10% variants (and special points): rare, announced in chat
 WALK_SPEED = 2.2        # m/s
-PAUSE = (3, 10)         # secondi di sosta a ogni punto del giro
+PAUSE = (3, 10)         # seconds of rest at every point of the round
 PATH_POINTS = 8
 PATH_RADIUS = (12.0, 30.0)
 LIFETIME = 30 * 60
-CLAIM = 5 * 60          # dopo la cattura resta lì da raccogliere per 5 minuti
+CLAIM = 5 * 60          # after being caught it stays there to be collected for 5 minutes
 RESPAWN = 5 * 60
 TICK = 1.0
 VIEW_RADIUS = 60.0
 
 MAP_NAMES = {r[0]: next((x for x in r if isinstance(x, str)), "") for r in tables.load("map_info")[1]}
 
-# mappa -> righe di creature_spawns delle cavalcature selvatiche
+# map -> creature_spawns rows of the wild mounts
 SPAWNS = {}
 for _r in world._spawns:
     if _r[1] in mounts.PROTO_SPELL and _r[26]:
         SPAWNS.setdefault(_r[2], []).append(_r)
 WILD_IDS = {r[0] for rows in SPAWNS.values() for r in rows}
-world.SKIP_SPAWNS |= WILD_IDS      # i punti di spawn non creano più creature ferme: le gestisce questo modulo
+world.SKIP_SPAWNS |= WILD_IDS      # the spawn points no longer create still creatures: this module handles them
 
 
 def variants(row):
@@ -71,7 +71,7 @@ def name(entry):
 
 
 def path(row):
-    """Giro chiuso attorno al punto di spawn, sempre uguale per lo stesso punto."""
+    """Closed round about the spawn point, always the same for the same point."""
     rnd = random.Random(row[0])
     x0, y0, z0 = row[3], row[4], row[5]
     start = rnd.uniform(0, 2 * math.pi)
@@ -84,21 +84,21 @@ def path(row):
 
 
 class Wild:
-    """La cavalcatura selvatica attiva di una mappa."""
+    """The active wild mount of a map."""
 
     def __init__(self, row, entry):
         r = list(row)
         r[1] = entry
         self.cr = world.Creature(r)
-        self.cr.temp = True             # morta non ricompare da sola (combat.corpse)
+        self.cr.temp = True             # once dead it does not come back by itself (combat.corpse)
         self.cr.wild = True
         self.row = row
         self.path = path(row)
-        self.i = 0                       # punto verso cui cammina
+        self.i = 0                       # point it is walking to
         self.src = self.cr.pos
         self.t0 = time.time()
-        self.t1 = self.t0 + random.uniform(*PAUSE)   # parte dopo una sosta
-        self.seg = 0                     # numero del tratto (per mandarlo una volta a sessione)
+        self.t1 = self.t0 + random.uniform(*PAUSE)   # starts after a rest
+        self.seg = 0                     # number of the stretch (to send it once per session)
         self.sent = {}
         self.born = time.time()
 
@@ -106,10 +106,10 @@ class Wild:
         return self.path[self.i]
 
     def update(self, now):
-        """Posizione interpolata; al punto d'arrivo sosta e poi passa al successivo."""
+        """Interpolated position; at the arrival point it rests and then goes on to the next."""
         cr = self.cr
         if cr.hp < cr.max_hp or self.captured:
-            return                       # ferita (la gestisce il combattimento) o catturata
+            return                       # wounded (combat handles it) or caught
         if self.moving:
             dx, dy, dz = (self.dest()[k] - self.src[k] for k in range(3))
             dist = math.sqrt(dx * dx + dz * dz) or 0.001
@@ -129,8 +129,8 @@ class Wild:
     captured = 0
 
 
-ACTIVE = {}          # mappa -> Wild
-NEXT = {}            # mappa -> quando far comparire la prossima
+ACTIVE = {}          # map -> Wild
+NEXT = {}            # map -> when the next one appears
 _sessions = lambda: []   # noqa: E731
 
 
@@ -159,15 +159,15 @@ def pick(map_id):
 
 def spawn(map_id, want=None):
     row, entry, rare = pick(map_id)
-    if want:                     # prove: una cavalcatura precisa (dove può comparire)
+    if want:                     # tests: a given mount (where it can appear)
         for r in SPAWNS[map_id]:
             for e, wgt in variants(r):
                 if e == want:
                     row, entry, rare = r, e, not r[28] or wgt <= RARE_WEIGHT
     w = ACTIVE[map_id] = Wild(row, entry)
     q = quality(entry)
-    log(f"cavalcature: su {MAP_NAMES.get(map_id)} ({map_id}) è comparsa {name(entry)} (qualità {q}{', rara' if rare else ''}) "
-        f"al punto {row[0]} {tuple(round(x) for x in row[3:6])}")
+    log(f"mounts: on {MAP_NAMES.get(map_id)} ({map_id}) {name(entry)} has appeared (quality {q}{', rare' if rare else ''}) "
+        f"at point {row[0]} {tuple(round(x) for x in row[3:6])}")
     if rare:
         text = (f"A rare mount has appeared in {MAP_NAMES.get(map_id, 'the world')}: {name(entry)}!" if q < 5
                 else f"A legendary mount has appeared in {MAP_NAMES.get(map_id, 'the world')}: {name(entry)}!")
@@ -179,7 +179,7 @@ def spawn(map_id, want=None):
 
 
 def remove(map_id, why):
-    """Toglie la cavalcatura attiva da tutti i client e programma la prossima."""
+    """Removes the active mount from all the clients and schedules the next one."""
     w = ACTIVE.pop(map_id, None)
     NEXT[map_id] = time.time() + RESPAWN
     if w is None:
@@ -188,16 +188,16 @@ def remove(map_id, why):
     for s in _sessions():
         lt = getattr(s, "loot", {})
         if lt.get(w.cr.guid, {}).get("capture"):
-            lt.pop(w.cr.guid, None)          # bottino della cattura non raccolto: si perde
+            lt.pop(w.cr.guid, None)          # loot of the catch not collected: it is lost
         crs = getattr(s, "creatures", None)
         if crs is not None and crs.pop(w.cr.guid, None) is not None and w.cr.guid not in lt:
             s.send(0x10c, struct.pack("<Q", w.cr.guid))
-    log(f"cavalcature: {name(w.cr.entry)} su {map_id} {why}; la prossima tra {RESPAWN} s")
+    log(f"mounts: {name(w.cr.entry)} on {map_id} {why}; the next one in {RESPAWN} s")
 
 
 def on_captured(cr):
-    """Catturata: si ferma dov'è e resta lì da raccogliere (solo chi l'ha catturata ha il bottino)
-    per CLAIM secondi, poi sparisce."""
+    """Caught: it stops where it is and stays there to be collected (only whoever caught it has the loot)
+    for CLAIM seconds, then it disappears."""
     w = ACTIVE.get(cr.map)
     if w is None or w.cr is not cr:
         return
@@ -205,13 +205,13 @@ def on_captured(cr):
     w.moving = False
     for s in _sessions():
         if cr.guid in getattr(s, "creatures", {}):
-            s.send(*combat.move_packet(cr.guid, cr.pos, WALK_SPEED))    # si ferma
-            s.send(0x106, combat.status(cr.guid, cr.level, 0, cr.max_hp))   # vita 0: si accascia
+            s.send(*combat.move_packet(cr.guid, cr.pos, WALK_SPEED))    # it stops
+            s.send(0x106, combat.status(cr.guid, cr.level, 0, cr.max_hp))   # life 0: it slumps
             s.send(0x204, struct.pack("<Q", cr.guid))
 
 
 def on_claimed(cr):
-    remove(cr.map, "raccolta")
+    remove(cr.map, "collected")
 
 
 async def run(get_sessions):
@@ -232,14 +232,14 @@ async def run(get_sessions):
                 if w.cr.dead:
                     ACTIVE.pop(m, None)
                     NEXT[m] = now + RESPAWN
-                    log(f"cavalcature: {name(w.cr.entry)} su {m} uccisa; la prossima tra {RESPAWN} s")
+                    log(f"mounts: {name(w.cr.entry)} on {m} killed; the next one in {RESPAWN} s")
                     continue
                 if w.captured:
                     if now - w.captured > CLAIM:
-                        remove(m, "catturata ma non raccolta in tempo")
+                        remove(m, "caught but not collected in time")
                     continue
                 if now - w.born > LIFETIME and w.cr.hp >= w.cr.max_hp:
-                    remove(m, "se n'è andata")
+                    remove(m, "has left")
                     continue
                 w.update(now)
                 for s in _sessions():
@@ -248,4 +248,4 @@ async def run(get_sessions):
                         if w.moving:
                             s.send(*combat.move_packet(w.cr.guid, w.dest(), WALK_SPEED))
         except Exception as e:  # noqa: BLE001
-            log(f"errore cavalcature selvatiche: {e!r}")
+            log(f"wild mounts error: {e!r}")

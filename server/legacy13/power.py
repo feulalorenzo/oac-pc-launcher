@@ -1,14 +1,14 @@
-"""Risorsa delle abilità dell'eroe: rabbia (guerriero), mana (mago, monaco), energia (ranger).
+"""Resource of the hero's abilities: rage (warrior), mana (mage, monk), energy (ranger).
 
-character_class col 1 = tipo di risorsa della classe (1 mana, 2 rabbia, 3 energia); spell_new col 40 =
-risorsa che l'abilità consuma, col 41 = quanto. Il client mostra la barra a destra del ritratto con i
-campi 10/11 dell'eroe (attuale/massimo) e ne sceglie il colore dalla classe.
+character_class col 1 = kind of resource of the class (1 mana, 2 rage, 3 energy); spell_new col 40 =
+resource the ability uses, col 41 = how much. The client shows the bar on the right of the portrait with
+hero fields 10/11 (current/maximum) and chooses its colour from the class.
 
-Regole nostre (nel client non ci sono tabelle):
-  mana     massimo 150 + 35 x livello; si rigenera del 4% al secondo in combattimento, 10% fuori
-  rabbia   massimo 100, parte da 0; +8 a ogni colpo dato, +4 a ogni colpo preso; fuori dal
-           combattimento cala di 3 al secondo
-  energia  massimo 100, +10 al secondo
+Our rules (there are no tables in the client):
+  mana     maximum 150 + 35 x level; regenerates 4% per second in combat, 10% outside
+  rage     maximum 100, starts from 0; +8 for every hit given, +4 for every hit taken; out of
+           combat it drops by 3 per second
+  energy   maximum 100, +10 per second
 """
 import asyncio
 
@@ -16,7 +16,7 @@ import tables
 from common import log
 
 MANA, RAGE, ENERGY = 1, 2, 3
-NAMES = {MANA: "mana", RAGE: "rabbia", ENERGY: "energia"}
+NAMES = {MANA: "mana", RAGE: "rage", ENERGY: "energy"}
 FIELD, FIELD_MAX = 10, 11
 CLASS_POWER = {r[0]: r[1] for r in tables.load("character_class")[1]}
 
@@ -33,7 +33,7 @@ def max_of(c):
 
 
 def start_value(c):
-    """All'ingresso nel mondo: rabbia vuota, il resto pieno."""
+    """On entering the world: rage empty, the rest full."""
     return 0 if kind_of(c) == RAGE else max_of(c)
 
 
@@ -101,7 +101,7 @@ class Power:
         except asyncio.CancelledError:
             pass
         except Exception as e:  # noqa: BLE001
-            log(f"errore risorsa: {e!r}")
+            log(f"resource error: {e!r}")
 
     def stop(self):
         self.task.cancel()

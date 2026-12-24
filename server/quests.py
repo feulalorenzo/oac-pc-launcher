@@ -1,36 +1,36 @@
-"""Quest e NPC (client 4.2.5), tabelle quests, creature_quest_starter, creature_quest_finisher.
+"""Quests and NPCs (client 4.2.5), tables quests, creature_quest_starter, creature_quest_finisher.
 
-Pacchetti (libGame 4.2.5; tra parentesi il numero 1.3):
-  C->S 0x443 QUEST_STATUS   u64 creatura: il client chiede l'icona sopra la testa (0x500)
-  C->S 0x138 (attacco) su un NPC amico: il server apre il dialogo
-  S->C 0x455 QUEST_GET_QUEST  finestra di dialogo (0x555ddc -> 0x2f63a4), come 0x50b della 1.3: u64 npc,
-        u32 quest, u32, u32, u32 tipo; tipi 4..8: u32 x 3 id testo (il 4 aggiunge un u32 testo);
-        poi 24 u32, u32 denaro, 4 liste di oggetti (u32 n + n x (u64, dati oggetto))
-  C->S 0x446 QUEST_ACCEPT     u64 npc, u32 quest (pulsante Accept) (0x502)
-  S->C 0x456 QUEST_ACCEPT     (0x2f6f8c) u32 quest, u32 posizione nel registro (0-11), voce del registro
-        (0x331640, come la 1.3), u32 n, u64 npc, n x (u32, u32) (0x50c)
-  S->C 0x455 tipi 9..12 (ricompensa): u32 titolo, u32 testo, u32, poi la stessa coda dell'offerta
+Packets (libGame 4.2.5; the 1.3 number in brackets):
+  C->S 0x443 QUEST_STATUS   u64 creature: the client asks for the icon over its head (0x500)
+  C->S 0x138 (attack) on a friendly NPC: the server opens the dialog
+  S->C 0x455 QUEST_GET_QUEST  dialog window (0x555ddc -> 0x2f63a4), like 0x50b in 1.3: u64 npc,
+        u32 quest, u32, u32, u32 kind; kinds 4..8: u32 x 3 text ids (4 adds a u32 text);
+        then 24 u32, u32 money, 4 item lists (u32 n + n x (u64, item data))
+  C->S 0x446 QUEST_ACCEPT     u64 npc, u32 quest (Accept button) (0x502)
+  S->C 0x456 QUEST_ACCEPT     (0x2f6f8c) u32 quest, u32 place in the log (0-11), log entry
+        (0x331640, as in 1.3), u32 n, u64 npc, n x (u32, u32) (0x50c)
+  S->C 0x455 kinds 9..12 (reward): u32 title, u32 text, u32, then the same tail as the offer
   S->C 0x458 QUEST_COMPLETE   (0x2f72e4) u32 quest, u32 n, u64 npc, n x (u32, u32) (0x50e)
-  S->C 0x44c QUEST_UPDATE_KILL u32 quest, u32 obiettivo, u32 conteggio (0x332094 -> voce +0x10 + i*4) (0x512)
-  S->C 0x454 QUEST_STATUS   u8 n, n x (u64 creatura, u32 stato) (0x555cdc -> vtable+0x318 = 0x2fef5c,
-        stato a +0x12c; icone 0x2fe82c): 1/2 livello troppo basso, 4 in corso, 5 disponibile speciale,
-        6 verde, 7 normale, 8 rossa; 9 da consegnare speciale, 10 verde, 11 normale, 12 rossa (0x50a)
-  S->C 0x44d QUEST_UPDATE_LOOT u32 quest, u32 obiettivo, u32 conteggio, u8 (voce +0x20) (0x513)
-  S->C 0x44f QUEST_CAN_FINISH u32 quest (0x3321ac: voce +0xa = 1, suono 0x34) (0x515)
-  S->C 0x44b QUEST_DROP       u32 posizione nel registro (0x2d6ecc: 0..11), u32 quest (0x5560e4) (0x511)
-  S->C 0x450 / 0x451          u32 tipo 0x12, u32 proto: oggetto a terra utile / non piu' utile alle quest
+  S->C 0x44c QUEST_UPDATE_KILL u32 quest, u32 objective, u32 count (0x332094 -> entry +0x10 + i*4) (0x512)
+  S->C 0x454 QUEST_STATUS   u8 n, n x (u64 creature, u32 state) (0x555cdc -> vtable+0x318 = 0x2fef5c,
+        state at +0x12c; icons 0x2fe82c): 1/2 level too low, 4 in progress, 5 available special,
+        6 green, 7 normal, 8 red; 9 to hand in special, 10 green, 11 normal, 12 red (0x50a)
+  S->C 0x44d QUEST_UPDATE_LOOT u32 quest, u32 objective, u32 count, u8 (entry +0x20) (0x513)
+  S->C 0x44f QUEST_CAN_FINISH u32 quest (0x3321ac: entry +0xa = 1, sound 0x34) (0x515)
+  S->C 0x44b QUEST_DROP       u32 place in the log (0x2d6ecc: 0..11), u32 quest (0x5560e4) (0x511)
+  S->C 0x450 / 0x451          u32 kind 0x12, u32 proto: ground object useful / no longer useful to the quests
                               (0x2d7c6c / 0x2d7da0) (0x516 / 0x517)
-  C->S 0x444 GET_QUESTS       u64 npc: il client lo manda da solo dopo Accept (0x2f722c) e dopo la
-                              consegna (0x2f7520): rispondo con la quest seguente dell'NPC, se c'e' (0x501)
-  C->S 0x447 FINISH           u64 npc, u32 quest, u32 ricompensa scelta (0x2f61b0) (0x503)
-  C->S 0x448 DROP             u32, u32 (posizione e quest, dalla finestra delle quest 0x64784c / 0x649248) (0x504)
-Le colonne di quests.tbl sono quelle della 1.3 (4 livello minimo, 8 classi, 16 seguente, 122 precedente),
-salvo gli obiettivi: la posizione i del registro (0..3) ha le creature 43+4i..46+4i (fino a 4
-alternative) con il numero di uccisioni in 63+i, e l'oggetto 35+i con la quantita' in 39+i. Se una
-posizione ha sia creature sia oggetto, le creature sono quelle che lasciano l'oggetto (es. 1401: 10
-x oggetto 11124 dalla creatura 4976, uccisioni richieste 0). Ricompense: 75..80 a scelta (quantita'
-81..86), 87..90 fisse (91..94), 108 rame, 109 esperienza. Controllate con la wiki (Bear Meat 585:
-6 Bear Meat, 65 argento; Clear the Graveyard 599: 1 Anhil + 6 + 6, una di 3 armature, 87 argento).
+  C->S 0x444 GET_QUESTS       u64 npc: the client sends it by itself after Accept (0x2f722c) and after the
+                              hand-in (0x2f7520): the answer is the NPC's next quest, if there is one (0x501)
+  C->S 0x447 FINISH           u64 npc, u32 quest, u32 chosen reward (0x2f61b0) (0x503)
+  C->S 0x448 DROP             u32, u32 (place and quest, from the quest window 0x64784c / 0x649248) (0x504)
+The columns of quests.tbl are those of 1.3 (4 minimum level, 8 classes, 16 next, 122 previous),
+except the objectives: place i of the log (0..3) has the creatures 43+4i..46+4i (up to 4
+alternatives) with the number of kills in 63+i, and the item 35+i with its quantity in 39+i. If a
+place has both creatures and an item, the creatures are those that drop the item (e.g. 1401: 10
+x item 11124 from creature 4976, kills required 0). Rewards: 75..80 to choose from (quantities
+81..86), 87..90 fixed (91..94), 108 copper, 109 experience. Checked against the wiki (Bear Meat 585:
+6 Bear Meat, 65 silver; Clear the Graveyard 599: 1 Anhil + 6 + 6, one of 3 armours, 87 silver).
 """
 import random
 import struct

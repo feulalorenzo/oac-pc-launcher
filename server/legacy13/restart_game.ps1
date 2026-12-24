@@ -1,4 +1,4 @@
-# Uso interno durante lo sviluppo: chiude e riapre il client salvando il suo output di debug.
+# Internal use during development: closes and reopens the client, saving its debug output.
 Get-Process OrderAndChaos -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 1
 $logDir = "D:\Games\Order & Chaos\myserver\logs"

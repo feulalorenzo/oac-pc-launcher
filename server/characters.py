@@ -1,6 +1,6 @@
-"""Personaggi salvati in data/characters.json (lista di dizionari, uno per personaggio).
+"""Characters saved in data/characters.json (a list of dictionaries, one per character).
 
-Campi: id, account (uid del proprietario), name, kind (classe), race, sex, looks, level, creation.
+Fields: id, account (uid of the owner), name, kind (class), race, sex, looks, level, creation.
 """
 import datetime
 import json
@@ -70,7 +70,7 @@ def delete(uid, cid):
 
 
 def update(cid, **fields):
-    """Aggiorna e salva i campi di un personaggio (es. posizione)."""
+    """Updates and saves the fields of a character (e.g. its position)."""
     with _lock:
         chars = _load()
         for c in chars:

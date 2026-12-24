@@ -1,8 +1,8 @@
-"""Certificato TLS del server locale, generato al primo avvio (solo libreria standard).
+"""TLS certificate of the local server, generated at the first start (standard library only).
 
-Il client non verifica i certificati: basta un certificato autofirmato qualsiasi per *.gameloft.com.
-Generarlo qui evita di pubblicare chiavi private nel repository: ogni installazione ha la sua.
-Scrive certs/web.key (RSA PKCS#1) e certs/web_chain.crt (certificato autofirmato), in PEM.
+The client does not check certificates: any self-signed certificate for *.gameloft.com will do.
+Generating it here avoids publishing private keys in the repository: every installation has its own.
+Writes certs/web.key (RSA PKCS#1) and certs/web_chain.crt (self-signed certificate), as PEM.
 """
 import base64
 import datetime
@@ -142,7 +142,7 @@ def self_signed_cert(key, cn, dns_names, days=3650):
 
 
 def ensure(cert_path, key_path):
-    """Crea chiave e certificato se mancano."""
+    """Creates key and certificate if they are missing."""
     if os.path.exists(cert_path) and os.path.exists(key_path):
         return False
     os.makedirs(os.path.dirname(cert_path), exist_ok=True)

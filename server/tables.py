@@ -1,12 +1,12 @@
-"""Tabelle del gioco lette direttamente dall'OBB del client (nessun file del gioco nel repo).
+"""Game tables read straight from the client's OBB (no game files in the repo).
 
-main.*.obb e' uno zip con tables.bin, a sua volta uno zip di file .tbl (LZMA) le cui intestazioni
-locali hanno la firma "GBMP" al posto di "PK\\3\\4". Ogni .tbl e' in formato FTABLE:
-  0x00 "FTABLE\\0\\0", u32 0x100000, u32 righe, u32 colonne, u32 offset elenco id, u32 offset tipi,
-  u32 offset dati, u32 dimensione riga, u32 dimensione file; tipi: una lettera per colonna
-  (u = u32, i = s32, k = u32, f = float, c = u8, h = u16, s = stringa: u32 offset + u16 lunghezza).
+main.*.obb is a zip with tables.bin, itself a zip of .tbl files (LZMA) whose local headers
+have the signature "GBMP" instead of "PK\\3\\4". Each .tbl is in FTABLE format:
+  0x00 "FTABLE\\0\\0", u32 0x100000, u32 rows, u32 columns, u32 offset of the id list, u32 offset of the types,
+  u32 offset of the data, u32 row size, u32 file size; types: one letter per column
+  (u = u32, i = s32, k = u32, f = float, c = u8, h = u16, s = string: u32 offset + u16 length).
 
-L'OBB si cerca in $OAC_OBB, poi in ../gamedata/ (pacchetto) e ../build/linux/gamedata/ (sviluppo).
+The OBB is searched in $OAC_OBB, then in ../gamedata/ (package) and ../build/linux/gamedata/ (development).
 """
 import glob
 import io
@@ -37,7 +37,7 @@ def _tables_zip():
     if _zip is None:
         obb = find_obb()
         if obb is None:
-            raise FileNotFoundError("OBB del gioco non trovato (imposta OAC_OBB)")
+            raise FileNotFoundError("game OBB not found (set OAC_OBB)")
         with zipfile.ZipFile(obb) as z:
             data = z.read("tables.bin")
         _zip = zipfile.ZipFile(io.BytesIO(data.replace(b"GBMP", b"PK\x03\x04")))
@@ -45,7 +45,7 @@ def _tables_zip():
 
 
 def parse(data):
-    assert data[:6] == b"FTABLE", "non e' una tabella FTABLE"
+    assert data[:6] == b"FTABLE", "not an FTABLE table"
     rows, cols, ids_off, types_off, data_off, row_size = struct.unpack_from("<6I", data, 12)
     types = data[types_off:types_off + cols].decode("ascii")
     out = []
@@ -66,7 +66,7 @@ def parse(data):
 
 
 def load(name):
-    """(tipi, righe) della tabella tables/<name>.tbl."""
+    """(types, rows) of the table tables/<name>.tbl."""
     if name not in _cache:
         _cache[name] = parse(_tables_zip().read(f"tables/{name}.tbl"))
     return _cache[name]

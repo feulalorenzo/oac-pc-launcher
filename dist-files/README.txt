@@ -21,6 +21,25 @@ ACCOUNTS: type any name and password on the login screen and press Login; the
 account is created on first login (server/data/accounts.json).
 To use another server, copy gamedata/hosts.txt.example to gamedata/hosts.txt.
 
-CONTROLS: the mouse acts as a finger (click = tap, drag = swipe); WASD or the
-arrow keys move the hero; the keyboard types into text fields (Enter confirms).
-DEBUG: OAC_VERBOSE=1 (full log; on Windows oac.log), OAC_DESKTOP_GL=1, OAC_NETLOG=1.
+PLAYING WITH FRIENDS
+One person hosts the server; the others connect to that PC.
+  - Host: create the file server/listen.txt with the address of your PC on the
+    network you share (for example the VPN one), or 0.0.0.0 to accept connections
+    from any network. Without this file the server only answers its own PC. The
+    host's game must stay open: the server closes with it.
+  - The others: copy gamedata/hosts.txt.example to gamedata/hosts.txt, remove the #
+    from the last four lines and write the host's address in place of 127.0.0.1.
+  - Ports used (TCP): 8080, 8443, 9001, 9002, 20001.
+  - Over the internet a VPN between friends is the better choice: part of the game's
+    traffic is not encrypted and anyone who reaches the server can create an account.
+
+CONTROLS
+The mouse acts as a finger: click = tap, drag = swipe. WASD or the arrow keys move
+the hero (the mouse stays free to turn the camera). The keyboard types into the
+game's text fields (Enter confirms).
+
+DEBUG (environment variables)
+  OAC_VERBOSE=1      full log (Windows: oac.log next to oac.exe)
+  OAC_DESKTOP_GL=1   force desktop OpenGL instead of OpenGL ES
+  OAC_NETLOG=1       log network connections
+Saves and settings are in gamedata/ (data/, sdcard/, prefs.txt).

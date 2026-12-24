@@ -1,15 +1,15 @@
-"""Server lobby (GLXComponentFaceBookLobby), TCP in chiaro sulla porta 9002.
+"""Lobby server (GLXComponentFaceBookLobby), plain TCP on port 9002.
 
-Formato di un pacchetto (tutti i numeri sono big-endian):
-    u16 lunghezza (byte che seguono questo campo)
+Packet format (all numbers are big-endian):
+    u16 length (bytes that follow this field)
     u16 0
-    u16 comando     richieste 0x12xx, risposte 0x21xx (0x1203 -> 0x2103)
+    u16 command     requests 0x12xx, answers 0x21xx (0x1203 -> 0x2103)
     u32 0
-    campi TLV:  u16 lunghezza del campo (inclusi i 5 byte di testa) | u16 chiave | u8 tipo | valore
-        tipo 6 = stringa (byte grezzi), 3 = int32, 2 = u16, 1 = u8, 0 = contenitore di altri campi
-La chiave 0xff00 (int32) e' il codice d'errore delle risposte: 0 = successo.
+    TLV fields:  u16 length of the field (with its 5 header bytes) | u16 key | u8 type | value
+        type 6 = string (raw bytes), 3 = int32, 2 = u16, 1 = u8, 0 = container of other fields
+Key 0xff00 (int32) is the error code of the answers: 0 = success.
 
-All'apertura della connessione il client manda 8 byte di saluto (0d + 7 byte), poi il login.
+When the connection opens the client sends 8 greeting bytes (0d + 7 bytes), then the login.
 """
 import asyncio
 import struct
@@ -19,11 +19,11 @@ from common import hexdump, log
 
 T_CONT, T_U8, T_U16, T_I32, T_STR = 0, 1, 2, 3, 6
 
-# Indirizzo del game server consegnato con JoinRoomSuccess.
+# Address of the game server handed over with JoinRoomSuccess.
 GAME_HOST = "127.0.0.1"
 GAME_PORT = 9001
 ROOM_ID = 1
-# Questa lobby (deve coincidere con getlobbyinfo del sito web).
+# This lobby (it must match getlobbyinfo of the web site).
 LOBBY_HOST = "127.0.0.1"
 LOBBY_PORT = 9002
 
@@ -33,15 +33,15 @@ CMD_NAMES = {
     0x120b: "REQ_120B", 0x120c: "ROOM_LIST_BY_FILTER",
 }
 
-# Risposte (dalla tabella del client, 0x1407a36b0):
-#   2103 login  2104 logout  2105 keepalive  2106 join room (indirizzo GS)  2107 rejoin
+# Answers (from the client's table, 0x1407a36b0):
+#   2103 login  2104 logout  2105 keepalive  2106 join room (GS address)  2107 rejoin
 #   2108 leave room  2109 locate friends  210a search by name  210b search relay room
-#   210c push GS maintenance  210d push nuovo indirizzo lobby  210e manutenzione lobby
-#   210f push kickout  2111 push message  2112 lista stanze per filtro
+#   210c push GS maintenance  210d push new lobby address  210e lobby maintenance
+#   210f push kickout  2111 push message  2112 room list by filter
 RESPONSE_OF = {0x1203: 0x2103, 0x1204: 0x2104, 0x1205: 0x2105, 0x1206: 0x2106,
                0x1207: 0x2107, 0x1208: 0x2108, 0x1209: 0x2109, 0x120c: 0x2112}
 
-# Stanze ("tunnel") di un mondo. Ognuna porta al game server locale.
+# Rooms ("tunnels") of a world. Each one leads to the local game server.
 ROOMS = [{"id": ROOM_ID, "name": "Tunnel 1"}]
 
 
@@ -54,13 +54,13 @@ def tlv(key, typ, value):
         raw = struct.pack(">H", value)
     elif typ == T_U8:
         raw = struct.pack(">B", value)
-    else:  # contenitore: value e' gia' una sequenza di campi codificati
+    else:  # container: value is already a sequence of encoded fields
         raw = b"".join(value)
     return struct.pack(">HHB", 5 + len(raw), key, typ) + raw
 
 
 def parse_tlvs(data):
-    """Restituisce una lista di (chiave, tipo, valore) senza interpretare i contenitori."""
+    """Returns a list of (key, type, value) without interpreting the containers."""
     out, i = [], 0
     while i + 5 <= len(data):
         n, key, typ = struct.unpack_from(">HHB", data, i)
@@ -105,7 +105,7 @@ class LobbyClient:
 
     async def run(self):
         peer = self.w.get_extra_info("peername")
-        log(f"LOBBY connessione da {peer}")
+        log(f"LOBBY connection from {peer}")
         buf = b""
         greeted = False
         try:
@@ -117,7 +117,7 @@ class LobbyClient:
                 if not greeted:
                     if len(buf) < 8:
                         continue
-                    log(f"LOBBY saluto: {buf[:8].hex(' ')}")
+                    log(f"LOBBY greeting: {buf[:8].hex(' ')}")
                     buf, greeted = buf[8:], True
                 while len(buf) >= 2:
                     n = struct.unpack_from(">H", buf)[0]
@@ -127,51 +127,51 @@ class LobbyClient:
                     self.handle(pkt)
                 await self.w.drain()
         except Exception as e:  # noqa: BLE001
-            log(f"LOBBY fine connessione: {e!r}")
+            log(f"LOBBY connection ended: {e!r}")
         self.w.close()
 
     def handle(self, pkt):
         _, _zero, cmd, extra = struct.unpack_from(">HHHI", pkt)
         fields = parse_tlvs(pkt[10:])
         name = CMD_NAMES.get(cmd, "?")
-        log(f"LOBBY <- 0x{cmd:04x} {name} extra={extra} campi="
+        log(f"LOBBY <- 0x{cmd:04x} {name} extra={extra} fields="
             + ", ".join(f"{k:04x}:{t}={v!r}" for k, t, v in fields)
             + f"\n{hexdump(pkt)}")
         h = getattr(self, f"on_{cmd:04x}", None)
         if h is None:
-            log(f"LOBBY comando 0x{cmd:04x} non gestito: rispondo con successo generico")
+            log(f"LOBBY command 0x{cmd:04x} not handled: answering with a generic success")
             if cmd in RESPONSE_OF:
                 self.send(ok(RESPONSE_OF[cmd]))
             return
         h({k: v for k, _t, v in fields})
 
-    # 0x1203 login: 0300=uid, 0301=ggi, 010d=versione, 030e=sid
+    # 0x1203 login: 0300=uid, 0301=ggi, 010d=version, 030e=sid
     def on_1203(self, f):
         self.uid = f.get(0x0300)
         acc = accounts.by_uid(self.uid) if self.uid else None
-        log(f"LOBBY login uid={self.uid} account={'trovato' if acc else 'sconosciuto'}")
+        log(f"LOBBY login uid={self.uid} account={'found' if acc else 'unknown'}")
         self.send(ok(0x2103))
 
     def on_1205(self, f):
         self.send(ok(0x2105))
 
-    # 0x120c lista stanze: 0213=prefisso nome ("Tunnel "), 0211=inizio, 0212=quante.
-    # Risposta 0x2112, letta come GLBlockTree (gestore 0x1407739c0): 0213 filtro, 0214 totale,
-    # 0200 contenitore della lista che racchiude un contenitore 0201 per stanza:
-    #   0202 id, 0210 nome, 0003 indirizzo lobby, 0001 porta lobby, 0203 nome tunnel, 020b/020c u8, 0205/0206/0207 int32
-    # (il client cerca le stanze successive alla prima con la chiave 020e: per ora ne basta una)
-    # Nota: il percorso DataPacket (0x140775a90 / 0x14079dd70) nel client non viene mai usato.
+    # 0x120c room list: 0213=name prefix ("Tunnel "), 0211=start, 0212=how many.
+    # Answer 0x2112, read as a GLBlockTree (handler 0x1407739c0): 0213 filter, 0214 total,
+    # 0200 container of the list, holding one 0201 container per room:
+    #   0202 id, 0210 name, 0003 lobby address, 0001 lobby port, 0203 tunnel name, 020b/020c u8, 0205/0206/0207 int32
+    # (the client looks for the rooms after the first with key 020e: one is enough for now)
+    # Note: the DataPacket path (0x140775a90 / 0x14079dd70) is never used in the client.
     def on_120c(self, f):
         rooms = []
         for r in ROOMS:
             rooms.append(tlv(0x0201, T_CONT, [
                 tlv(0x0202, T_I32, r["id"]),
                 tlv(0x0210, T_STR, r["name"]),
-                # indirizzo della lobby che gestisce la stanza: se diverso da quella corrente il client
-                # fa logout e si ricollega li' ("cross-lobby"). Indichiamo questa stessa lobby.
+                # address of the lobby that manages the room: if it is not the current one the client
+                # logs out and connects there again ("cross-lobby"). We give this same lobby.
                 tlv(0x0003, T_STR, LOBBY_HOST),
                 tlv(0x0001, T_U16, LOBBY_PORT),
-                tlv(0x0203, T_STR, r["name"]),  # nome del tunnel usato dal client (inizia con "Tunnel ")
+                tlv(0x0203, T_STR, r["name"]),  # tunnel name used by the client (starts with "Tunnel ")
                 tlv(0x020b, T_U8, 0),
                 tlv(0x020c, T_U8, 0),
                 tlv(0x0205, T_I32, 0),
@@ -180,12 +180,12 @@ class LobbyClient:
             ]))
         self.send(ok(0x2112, tlv(0x0213, T_STR, f.get(0x0213, "")), tlv(0x0214, T_I32, len(ROOMS)), tlv(0x0200, T_CONT, rooms)))
 
-    # 0x1206 join room -> 0x2106 con l'indirizzo del game server
+    # 0x1206 join room -> 0x2106 with the address of the game server
     def on_1206(self, f):
         self.send(ok(0x2106, tlv(0x0003, T_STR, GAME_HOST), tlv(0x0101, T_U16, GAME_PORT)))
 
-    # 0x1208 uscita dalla stanza (tornando alla scelta del server): il client aspetta 0x2108,
-    # senza risposta dopo 30 s mostra "Request timed out (error id=30002)"
+    # 0x1208 leave the room (back to the server choice): the client waits for 0x2108,
+    # without an answer after 30 s it shows "Request timed out (error id=30002)"
     def on_1208(self, f):
         self.send(ok(0x2108))
 
@@ -195,5 +195,5 @@ class LobbyClient:
 
 async def start_lobby(port):
     srv = await asyncio.start_server(lambda r, w: LobbyClient(r, w).run(), "127.0.0.1", port)
-    log(f"lobby in ascolto su :{port}")
+    log(f"lobby listening on :{port}")
     return srv

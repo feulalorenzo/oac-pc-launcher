@@ -1,11 +1,11 @@
-"""Vecchi servizi web XPlayer di Gameloft ("gllive"), gli stessi del client 1.3.
+"""Gameloft's old XPlayer web services ("gllive"), the same as the 1.3 client's.
 
-Il client 4.2.5 li usa ancora:
-  - <gllive>/ServerConfig.php           (f=1: configurazione / controllo versione)
-  - <gllive>/GenericXPlayer_v1.php      (funzioni XPlayer numerate: login, file, notizie, ...)
-  - <gllive>/iphone_subscription_player.php?action=...   (lobby / personaggi / messaggi, JSON)
-<gllive> e' https://gllive.gameloft.com/ope oppure https://gllive-asa.gameloft.com/ope.
-I parametri XPlayer arrivano in b=<blob> (glblob) come testo 'f|<funzione>|chiave|valore|...'.
+The 4.2.5 client still uses them:
+  - <gllive>/ServerConfig.php           (f=1: configuration / version check)
+  - <gllive>/GenericXPlayer_v1.php      (numbered XPlayer functions: login, files, news, ...)
+  - <gllive>/iphone_subscription_player.php?action=...   (lobby / characters / messages, JSON)
+<gllive> is https://gllive.gameloft.com/ope or https://gllive-asa.gameloft.com/ope.
+The XPlayer parameters arrive in b=<blob> (glblob) as text 'f|<function>|key|value|...'.
 """
 import datetime
 import json
@@ -21,7 +21,7 @@ GGI = "26110"
 
 
 def xp_ok(func, pairs=()):
-    """Risposta di successo XPlayer: f|<func>|r|s|chiave|valore|..."""
+    """XPlayer success answer: f|<func>|r|s|key|value|..."""
     return response(200, f"f|{func}|r|s|" + "".join(f"{k}|{v}|" for k, v in pairs))
 
 
@@ -55,7 +55,7 @@ def xpfunc(n):
     return deco
 
 
-# File di patch serviti al client ("<versione>_<nome>"): nessun aggiornamento.
+# Patch files served to the client ("<version>_<name>"): no updates.
 PATCH_FILES = {"data_ver.bin": struct.pack("<I", 0), "patch_list.bin": struct.pack("<I", 0)}
 
 
@@ -68,7 +68,7 @@ def patch_file(name):
 def xp_login(req, fields):
     acc = accounts.login(fields.get("u", ""), fields.get("p", ""))
     if acc is None:
-        log(f"LOGIN rifiutato per {fields.get('u')!r}: password errata")
+        log(f"LOGIN refused for {fields.get('u')!r}: wrong password")
         return xp_err(15, 3)
     log(f"LOGIN ok: {acc['name']} uid={acc['uid']}")
     return xp_ok(15, [("u", acc["uid"]), ("t", 1), ("un", acc["name"]), ("n", acc["name"]),
@@ -85,9 +85,9 @@ def xp_get_file_info(req, fields):
     name = fields.get("p", "")
     data = patch_file(name)
     if data is None:
-        log(f"XPLAYER file sconosciuto richiesto: {name}")
+        log(f"XPLAYER unknown file requested: {name}")
         return xp_err(123)
-    # URL completo: il client lo usa cosi' com'e' (anche come riga di richiesta HTTP)
+    # Full URL: the client uses it as it is (also as the HTTP request line)
     return response(200, f"f|123|r|s|{len(data)}|https://{req.host.split(':')[0]}/ope/patch/{name}")
 
 
@@ -98,10 +98,10 @@ def xp_check_file(req, fields):
 
 @xpfunc(81)
 def xp_get_user_info(req, fields):
-    """GLXPlayerUser::sendGetUserInfo (f=81, u=<uid>). Il parser (libGame 0xe951bc) legge 14 coppie
-    chiave|valore e usa solo i valori, in quest'ordine: stringa (32), stringa (32), stringa (128), bool,
-    stringa, stringa, stringa, numero (double), stringa, stringa, bool, stringa, int64, int.
-    Una risposta vuota lascia i campi NULL e il client va in crash (strlen); un errore mostra un popup vuoto."""
+    """GLXPlayerUser::sendGetUserInfo (f=81, u=<uid>). The parser (libGame 0xe951bc) reads 14
+    key|value pairs and uses only the values, in this order: string (32), string (32), string (128), bool,
+    string, string, string, number (double), string, string, bool, string, int64, int.
+    An empty answer leaves the fields NULL and the client crashes (strlen); an error shows an empty popup."""
     acc = accounts.by_uid(fields.get("u", ""))
     uid = str(acc["uid"]) if acc else fields.get("u", "0")
     name = acc["name"] if acc else uid
@@ -111,8 +111,8 @@ def xp_get_user_info(req, fields):
 
 @xpfunc(204)
 def xp_204(req, fields):
-    # Chiesta all'avvio con i=0 y=1 nid=0 l=EN u=<id dispositivo>: probabilmente notizie/messaggi.
-    # Nessun dato: successo vuoto.
+    # Requested at start with i=0 y=1 nid=0 l=EN u=<device id>: probably news/messages.
+    # No data: empty success.
     return xp_ok(204)
 
 
@@ -128,12 +128,12 @@ def webapi(name):
 
 @webapi("verifytoken")
 def api_verify_token(req):
-    """Dopo il login Janus il gioco manda qui il token e riceve gli id e i token per lobby/OSP.
-    Campi letti dal client: status ("0" = ok), msg, uuid, id, osptoken, osptoken_valid_minutes, lobbytoken."""
+    """After the Janus login the game sends its token here and gets the ids and tokens for lobby/OSP.
+    Fields read by the client: status ("0" = ok), msg, uuid, id, osptoken, osptoken_valid_minutes, lobbytoken."""
     import services
     info = services.TOKENS.get(req.arg("token"))
     if not info or "uid" not in info:
-        log(f"WEBAPI verifytoken: token sconosciuto {req.arg('token')!r}")
+        log(f"WEBAPI verifytoken: unknown token {req.arg('token')!r}")
         return {"status": "1", "msg": "invalid token"}
     acc = accounts.by_uid(info["uid"])
     if acc is None:
@@ -148,8 +148,8 @@ def api_messages(req):
     return {"status": "0", "msg": "", "messages": []}
 
 
-# La quinta classe (Knight) si sceglie solo se max_user_chars_level >= 70 (libGame 0x3c1f60):
-# con True e' sempre disponibile.
+# The fifth class (Knight) can be chosen only if max_user_chars_level >= 70 (libGame 0x3c1f60):
+# with True it is always available.
 UNLOCK_ALL_CLASSES = True
 
 
@@ -217,7 +217,7 @@ def gllive(req):
         h = XPLAYER_FUNCS.get(f)
         if h:
             return h(req, fields)
-        log(f"XPLAYER funzione {f} non ancora implementata")
+        log(f"XPLAYER function {f} not implemented yet")
         return xp_err(f)
     if page == "iphone_subscription_player.php":
         action = req.arg("action")
@@ -226,12 +226,12 @@ def gllive(req):
         h = WEBAPI_ACTIONS.get(action)
         if h:
             return response(200, h(req))
-        log(f"WEBAPI azione {action!r} non ancora implementata")
+        log(f"WEBAPI action {action!r} not implemented yet")
         return response(404, "not found")
     data = patch_file(page)
     if data is not None:
         return response(200, data, "application/octet-stream")
-    log(f"GLLIVE pagina sconosciuta {req.path}")
+    log(f"GLLIVE unknown page {req.path}")
     return response(404, "not found")
 
 

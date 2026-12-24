@@ -1,6 +1,6 @@
-"""Legge la memoria del client senza fermarlo.
-Uso: python mem.py EXPR [n]   EXPR: indirizzo come nel file exe (base 0x140000000), con
-  [x] = leggi puntatore, +off; es. "[[0x140af8280]+0x260]+0x218"  n = byte da mostrare (default 64)"""
+"""Reads the client's memory without stopping it.
+Usage: python mem.py EXPR [n]   EXPR: address as in the exe file (base 0x140000000), with
+  [x] = read pointer, +off; e.g. "[[0x140af8280]+0x260]+0x218"  n = bytes to show (default 64)"""
 import ctypes, ctypes.wintypes as W, sys, re, struct
 k = ctypes.WinDLL("kernel32", use_last_error=True)
 ps = ctypes.WinDLL("psapi")
@@ -16,7 +16,7 @@ ps.EnumProcessModulesEx(h, mods, ctypes.sizeof(mods), ctypes.byref(need), 3)
 base = mods[0] or IMAGE
 def rd(a, n):
     b = ctypes.create_string_buffer(n); got = ctypes.c_size_t()
-    if not k.ReadProcessMemory(h, ctypes.c_void_p(a), b, n, ctypes.byref(got)): raise OSError(f"lettura {a:x} fallita")
+    if not k.ReadProcessMemory(h, ctypes.c_void_p(a), b, n, ctypes.byref(got)): raise OSError(f"reading {a:x} failed")
     return b.raw
 def q(a): return struct.unpack("<Q", rd(a, 8))[0]
 def ev(e):

@@ -1,24 +1,24 @@
-"""Morte e resurrezione dell'eroe.
+"""Death and revival of the hero.
 
-Pacchetti (ricavati da OrderAndChaos.exe e provati in gioco):
-  S->C 0x106 UPDATE_OBJECT_STATUS con vita 0   l'eroe cade, i pulsanti delle abilità diventano rossi;
-                                 dopo ~5 s il client apre la finestra "You are dead! You lost N Copper"
-                                 con "Revive here for N Hero Emblem(s)!" e "Revive from cemetery"
-  C->S 0x603 (vuoto)             "Revive from cemetery" (0x14010ffe0, chiamato da 0x1402b2ce7)
-  C->S 0xa02 (0x1400f9400)       "Revive here": il client lo manda solo se ha abbastanza emblemi
-                                 (0x1402b2bef: valuta 8 >= costo, altrimenti messaggio 0x106e). Questa
-                                 versione della finestra (stato 4, costo da 0x054) si apre solo se
-                                 l'ultimo che ha colpito l'eroe (+0x8850, dai colpi 0x206) è una
-                                 creatura (0x14008a410 -> 0x1400723a0 cerca il suo creature_proto).
-  C->S 0x04a u32 2               pulsante verde dell'altra versione (morte senza uccisore: costo 0,
-                                 0x1402b28f0): la trattiamo come "Revive here"
-  S->C 0x054 (0x1400f8d40)       u8, u8, u8, u32, u32, u32 costo in emblemi della resurrezione sul posto
-                                 (globale 0x140d1d424, mostrato nella finestra)
-  S->C 0x105 OBJECT_REVIVE       u64 unità: l'eroe si rialza
-Cimiteri: map_graveyard.tbl (id, x, altezza, z, orientamento, ?, mappa, ?): si va al più vicino sulla
-stessa mappa (se la mappa non ne ha, si risorge sul posto).
-Regole nostre: niente rame perso (la finestra dice "You lost 0 Copper"); al cimitero si torna con
-metà della vita, sul posto con tutta.
+Packets (worked out from OrderAndChaos.exe and tried in the game):
+  S->C 0x106 UPDATE_OBJECT_STATUS with life 0   the hero falls, the ability buttons turn red;
+                                 after ~5 s the client opens the window "You are dead! You lost N Copper"
+                                 with "Revive here for N Hero Emblem(s)!" and "Revive from cemetery"
+  C->S 0x603 (empty)             "Revive from cemetery" (0x14010ffe0, called by 0x1402b2ce7)
+  C->S 0xa02 (0x1400f9400)       "Revive here": the client sends it only with enough emblems
+                                 (0x1402b2bef: currency 8 >= cost, otherwise message 0x106e). This
+                                 version of the window (state 4, cost from 0x054) opens only if
+                                 the last one to hit the hero (+0x8850, from the 0x206 hits) is a
+                                 creature (0x14008a410 -> 0x1400723a0 looks for its creature_proto).
+  C->S 0x04a u32 2               green button of the other version (death without a killer: cost 0,
+                                 0x1402b28f0): we treat it as "Revive here"
+  S->C 0x054 (0x1400f8d40)       u8, u8, u8, u32, u32, u32 cost in emblems of the revival on the spot
+                                 (global 0x140d1d424, shown in the window)
+  S->C 0x105 OBJECT_REVIVE       u64 unit: the hero gets up again
+Graveyards: map_graveyard.tbl (id, x, height, z, orientation, ?, map, ?): the hero goes to the nearest
+one on the same map (if the map has none, the revival is on the spot).
+Our rules: no copper lost (the window says "You lost 0 Copper"); at the graveyard the hero comes back
+with half of the life, on the spot with all of it.
 """
 import math
 import struct
@@ -48,8 +48,8 @@ def nearest_graveyard(map_id, pos):
 
 
 def reopen(s):
-    """La finestra si è chiusa senza resurrezione: rialza e rifà cadere l'eroe, così il client la
-    riapre."""
+    """The window closed without a revival: makes the hero get up and fall again, so the client
+    reopens it."""
     s.send(0x105, struct.pack("<Q", s.hero_guid))
     s.combat.hero_died()
 
@@ -62,12 +62,12 @@ def on_cemetery(s):
     g = nearest_graveyard(c.get("map", 1), c.get("pos", [0, 0, 0]))
     hp = int(cb.hero_max() * CEMETERY_HP)
     if g is None:
-        log("resurrezione: nessun cimitero su questa mappa, sul posto")
+        log("revival: no graveyard on this map, on the spot")
         cb.revive(hp)
         return
-    log(f"resurrezione al cimitero {g[0]} ({math.dist((g[1], g[3]), (c['pos'][0], c['pos'][2])):.0f} m)")
-    # prima il viaggio, poi la resurrezione a mappa caricata (on_map_loaded): dopo 0x105 il client
-    # rimanda la vecchia posizione con un MOVE_STOP, che sovrascriverebbe quella del cimitero
+    log(f"revival at the graveyard {g[0]} ({math.dist((g[1], g[3]), (c['pos'][0], c['pos'][2])):.0f} m)")
+    # first the trip, then the revival once the map is loaded (on_map_loaded): after 0x105 the client
+    # sends the old position again with a MOVE_STOP, which would overwrite that of the graveyard
     s.revive_after_load = hp
     s.teleport.go(g[6], (g[1], g[2], g[3]), g[4])
 
@@ -84,9 +84,9 @@ def on_revive_here(s):
     if not cb.dead:
         return
     if currency.get(s.hero, currency.EMBLEMS) < REVIVE_HERE_EMBLEMS:
-        log(f"resurrezione sul posto: servono {REVIVE_HERE_EMBLEMS} emblemi")
+        log(f"revival on the spot: {REVIVE_HERE_EMBLEMS} emblems needed")
         reopen(s)
         return
-    currency.give(s, currency.EMBLEMS, -REVIVE_HERE_EMBLEMS, "resurrezione sul posto")
+    currency.give(s, currency.EMBLEMS, -REVIVE_HERE_EMBLEMS, "revival on the spot")
     cb.revive(cb.hero_max())
     s.save()

@@ -1,4 +1,4 @@
-"""Cattura i messaggi OutputDebugString del client (come DebugView) e li salva in logs/client_debug.log.
+"""Captures the client's OutputDebugString messages (like DebugView) and saves them in logs/client_debug.log.
 
 Uso:  python tools/debuglog.py
 """
@@ -45,11 +45,11 @@ def main():
     mapping = k32.CreateFileMappingW(wt.HANDLE(-1), None, 4, 0, 4096, "DBWIN_BUFFER")
     view = k32.MapViewOfFile(mapping, 4, 0, 0, 4096)
     if not (ready and data and view):
-        print("impossibile aprire il buffer DBWIN (forse e' aperto DebugView?)", ctypes.get_last_error())
+        print("cannot open the DBWIN buffer (is DebugView open?)", ctypes.get_last_error())
         sys.exit(1)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     f = open(OUT, "a", encoding="utf-8")
-    print("cattura debug attiva ->", OUT, flush=True)
+    print("debug capture active ->", OUT, flush=True)
     k32.SetEvent(ready)
     while True:
         if k32.WaitForSingleObject(data, 1000) != 0:

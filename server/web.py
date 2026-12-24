@@ -1,11 +1,11 @@
-"""Parte web del server privato per il client Android 4.2.5.
+"""Web part of the private server for the Android client 4.2.5.
 
-Il client parla HTTP/HTTPS con diversi servizi Gameloft (eve, gllive, janus/auth, pandora, ...).
-Con gamedata/hosts.txt del launcher tutti i *.gameloft.com puntano a 127.0.0.1 e le porte
-80/443 vengono rimappate su HTTP_PORT/HTTPS_PORT (niente root necessario).
+The client speaks HTTP/HTTPS with several Gameloft services (eve, gllive, janus/auth, pandora, ...).
+With the launcher's gamedata/hosts.txt every *.gameloft.com points to 127.0.0.1 and ports
+80/443 are remapped to HTTP_PORT/HTTPS_PORT (no root needed).
 
-Ogni richiesta viene registrata nel log: quelle non ancora gestite rispondono 404 e si
-implementano una per una.
+Every request is written to the log: those not handled yet answer 404 and are
+implemented one by one.
 """
 import asyncio
 import json
@@ -18,11 +18,11 @@ from common import CERT, KEY, LISTEN, hexdump, log
 
 HTTP_PORT = 8080
 HTTPS_PORT = 8443
-EXTRA_HTTP_PORTS = [20001]  # eve.gameloft.com:20001 (configurazione)
+EXTRA_HTTP_PORTS = [20001]  # eve.gameloft.com:20001 (configuration)
 
-ROUTES = {}      # path esatto -> fn(req)
-HOST_DISPATCH = None  # fn(req) -> gestore o None (servizi Gaia instradati per nome host)
-PREFIXES = []    # (prefisso, fn)
+ROUTES = {}      # exact path -> fn(req)
+HOST_DISPATCH = None  # fn(req) -> handler or None (Gaia services routed by host name)
+PREFIXES = []    # (prefix, fn)
 
 
 def route(path):
@@ -117,12 +117,12 @@ TLS_CTX = None
 
 
 async def handle_https(reader, writer, port):
-    """TLS fatto a mano (start_tls) per poter registrare gli errori di handshake."""
+    """TLS done by hand (start_tls) so that handshake errors can be logged."""
     peer = writer.get_extra_info("peername")
     try:
         await asyncio.wait_for(writer.start_tls(TLS_CTX), 15)
     except Exception as e:  # noqa: BLE001
-        log(f"WEB https:{port} {peer}: handshake TLS fallito ({e!r})")
+        log(f"WEB https:{port} {peer}: TLS handshake failed ({e!r})")
         try:
             writer.close()
         except Exception:  # noqa: BLE001
@@ -138,19 +138,19 @@ async def handle_http(reader, writer, scheme, port):
             raw = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 30)
         except asyncio.IncompleteReadError as e:
             if e.partial:
-                log(f"WEB {scheme}:{port} {peer}: richiesta troncata {e.partial[:200]!r}")
+                log(f"WEB {scheme}:{port} {peer}: truncated request {e.partial[:200]!r}")
             break
         except (asyncio.TimeoutError, ConnectionError) as e:
-            log(f"WEB {scheme}:{port} {peer}: nessuna richiesta ({e!r})")
+            log(f"WEB {scheme}:{port} {peer}: no request ({e!r})")
             break
         except Exception as e:  # noqa: BLE001
-            log(f"WEB {scheme}:{port} {peer}: richiesta non valida ({e!r})")
+            log(f"WEB {scheme}:{port} {peer}: invalid request ({e!r})")
             break
         lines = raw.decode("latin1").split("\r\n")
         try:
             method, target, version = lines[0].split(" ", 2)
         except ValueError:
-            log(f"WEB {scheme}:{port}: prima riga non valida {lines[0]!r}")
+            log(f"WEB {scheme}:{port}: invalid first line {lines[0]!r}")
             break
         headers = {}
         for l in lines[1:]:
@@ -177,13 +177,13 @@ async def handle_http(reader, writer, scheme, port):
                 out = fn(req)
             except Exception as e:  # noqa: BLE001
                 import traceback
-                log(f"WEB errore nel gestore {req.path}: {e!r}\n{traceback.format_exc()}")
+                log(f"WEB error in the handler {req.path}: {e!r}\n{traceback.format_exc()}")
                 out = response(500, "error")
         else:
-            log(f"WEB *** NON GESTITA: {method} {req.host}{req.path}")
+            log(f"WEB *** NOT HANDLED: {method} {req.host}{req.path}")
             out = response(404, "not found")
         head, _, rbody = out.partition(b"\r\n\r\n")
-        log(f"WEB risposta {head.split(b'\r\n', 1)[0].decode()} body: {rbody[:1500].decode('latin1')}")
+        log(f"WEB answer {head.split(b'\r\n', 1)[0].decode()} body: {rbody[:1500].decode('latin1')}")
         writer.write(out)
         try:
             await writer.drain()
@@ -213,10 +213,10 @@ def decode_xplayer(req):
 
 
 async def start_web(host=LISTEN):
-    import services  # noqa: F401  (registra le route)
+    import services  # noqa: F401  (registers the routes)
     import certgen
     if certgen.ensure(CERT, KEY):
-        log(f"creato il certificato TLS locale in {CERT}")
+        log(f"created the local TLS certificate in {CERT}")
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(CERT, KEY)
     ctx.minimum_version = ssl.TLSVersion.TLSv1
@@ -230,5 +230,5 @@ async def start_web(host=LISTEN):
                await asyncio.start_server(lambda r, w: handle_http(r, w, "http", HTTP_PORT), host, HTTP_PORT)]
     for p in EXTRA_HTTP_PORTS:
         servers.append(await asyncio.start_server(lambda r, w, p=p: handle_http(r, w, "http", p), host, p))
-    log(f"web in ascolto su {host}: HTTPS {HTTPS_PORT}, HTTP {HTTP_PORT} {EXTRA_HTTP_PORTS}")
+    log(f"web listening on {host}: HTTPS {HTTPS_PORT}, HTTP {HTTP_PORT} {EXTRA_HTTP_PORTS}")
     return servers

@@ -1,13 +1,13 @@
-"""Abilità lette dalle tabelle del client (spell_new, spell_effect), per usarle in combattimento senza
-scriverle una per una.
+"""Abilities read from the client's tables (spell_new, spell_effect), to use them in combat without
+writing them one by one.
 
-spell_new (colonne usate): 0 id, 1 insieme di abilità (skillset), 3 nome, 6 grado, 16 tempo di lancio
-(ms), 17 ricarica (ms), 21 portata (m, 0 = mischia), 28 ricarica globale (ms), 29 abilità base della catena di gradi,
-30 bersaglio (0 se stessi/area intorno, 1 nemico, 4 alleato), 31 durata (ms), 33..37 effetti,
-40 risorsa consumata (0 = passiva, vedi power.py), 41 costo.
-spell_effect: 0 id, 5 raggio (cm, 0 = un solo bersaglio), 6 1 = aura (effetto nel tempo),
-9 valore base, 11 valore secondario (per i colpi d'arma: percentuale del danno dell'arma),
-21 quando, 22 descrizione (es. "DamageByMainhandWeapon", "Damage", "Periodic Health").
+spell_new (columns used): 0 id, 1 set of abilities (skillset), 3 name, 6 rank, 16 cast time
+(ms), 17 cooldown (ms), 21 range (m, 0 = melee), 28 global cooldown (ms), 29 base ability of the chain of ranks,
+30 target (0 oneself/area around, 1 enemy, 4 ally), 31 duration (ms), 33..37 effects,
+40 resource used (0 = passive, see power.py), 41 cost.
+spell_effect: 0 id, 5 radius (cm, 0 = a single target), 6 1 = aura (effect over time),
+9 base value, 11 secondary value (for weapon hits: percentage of the weapon's damage),
+21 when, 22 description (e.g. "DamageByMainhandWeapon", "Damage", "Periodic Health").
 """
 import tables
 
@@ -24,7 +24,7 @@ def exists(spell):
 
 def name(spell):
     r = _SPELLS.get(spell)
-    return r[3] if r else f"abilità {spell}"
+    return r[3] if r else f"ability {spell}"
 
 
 def passive(spell):
@@ -33,7 +33,7 @@ def passive(spell):
 
 
 class Info:
-    """Riassunto di cosa fa l'abilità: danno (colpo d'arma e/o magico), cura, area."""
+    """Summary of what the ability does: damage (weapon and/or magic hit), healing, area."""
 
     def __init__(self, spell):
         r = _SPELLS[spell]
@@ -41,16 +41,16 @@ class Info:
         self.target = r[30]
         self.range = r[21] or MELEE_RANGE
         self.cooldown = r[17] / 1000
-        self.cast_ms = r[16]      # tempo di lancio (0 = istantanea)
-        self.gcd = r[28] / 1000   # ricarica globale
-        self.power = r[40]        # risorsa consumata (power.py: 1 mana, 2 rabbia, 3 energia)
+        self.cast_ms = r[16]      # cast time (0 = instant)
+        self.gcd = r[28] / 1000   # global cooldown
+        self.power = r[40]        # resource used (power.py: 1 mana, 2 rage, 3 energy)
         self.cost = r[41]
-        self.weapon_pct = 0       # percentuale del danno dell'arma
+        self.weapon_pct = 0       # percentage of the weapon's damage
         self.weapon_base = 0
-        self.magic = 0            # danno magico base
-        self.dot = 0              # danno nel tempo (aura): a tick, vedi auras.py
+        self.magic = 0            # base magic damage
+        self.dot = 0              # damage over time (aura): in ticks, see auras.py
         self.heal = 0
-        self.radius = 0.0         # metri
+        self.radius = 0.0         # metres
         for e in r[33:38]:
             ef = _EFFECTS.get(e)
             if not ef:
@@ -59,7 +59,7 @@ class Info:
             if ef[5] > 0:
                 self.radius = max(self.radius, ef[5] / 100)
             if desc.startswith("DamageByOffhand"):
-                continue                      # seconda arma: per ora un'arma sola
+                continue                      # second weapon: only one weapon for now
             if desc.startswith("DamageBy"):
                 self.weapon_pct += misc or 100
                 self.weapon_base += max(base, 0)
@@ -67,12 +67,12 @@ class Info:
                 self.dot += max(base, 0)
             elif desc.startswith("Damage") and not aura:
                 self.magic += max(base, 0)
-            elif not aura and ("Health" in desc or "Heal" in desc):   # le cure nel tempo: auras.py
+            elif not aura and ("Health" in desc or "Heal" in desc):   # healing over time: auras.py
                 self.heal += max(base, 0)
 
     @property
     def direct(self):
-        """Danno subito (le abilità con solo danno nel tempo non colpiscono all'istante)."""
+        """Immediate damage (abilities with only damage over time do not hit at once)."""
         return bool(self.weapon_pct or self.magic)
 
     @property
@@ -80,10 +80,10 @@ class Info:
         return bool(self.weapon_pct or self.magic or self.dot)
 
     def damage(self, weapon_roll, level):
-        """Danno a un bersaglio: weapon_roll = tiro del danno base dell'eroe."""
+        """Damage to a target: weapon_roll = roll of the hero's base damage."""
         d = weapon_roll * self.weapon_pct / 100 * 1.6 + self.weapon_base
         if self.magic:
-            d += self.magic * (1 + 0.05 * level) + weapon_roll * 0.8   # i valori base crescono già con la fila del talento
+            d += self.magic * (1 + 0.05 * level) + weapon_roll * 0.8   # the base values already grow with the tier of the talent
         return max(1, int(d))
 
     def heal_amount(self, level):

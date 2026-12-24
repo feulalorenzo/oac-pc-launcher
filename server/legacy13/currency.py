@@ -1,19 +1,19 @@
-"""Valute diverse dal denaro.
+"""Currencies other than money.
 
-Il client conosce 9 valute (0x140080be0 legge, 0x140080c90 controlla): ognuna è un campo dell'eroe.
-  0 denaro (rame)  -> campo 54      4 -> campo 69 (punti PvP?)    8 emblemi -> campo 72
-  1, 2, 3 -> campi 55, 56, 57       6 -> campo 58 (gemme blu)     5, 7 -> nessun campo
-La finestra Bag mostra in basso gemme blu (58) ed emblemi (72) accanto a oro/argento/rame.
+The client knows 9 currencies (0x140080be0 reads, 0x140080c90 checks): each is a field of the hero.
+  0 money (copper) -> field 54      4 -> field 69 (PvP points?)   8 emblems -> field 72
+  1, 2, 3 -> fields 55, 56, 57      6 -> field 58 (blue gems)     5, 7 -> no field
+The Bag window shows blue gems (58) and emblems (72) at the bottom, next to gold/silver/copper.
 
-Dove si usano:
-  - mercanti: il tipo del programma di vendita (creature_machant_sell_program col 2) è la valuta della
-    scheda; il server la manda come "modo" della scheda in 0x315. Con modo 1..6 o 8 il client mostra
-    come prezzo items col 103 (0x14018afbd legge +0x1d4 della riga) x quantità, invece di col 8.
-    Es. i "Add_value_item" (tipo 8): One-Month Teleport Pass 29 emblemi, Riding Permit 60.
-  - storage_upgrade: gli ultimi gradini dello zaino (66, 72) costano 40 / 80 emblemi.
+Where they are used:
+  - merchants: the kind of the sell program (creature_machant_sell_program col 2) is the currency of the
+    tab; the server sends it as the tab's "mode" in 0x315. With mode 1..6 or 8 the client shows
+    as the price items col 103 (0x14018afbd reads +0x1d4 of the row) x quantity, instead of col 8.
+    E.g. the "Add_value_item" (kind 8): One-Month Teleport Pass 29 emblems, Riding Permit 60.
+  - storage_upgrade: the last steps of the bag (66, 72) cost 40 / 80 emblems.
 
-Come si guadagnano gli emblemi (il gioco li vendeva: qui una regola nostra per chi gioca da solo):
-  EMBLEMS_PER_QUEST per ogni quest completata, EMBLEM_DROP_CHANCE di trovarne 1 su ogni mostro ucciso.
+How emblems are earned (the game sold them: here it is our rule for solo players):
+  EMBLEMS_PER_QUEST for every quest completed, EMBLEM_DROP_CHANCE of finding 1 on every monster killed.
 """
 import random
 import struct
@@ -23,14 +23,14 @@ from common import log
 
 COPPER, EMBLEMS = 0, 8
 FIELDS = {0: 54, 1: 55, 2: 56, 3: 57, 4: 69, 6: 58, 8: 72}
-NAMES = {0: "rame", 6: "gemme blu", 8: "emblemi"}
+NAMES = {0: "copper", 6: "blue gems", 8: "emblems"}
 
 EMBLEMS_PER_QUEST = 2
 EMBLEM_DROP_CHANCE = 0.05
 
 
 def name(cur):
-    return NAMES.get(cur, f"valuta {cur}")
+    return NAMES.get(cur, f"currency {cur}")
 
 
 def get(c, cur):
@@ -40,30 +40,30 @@ def get(c, cur):
 
 
 def hero_fields(c):
-    """{campo: valore} delle valute diverse dal denaro, per hero_fields."""
+    """{field: value} of the currencies other than money, for hero_fields."""
     return {f: get(c, cur) for cur, f in FIELDS.items() if cur != COPPER}
 
 
 def give(s, cur, amount, why=""):
-    """Aggiunge (o toglie, se negativo) una valuta e aggiorna il client."""
+    """Adds (or removes, if negative) a currency and updates the client."""
     if cur == COPPER:
         s.give_money(amount)
         return
     if cur not in FIELDS:
-        log(f"valuta {cur}: il client non ha un campo per mostrarla")
+        log(f"currency {cur}: the client has no field to show it")
         return
     c = s.hero
     bal = c.setdefault("currency", {})
     bal[str(cur)] = bal.get(str(cur), 0) + amount
     s.send(0x10e, combat.value_update(s.hero_guid, {FIELDS[cur]: bal[str(cur)]}))
-    log(f"{name(cur)} {amount:+d}{' (' + why + ')' if why else ''}: ora {bal[str(cur)]}")
+    log(f"{name(cur)} {amount:+d}{' (' + why + ')' if why else ''}: now {bal[str(cur)]}")
 
 
 def on_quest_done(s):
     if EMBLEMS_PER_QUEST:
-        give(s, EMBLEMS, EMBLEMS_PER_QUEST, "quest completata")
+        give(s, EMBLEMS, EMBLEMS_PER_QUEST, "quest completed")
 
 
 def on_kill(s):
     if random.random() < EMBLEM_DROP_CHANCE:
-        give(s, EMBLEMS, 1, "trovato sul mostro")
+        give(s, EMBLEMS, 1, "found on the monster")

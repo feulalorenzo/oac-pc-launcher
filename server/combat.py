@@ -1,22 +1,22 @@
-"""Combattimento (client 4.2.5), prima versione: attacco automatico e abilità sul bersaglio.
+"""Combat (client 4.2.5), first version: automatic attack and abilities on the target.
 
-Pacchetti (libGame 4.2.5; tra parentesi il numero 1.3):
-  C->S 0x138 ATTACK_START       u64 bersaglio: il tocco su un mostro avvia l'attacco automatico (0x200)
-  C->S 0x247 SPELL_CAST         u32 abilità, u64 bersaglio (0x243)
-  S->C 0x13a..0x143 gestore unico 0x55534c: u64 attaccante, poi per tipo:
-       0x13a MELEE_ATTACK_START u64 bersaglio (0x202)
-       0x13d ATTACK_STOP        niente altro (0x204)
-       0x13e ATTACK_MELEE_HIT   u64 attaccante, u64 colpito, u64 colpito, u32 tipo, u32 danno,
-                                u32, u32 (0x206; tipo 7 normale, 5 critico, 0 mancato)
-  S->C 0x93  OBJECT_STATUS      u64 unità (0x20a/0x40a), poi vtable+0x2c0 (creatura 0x2f1510): u32 livello,
-                                vita, mana, vita max, mana max, u32; con vita 0 il client la fa morire
-                                (vtable+0x218: animazione die_ground) (0x106)
-  S->C 0x9d  REMOVE_OBJECT      u64 oggetto (0x554a20 -> vtable+0x98) (0x10c)
-  S->C 0x9e  VALUE_UPDATE       u64 oggetto, u32 numero bit, maschera (u32 ogni 32 bit), poi un u32
-                                per ogni campo (0x55b014 -> vtable+0x28 = 0x3055a0; 0x10e). Campo 7 vita.
-  S->C 0x24a SPELL_START        u64 lanciatore, u32 abilità, u32 ms, u32, bersaglio (0x246), see castfx.py
-  S->C 0x24b SPELL_GO           u64 lanciatore, u32 abilità, u32, f32, bersaglio, u8 (0x247)
-       bersaglio (0x33afc0): u32 0, u64 guid, 3f posizione
+Packets (libGame 4.2.5; the 1.3 number in brackets):
+  C->S 0x138 ATTACK_START       u64 target: tapping a monster starts the automatic attack (0x200)
+  C->S 0x247 SPELL_CAST         u32 ability, u64 target (0x243)
+  S->C 0x13a..0x143 single handler 0x55534c: u64 attacker, then by kind:
+       0x13a MELEE_ATTACK_START u64 target (0x202)
+       0x13d ATTACK_STOP        nothing else (0x204)
+       0x13e ATTACK_MELEE_HIT   u64 attacker, u64 victim, u64 victim, u32 kind, u32 damage,
+                                u32, u32 (0x206; kind 7 normal, 5 critical, 0 missed)
+  S->C 0x93  OBJECT_STATUS      u64 unit (0x20a/0x40a), then vtable+0x2c0 (creature 0x2f1510): u32 level,
+                                life, mana, max life, max mana, u32; with life 0 the client makes it die
+                                (vtable+0x218: animation die_ground) (0x106)
+  S->C 0x9d  REMOVE_OBJECT      u64 object (0x554a20 -> vtable+0x98) (0x10c)
+  S->C 0x9e  VALUE_UPDATE       u64 object, u32 number of bits, mask (one u32 every 32 bits), then a u32
+                                for each field (0x55b014 -> vtable+0x28 = 0x3055a0; 0x10e). Field 7 is life.
+  S->C 0x24a SPELL_START        u64 caster, u32 ability, u32 ms, u32, target (0x246), see castfx.py
+  S->C 0x24b SPELL_GO           u64 caster, u32 ability, u32, f32, target, u8 (0x247)
+       target (0x33afc0): u32 0, u64 guid, 3f position
 """
 import asyncio
 import os
@@ -35,7 +35,7 @@ import stats
 import talents
 from common import log
 
-SWING_S = 2.0       # cadenza dell'attacco automatico
+SWING_S = 2.0       # pace of the automatic attack
 MELEE_RANGE = 4.0
 HIT_NORMAL, HIT_CRIT, HIT_DODGE = 7, 5, 1   # 1.3: 0 missed, 1 dodged, 2 parried
 CORPSE_S, RESPAWN_S = 15, 20
@@ -60,7 +60,7 @@ HP, MAXHP = 7, 8
 
 
 def value_update(guid, fields):
-    """fields: {indice campo: valore u32}"""
+    """fields: {field index: u32 value}"""
     n = max(fields) + 1
     mask = [0] * ((n + 31) // 32)
     for i in fields:
@@ -77,7 +77,7 @@ def target_struct(guid, pos):
     return struct.pack("<IQ3f", 0, guid, *pos)
 
 
-# campi dell'eroe: 3 livello; esperienza e soglia come nella 1.3 (52/53) spostati di uno dal 32 in poi
+# hero fields: 3 level; experience and threshold as in 1.3 (52/53), shifted by one from 32 on
 LEVEL, XP, XP_NEXT = 3, 57, 58   # seen on the Attributes page (1.3: 52, 53)
 MAX_LEVEL = 75
 # experience to the next level: Order & Chaos wiki, "Experience" (levels 1..69); the wiki stops at 70,
@@ -303,7 +303,7 @@ class Combat:
         self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), dmg, crit), quiet=True)
         self.power.on_hit_taken()
         self.set_hp(self.hp - dmg)
-        log(f"GS {cr.guid:#x} colpisce l'eroe: {dmg} (vita {self.hp}/{self.max_hp})")
+        log(f"GS {cr.guid:#x} hits the hero: {dmg} (life {self.hp}/{self.max_hp})")
         if self.dead:
             self.hero_died(cr)
         else:
@@ -334,7 +334,7 @@ class Combat:
         self.auras.spawn(wake())
 
     def hero_died(self, killer):
-        log(f"GS l'eroe e' morto (ucciso da {killer.guid:#x})")
+        log(f"GS the hero is dead (killed by {killer.guid:#x})")
         lost = min(death_cost(self.hero.get("level", 1)), self.hero.get("money", 0))
         if lost:
             import loot
@@ -352,7 +352,7 @@ class Combat:
         self.s.send(UNIT_REVIVE, struct.pack("<Q", self.hero_guid()))
         self.set_hp(self.hero["hp"])
         self.power.reset()
-        log(f"GS l'eroe risorge ({self.hp}/{self.max_hp})")
+        log(f"GS the hero comes back to life ({self.hp}/{self.max_hp})")
 
     @property
     def hero(self):
@@ -389,7 +389,7 @@ class Combat:
         """Seconds between two hits, with the haste levels of the buffs."""
         return SWING_S * 100 / (100 + stats.flat(self.mods(), "haste_lv") * stats.LEVEL_PCT)
 
-    # ------------------------------------------------------------------ attacco automatico
+    # ------------------------------------------------------------------ automatic attack
     def start_auto(self, guid):
         cr = self.creature(guid)
         if cr is None or cr.hp <= 0 or self.dead:
@@ -426,14 +426,14 @@ class Combat:
         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
         self.power.on_hit_dealt()
         self.s.send(0x93, status(cr))
-        log(f"GS colpo a {cr.guid:#x}: {dmg} (vita {cr.hp}/{cr.max_hp})")
+        log(f"GS hit on {cr.guid:#x}: {dmg} (life {cr.hp}/{cr.max_hp})")
         if cr.hp <= 0:
             self.kill(cr)
         else:
             self.provoke(cr)
 
     def kill(self, cr):
-        log(f"GS creatura {cr.guid:#x} morta")
+        log(f"GS creature {cr.guid:#x} dead")
         cr.dead = True
         if self.target == cr.guid:
             self.stop_auto()
@@ -459,7 +459,7 @@ class Combat:
         self.give_xp(round(xp * part))
 
     async def corpse(self, cr, stay=CORPSE_S):
-        """Il cadavere resta stay secondi, poi sparisce; dopo RESPAWN_S il mostro ricompare."""
+        """The corpse stays for `stay` seconds, then disappears; after RESPAWN_S the monster comes back."""
         try:
             await asyncio.sleep(stay)
             import players
@@ -470,9 +470,9 @@ class Combat:
             cr.hp, cr.dead = cr.max_hp, False
             cr.pos = cr.home
             players.appear(cr)
-            log(f"GS creatura {cr.guid:#x} ricomparsa")
+            log(f"GS creature {cr.guid:#x} is back")
         except Exception as e:  # noqa: BLE001
-            log(f"GS errore ricomparsa: {e!r}")
+            log(f"GS respawn error: {e!r}")
 
     def give_xp(self, amount):
         c = self.hero
@@ -489,9 +489,9 @@ class Combat:
             self.hero["hp"] = self.max_hp            # a new level fills the life bar
             self.on_stats_changed()
             self.power.on_level()
-        log(f"GS esperienza +{amount}: livello {lvl}, {xp}/{xp_next(lvl)}" + (" - LIVELLO SUPERIORE" if up else ""))
+        log(f"GS experience +{amount}: level {lvl}, {xp}/{xp_next(lvl)}" + (" - LEVEL UP" if up else ""))
 
-    # ------------------------------------------------------------------ abilità
+    # ---------------------------------------------------------------- abilities
     def nearest_enemy(self, rng=8.0):
         best, bd = None, rng * rng
         x, _, z = self.hero["pos"]

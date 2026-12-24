@@ -1,24 +1,24 @@
-"""Posta tra i personaggi (cassette della posta: oggetti statici di tipo 8).
+"""Mail between characters (mailboxes: static objects of type 8).
 
-Pacchetti (ricavati da OrderAndChaos.exe; str = u16 lunghezza + byte UTF-8):
-  C->S 0x606  u32 comando, poi:
-     0  apri la cassetta: u8 ?, u32 id personaggio                      -> 0x607 0 (elenco)
-     1  leggi: u32 id personaggio, u32 lettera                           -> 0x607 1 (contenuto)
-     2  invia: str destinatario, lettera (formato sotto; il 2° nome è ancora il destinatario)      -> 0x607 2 (u32 esito)
-     5  ritira un oggetto: u32 pers., u32 lettera, u32 id oggetto, u32 voce, u32 quantità
-                                                                        -> 0x607 5 (u32 esito, u32, u32, u32 lettera)
-     6  elimina: u32 pers., u32 lettera                                  -> 0x607 6 (u32 esito)
-     7  ritira i soldi: u32 pers., u32 lettera                           -> 0x607 7 (u32 esito, u32 lettera)
-  S->C 0x607  u32 comando, poi (0x1400cd830):
-     0/8  u32 n, n × (u32 lettera, u32 tipo, str mittente, str oggetto, u32 ?, u32 letta)
-          tipo 0 = giocatore, 1 = casa d'aste (lo 0 apre la finestra, l'8 aggiorna soltanto)
-     1    u32 esito (0x1000 = errore), lettera:
-          u32 id, u32 tipo, u32 ?, u32 id mittente, str mittente, str oggetto, str testo,
-          u32 n allegati, u32 secondi rimasti, u32 ?, u32 rame, u32 ?, u32 ?,
-          20 × u32 (nell'invio: 5..9 = posizioni nello zaino degli allegati, 0xffffffff = vuoto),
-          n × allegato: u32 1, u64 guid, dati oggetto   (oppure u32 0, u32 voce, u32 quantità)
-     Con esito 0 il client richiede da solo elenco e lettera aggiornati.
-Le lettere sono in data/mail.json e restano 30 giorni.
+Packets (worked out from OrderAndChaos.exe; str = u16 length + UTF-8 bytes):
+  C->S 0x606  u32 command, then:
+     0  open the mailbox: u8 ?, u32 character id                      -> 0x607 0 (list)
+     1  read: u32 character id, u32 letter                            -> 0x607 1 (content)
+     2  send: str recipient, letter (format below; the 2nd name is the recipient again)         -> 0x607 2 (u32 result)
+     5  take an item: u32 char., u32 letter, u32 item id, u32 entry, u32 quantity
+                                                                        -> 0x607 5 (u32 result, u32, u32, u32 letter)
+     6  delete: u32 char., u32 letter                                 -> 0x607 6 (u32 result)
+     7  take the money: u32 char., u32 letter                         -> 0x607 7 (u32 result, u32 letter)
+  S->C 0x607  u32 command, then (0x1400cd830):
+     0/8  u32 n, n × (u32 letter, u32 kind, str sender, str subject, u32 ?, u32 read)
+          kind 0 = player, 1 = auction house (0 opens the window, 8 only updates it)
+     1    u32 result (0x1000 = error), letter:
+          u32 id, u32 kind, u32 ?, u32 sender id, str sender, str subject, str text,
+          u32 n attachments, u32 seconds left, u32 ?, u32 copper, u32 ?, u32 ?,
+          20 × u32 (when sending: 5..9 = bag slots of the attachments, 0xffffffff = empty),
+          n × attachment: u32 1, u64 guid, item data   (or u32 0, u32 entry, u32 quantity)
+     With result 0 the client asks for the updated list and letter by itself.
+Letters are in data/mail.json and stay for 30 days.
 """
 import json
 import os
@@ -30,10 +30,10 @@ import loot
 from common import log
 
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "mail.json")
-DURATA = 30 * 24 * 3600
-MAX_TESTO = 500
-ERR = 0x6010           # esito generico di errore (il client mostra un avviso)
-GUID_BASE = 0x7F000000  # id degli oggetti allegati mostrati nella lettera (non si scontrano con lo zaino)
+LIFETIME = 30 * 24 * 3600
+MAX_TEXT = 500
+ERR = 0x6010           # generic error result (the client shows a notice)
+GUID_BASE = 0x7F000000  # ids of the attached items shown in the letter (they do not clash with the bag)
 
 
 def pstr(s):
@@ -74,19 +74,19 @@ def mailbox(char_id):
 
 
 def deliver(to_id, from_id, from_name, title, body, money=0, items=(), kind=0):
-    """Mette una lettera nella cassetta di to_id; avvisa il destinatario se è collegato."""
+    """Puts a letter in to_id's mailbox; tells the recipient if connected."""
     db = _load()
     _clean(db)
     m = {"id": db["next_id"], "to": to_id, "from": from_id, "from_name": from_name, "kind": kind,
          "title": title, "body": body, "money": money, "items": list(items),
-         "expires": int(time.time()) + DURATA, "read": False}
+         "expires": int(time.time()) + LIFETIME, "read": False}
     db["next_id"] += 1
     db["mails"].append(m)
     _save(db)
-    log(f"posta {m['id']}: {from_name} -> {to_id} {title!r} rame {money} oggetti {items}")
+    log(f"mail {m['id']}: {from_name} -> {to_id} {title!r} copper {money} items {items}")
     other = chat.ONLINE.get(to_id)
     if other is not None:
-        notify(other, f"Hai ricevuto una lettera da {from_name}.")
+        notify(other, f"You have received a letter from {from_name}.")
     return m
 
 
@@ -166,12 +166,12 @@ class Mail:
                 def rm(db, m):
                     db["mails"].remove(m)
                 _update(mid, rm)
-                log(f"posta {mid} eliminata da {self.s.hero['name']}")
+                log(f"mail {mid} deleted by {self.s.hero['name']}")
             self.s.send(0x607, struct.pack("<II", 6, 0))
         elif cmd == 7 and len(p) >= 12:
             self.on_take_money(struct.unpack_from("<I", p, 8)[0])
         else:
-            log(f"posta: comando {cmd} non gestito: {p.hex()}")
+            log(f"mail: command {cmd} not handled: {p.hex()}")
 
     def fail(self, cmd, text):
         notify(self.s, text)
@@ -190,22 +190,22 @@ class Mail:
             o += 24
             extra = struct.unpack_from("<20I", p, o)
         except struct.error:
-            log(f"posta: invio non valido {p.hex()}")
+            log(f"mail: invalid sending {p.hex()}")
             return
         slots = [v for v in extra[5:10] if v != 0xFFFFFFFF]
         target = _find_char(to)
         if target is None:
-            return self.fail(2, f"Non esiste nessun personaggio di nome {to}.")
+            return self.fail(2, f"There is no character named {to}.")
         if target["id"] == c["id"]:
-            return self.fail(2, "Non puoi spedire una lettera a te stesso.")
+            return self.fail(2, "You cannot send a letter to yourself.")
         if money > c.get("money", 0):
-            return self.fail(2, "Non hai abbastanza denaro.")
+            return self.fail(2, "You do not have enough money.")
         items = []
         bag = c.get("bag", [])
         for sl in slots:
             it = next((x for x in bag if x["slot"] == sl and sl in loot.bag_range(c)), None)
             if it is None:
-                return self.fail(2, "Allegato non trovato nello zaino.")
+                return self.fail(2, "Attachment not found in the bag.")
             items.append(it)
         sent = [{"entry": it["entry"], "count": it["count"]} for it in items]
         for it in items:
@@ -213,7 +213,7 @@ class Mail:
         if money:
             self.s.give_money(-money)
         self.s.save()
-        deliver(target["id"], c["id"], c["name"], title[:60] or "(senza oggetto)", body[:MAX_TESTO], money, sent)
+        deliver(target["id"], c["id"], c["name"], title[:60] or "(no subject)", body[:MAX_TEXT], money, sent)
         self.s.send(0x607, struct.pack("<II", 2, 0))
 
     def on_take_item(self, mid, item_id, entry, count):

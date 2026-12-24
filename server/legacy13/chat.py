@@ -1,21 +1,21 @@
-"""Chat tra i giocatori collegati e registro dei giocatori online.
+"""Chat between connected players and register of the players online.
 
-Pacchetti (ricavati da OrderAndChaos.exe):
-  C->S 0x400  u32 canale, u64 bersaglio, str messaggio, str nome del destinatario
-              (str = u16 lunghezza + byte UTF-8, senza 0 finale)
-              canali (pulsanti della finestra chat): 0 Speak, 1 Yell, 2 Team, 3 Guild, 5 Local, 6 Global
-  S->C 0x401  (0x14010ab10) u64 mittente, [str nome se il mittente è un giocatore 0x20a],
-              u64 destinatario, [str nome se giocatore], u32 canale (0..13), str messaggio,
-              [canali 5 e 13: str + u32; canale 6: u32]
-Regole nostre: Speak ai giocatori entro 40 m, Yell e Local a tutta la mappa, Global a tutti;
-Team e Guild (non ancora fatti) solo a sé stessi.
+Packets (worked out from OrderAndChaos.exe):
+  C->S 0x400  u32 channel, u64 target, str message, str name of the recipient
+              (str = u16 length + UTF-8 bytes, without a final 0)
+              channels (buttons of the chat window): 0 Speak, 1 Yell, 2 Team, 3 Guild, 5 Local, 6 Global
+  S->C 0x401  (0x14010ab10) u64 sender, [str name if the sender is a player 0x20a],
+              u64 recipient, [str name if a player], u32 channel (0..13), str message,
+              [channels 5 and 13: str + u32; channel 6: u32]
+Our rules: Speak to players within 40 m, Yell and Local to the whole map, Global to everyone;
+Team and Guild (not done yet) only to oneself.
 """
 import struct
 
 from common import log
 
 PLAYER_TYPE = 0x20a
-ONLINE = {}          # id personaggio -> sessione (giocatori nel mondo)
+ONLINE = {}          # character id -> session (players in the world)
 
 
 def pstr(s):
@@ -92,7 +92,7 @@ def on_chat(s, p):
     if to:
         other = by_name(to)
         if other is None:
-            s.send(0x401, struct.pack("<QQI", 0, 0, SAY) + pstr(f"{to} non è collegato."))
+            s.send(0x401, struct.pack("<QQI", 0, 0, SAY) + pstr(f"{to} is not connected."))
             return
         pkt = message(s, channel, text, other)
         other.send(0x401, pkt)

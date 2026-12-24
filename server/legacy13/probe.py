@@ -1,4 +1,4 @@
-"""Porta sonda: registra tutto cio' che il client invia (riconosce TLS e lo decifra)."""
+"""Probe port: logs everything the client sends (recognises TLS and decrypts it)."""
 import asyncio
 
 from common import hexdump, log
@@ -11,25 +11,25 @@ async def _handle(reader, writer, name):
         writer.close()
         return
     if first == b"\x16":
-        # ClientHello TLS: per ora lo segnaliamo soltanto.
+        # TLS ClientHello: for now it is only reported.
         rest = first + await reader.read(4096)
-        log(f"SONDA {name} {peer}: il client parla TLS\n{hexdump(rest[:128])}")
+        log(f"PROBE {name} {peer}: the client speaks TLS\n{hexdump(rest[:128])}")
         writer.close()
         return
     data = first
-    log(f"SONDA {name} {peer}: connessione in chiaro")
+    log(f"PROBE {name} {peer}: plain connection")
     try:
         while True:
-            log(f"SONDA {name} dati ({len(data)}B)\n{hexdump(data[:1024])}")
+            log(f"PROBE {name} data ({len(data)}B)\n{hexdump(data[:1024])}")
             data = await asyncio.wait_for(reader.read(65536), 60)
             if not data:
                 break
     except Exception as e:  # noqa: BLE001
-        log(f"SONDA {name} fine: {e!r}")
+        log(f"PROBE {name} end: {e!r}")
     writer.close()
 
 
 async def start_probe(port, name):
     srv = await asyncio.start_server(lambda r, w: _handle(r, w, name), "127.0.0.1", port)
-    log(f"sonda {name} in ascolto su :{port}")
+    log(f"probe {name} listening on :{port}")
     return srv

@@ -1,5 +1,5 @@
-"""Elenca le unità che il client conosce (mappa guid -> oggetto in [0x140af8130]+0x20) con posizione.
-Uso: python units.py [guid_hex ...]   (con guid stampa anche lo stato dell'oggetto movimento +0x5d0)"""
+"""Lists the units the client knows (map guid -> object in [0x140af8130]+0x20) with their position.
+Usage: python units.py [guid_hex ...]   (with guids it also prints the state of the movement object +0x5d0)"""
 import struct, sys
 sys.argv, args = sys.argv[:1], sys.argv[1:]
 import mem
@@ -16,5 +16,5 @@ for k, v in sorted(out):
     if args:
         m = mem.q(v + 0x5d0)
         print(f"  mover {m:x}  n={struct.unpack('<ii', mem.rd(m + 8, 8))}  dest {f(m + 0x1a0, 3)} "
-              f"moving={mem.rd(m + 0x19c, 1)[0]} modo={struct.unpack('<i', mem.rd(m + 0x1ac, 4))[0]}")
-        print(f"  punti {f(m + 0x10, 6)}")
+              f"moving={mem.rd(m + 0x19c, 1)[0]} mode={struct.unpack('<i', mem.rd(m + 0x1ac, 4))[0]}")
+        print(f"  points {f(m + 0x10, 6)}")

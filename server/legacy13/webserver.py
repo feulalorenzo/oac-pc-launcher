@@ -1,11 +1,11 @@
-"""Parte web del server privato (sostituisce *.oac-global.cn).
+"""Web part of the private server (replaces *.oac-global.cn).
 
-Il client usa HTTP/HTTPS per:
-  - download.oac-global.cn/manifest.txt   (aggiornamenti: opzionale)
-  - gllive.oac-global.cn/ope/ServerConfig.php   (config / controllo versione)
-  - gllive.oac-global.cn/ope/GenericXPlayer_v1.php   (login account, ecc.)
-  - gllive.oac-global.cn/ope/iphone_subscription_player.php   (lobby / personaggi)
-Ogni richiesta viene registrata nel log, cosi' possiamo implementarle una per una.
+The client uses HTTP/HTTPS for:
+  - download.oac-global.cn/manifest.txt   (updates: optional)
+  - gllive.oac-global.cn/ope/ServerConfig.php   (config / version check)
+  - gllive.oac-global.cn/ope/GenericXPlayer_v1.php   (account login, etc.)
+  - gllive.oac-global.cn/ope/iphone_subscription_player.php   (lobby / characters)
+Every request is written to the log, so they can be implemented one by one.
 """
 import asyncio
 import datetime
@@ -53,14 +53,14 @@ async def handle_http(reader, writer, scheme):
     try:
         raw = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 15)
     except Exception as e:
-        log(f"WEB {scheme} {peer}: richiesta incompleta ({e!r})")
+        log(f"WEB {scheme} {peer}: incomplete request ({e!r})")
         writer.close()
         return
     lines = raw.decode("latin1").split("\r\n")
     try:
         method, target, version = lines[0].split(" ", 2)
     except ValueError:
-        log(f"WEB {scheme}: prima riga non valida {lines[0]!r}")
+        log(f"WEB {scheme}: invalid first line {lines[0]!r}")
         writer.close()
         return
     headers = {}
@@ -74,13 +74,13 @@ async def handle_http(reader, writer, scheme):
         body = await reader.readexactly(n)
     req = Request(method, target, version, headers, body, scheme)
     req.xp = decode_xplayer(req)
-    quiet = "logConnectStatus" in target  # il client lo ripete di continuo: non intasare il log
+    quiet = "logConnectStatus" in target  # the client repeats it all the time: do not flood the log
     if quiet:
         pass
     elif req.xp is not None:
-        # Il blob grezzo contiene eventuali password: si registra solo la versione mascherata.
+        # The raw blob may hold passwords: only the masked version is logged.
         log(f"WEB {scheme} {method} {req.host}{req.path}\n    headers={headers}"
-            + f"\n    XPlayer decodificato: {mask_secrets(req.xp)!r}")
+            + f"\n    XPlayer decoded: {mask_secrets(req.xp)!r}")
     else:
         log(f"WEB {scheme} {method} {req.host}{target}\n    headers={headers}"
             + (f"\n    body ({len(body)}B):\n{hexdump(body[:2048])}" if body else ""))
@@ -89,7 +89,7 @@ async def handle_http(reader, writer, scheme):
         try:
             out = fn(req)
         except Exception as e:  # noqa: BLE001
-            log(f"WEB errore nel gestore {req.path}: {e!r}")
+            log(f"WEB error in the handler {req.path}: {e!r}")
             out = response(500, "error")
     elif patch_file(req.path.rstrip("|").rsplit("/", 1)[-1]) is not None:
         out = response(200, patch_file(req.path.rstrip("|").rsplit("/", 1)[-1]), "application/octet-stream")
@@ -103,7 +103,7 @@ async def handle_http(reader, writer, scheme):
             seen[typ] = st
             log(f"WEB logConnectStatus status={st} type={typ}")
     else:
-        log(f"WEB risposta {out.split(b'\r\n', 1)[0].decode()} ({len(out)}B)\n{hexdump(out[:1024])}")
+        log(f"WEB answer {out.split(b'\r\n', 1)[0].decode()} ({len(out)}B)\n{hexdump(out[:1024])}")
     writer.write(out)
     try:
         await writer.drain()
@@ -112,7 +112,7 @@ async def handle_http(reader, writer, scheme):
 
 
 def decode_xplayer(req):
-    """Decodifica il parametro b=<blob> (GET o POST) in testo 'f|n|chiave|valore|...'."""
+    """Decodes the parameter b=<blob> (GET or POST) into text 'f|n|key|value|...'."""
     blob = None
     if "b" in req.query:
         blob = req.query["b"][0]
@@ -131,7 +131,7 @@ SECRET_KEYS = {"p", "np", "vp"}
 
 
 def mask_secrets(text):
-    """Nasconde le password nei log (il campo p e' un nome file solo per f=123/124)."""
+    """Hides the passwords in the logs (field p is a file name only for f=123/124)."""
     parts = (text or "").split("|")
     func = parts[1] if len(parts) > 1 and parts[0] == "f" else ""
     for i in range(0, len(parts) - 1, 2):
@@ -147,7 +147,7 @@ def xp_fields(text):
 
 
 def xp_ok(func, pairs=()):
-    """Risposta di successo XPlayer: f|<func>|r|s|chiave|valore|..."""
+    """XPlayer success answer: f|<func>|r|s|key|value|..."""
     body = f"f|{func}|r|s|" + "".join(f"{k}|{v}|" for k, v in pairs)
     return response(200, body)
 
@@ -158,7 +158,7 @@ def xp_err(func, code=1):
 
 @route("/manifest.txt")
 def manifest(req):
-    # Manifest vuoto: nessun aggiornamento da scaricare.
+    # Empty manifest: no updates to download.
     return response(200, "")
 
 
@@ -191,7 +191,7 @@ def generic_xplayer(req):
     h = XPLAYER_FUNCS.get(f)
     if h:
         return h(req, fields)
-    log(f"XPLAYER funzione {f} non ancora implementata")
+    log(f"XPLAYER function {f} not implemented yet")
     return xp_err(f)
 
 
@@ -207,9 +207,9 @@ def xpfunc(n):
 
 import struct as _struct
 
-# File di patch serviti al client. Il gioco li chiede come "<versione>_<nome>".
-#   data_ver.bin   : u32 versione dei dati
-#   patch_list.bin : u32 numero di file da aggiornare (0 = nessun aggiornamento)
+# Patch files served to the client. The game asks for them as "<version>_<name>".
+#   data_ver.bin   : u32 version of the data
+#   patch_list.bin : u32 number of files to update (0 = no updates)
 PATCH_FILES = {
     "data_ver.bin": _struct.pack("<I", 0),
     "patch_list.bin": _struct.pack("<I", 0),
@@ -223,23 +223,23 @@ def patch_file(name):
 
 @xpfunc(123)
 def xp_get_file_info(req, fields):
-    # GLXPlayerFileDownloadMgr::SendGetFileInfo -> risposta: <dimensione>|<nome file>|
+    # GLXPlayerFileDownloadMgr::SendGetFileInfo -> answer: <size>|<file name>|
     name = fields.get("p", "")
     data = patch_file(name)
     if data is None:
-        log(f"XPLAYER file sconosciuto richiesto: {name}")
+        log(f"XPLAYER unknown file requested: {name}")
         return xp_err(123)
-    # Il secondo campo e' l'URL da cui il client scarica il file (vedi 0x140723170).
-    # Il client lo legge fino a fine testo (pipe finale inclusa) e lo usa come percorso HTTP.
+    # The second field is the URL the client downloads the file from (see 0x140723170).
+    # The client reads it to the end of the text (final pipe included) and uses it as the HTTP path.
     return response(200, f"f|123|r|s|{len(data)}|http://gllive.oac-global.cn/patch/{name}")
 
 
 @xpfunc(15)
 def xp_login(req, fields):
-    # GLXPlayerLogin (0x140725fd0): chiavi lette u, t, un, n, gct, tk, tke (minuti), sid
+    # GLXPlayerLogin (0x140725fd0): keys read u, t, un, n, gct, tk, tke (minutes), sid
     acc = accounts.login(fields.get("u", ""), fields.get("p", ""))
     if acc is None:
-        log(f"LOGIN rifiutato per {fields.get('u')!r}: password errata")
+        log(f"LOGIN refused for {fields.get('u')!r}: wrong password")
         return xp_err(15, 3)
     log(f"LOGIN ok: {acc['name']} uid={acc['uid']}")
     return xp_ok(15, [
@@ -255,7 +255,7 @@ def xp_115(req, fields):
 
 @xpfunc(124)
 def xp_check_file(req, fields):
-    # GLXPlayerFileDownloadMgr::SendCheckFile (conferma con dimensione/CRC)
+    # GLXPlayerFileDownloadMgr::SendCheckFile (confirmation with size/CRC)
     return response(200, "f|124|r|s|")
 
 
@@ -271,7 +271,7 @@ def webapi(name):
 
 @webapi("getconsumedinfo")
 def api_consumed_info(req):
-    # Parser: 0x140744df0. Tutti i campi sono opzionali e letti come stringhe.
+    # Parser: 0x140744df0. All the fields are optional and read as strings.
     return {
         "status": "0",
         "msg": "",
@@ -295,7 +295,7 @@ LOBBY_PORT = 9002
 @webapi("getusercharacter")
 def api_user_character(req):
     # Parser: 0x140743430
-    # ogni voce: vserver, time, creation, cname, vsname, vstatus, creation_room, last_login_room
+    # each entry: vserver, time, creation, cname, vsname, vstatus, creation_room, last_login_room
     import os
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "characters.json"), encoding="utf-8") as f:
@@ -311,7 +311,7 @@ def api_user_character(req):
 
 @webapi("getworldsinfo")
 def api_worlds_info(req):
-    # Parser: 0x140748a30 -> list[{id, name, load_rate, multi_lang:[{lingua: nome}]}]
+    # Parser: 0x140748a30 -> list[{id, name, load_rate, multi_lang:[{language: name}]}]
     return {"status": "0", "msg": "", "list": [
         {"id": w["id"], "name": w["name"], "load_rate": "0", "multi_lang": [{"EN": w["name"], "en": w["name"]}]}
         for w in WORLDS]}
@@ -340,7 +340,7 @@ def web_api(req):
     if h:
         body = h(req)
         return response(200, json.dumps(body), "application/json")
-    log(f"WEBAPI azione {action!r} non ancora implementata")
+    log(f"WEBAPI action {action!r} not implemented yet")
     return response(404, "not found")
 
 
@@ -349,5 +349,5 @@ async def start_web():
     ctx.load_cert_chain(CERT, KEY)
     s1 = await asyncio.start_server(lambda r, w: handle_http(r, w, "https"), "127.0.0.1", 443, ssl=ctx)
     s2 = await asyncio.start_server(lambda r, w: handle_http(r, w, "http"), "127.0.0.1", 80)
-    log("web in ascolto su :443 (HTTPS) e :80 (HTTP)")
+    log("web listening on :443 (HTTPS) and :80 (HTTP)")
     return s1, s2

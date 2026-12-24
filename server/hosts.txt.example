@@ -1,4 +1,4 @@
-# Copia in <cartella del launcher>/gamedata/hosts.txt per giocare sul server locale.
+# Copy it to <launcher folder>/gamedata/hosts.txt to play on the local server.
 *.gameloft.com 127.0.0.1
 gameloft.com 127.0.0.1
 port 80 8080

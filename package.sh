@@ -27,8 +27,8 @@ cp "$ROOT/build/linux-rel/oac" "$DIST/OaC-PC-linux-x64/oac"
 chmod +x "$DIST/OaC-PC-linux-x64/oac"
 cp "$ROOT/build/windows-rel/oac.exe" "$ROOT/build/windows-rel/SDL2.dll" "$DIST/OaC-PC-windows-x64/"
 for d in "$DIST/OaC-PC-linux-x64" "$DIST/OaC-PC-windows-x64"; do
-    cp "$ROOT/dist-files/LEGGIMI.txt" "$ROOT/dist-files/README.txt" "$d/"
-    cp "$ROOT/dist-files/hosts.txt.example" "$ROOT/dist-files/METTI-QUI-APK-E-OBB.txt" "$d/gamedata/"
+    cp "$ROOT/dist-files/README.txt" "$d/"
+    cp "$ROOT/dist-files/hosts.txt.example" "$ROOT/dist-files/PUT-APK-AND-OBB-HERE.txt" "$d/gamedata/"
 done
 cp "$ROOT/dist-files/oac.desktop" "$DIST/OaC-PC-linux-x64/"
 # bundled private server: only the files it runs (no accounts, logs or certificates: made at first start)

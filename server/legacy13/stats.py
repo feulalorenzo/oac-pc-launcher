@@ -1,19 +1,19 @@
-"""Scheda Attributi della finestra Character.
+"""Attributes tab of the Character window.
 
-  C->S 0x108 u32 eroe, u32 ...   il client chiede le statistiche (aprendo la scheda e poi ogni 0,1 s)
-  S->C 0x109 68 x u32/float      0x1400e37c0 -> 0x140082030: copiati in +0x8de8 dell'eroe
+  C->S 0x108 u32 hero, u32 ...   the client asks for the statistics (on opening the tab, then every 0.1 s)
+  S->C 0x109 68 x u32/float      0x1400e37c0 -> 0x140082030: copied to +0x8de8 of the hero
 
-Posizioni (indice = byte / 4), dalla pagina 0x14018e6b0.. e dalle schede 0x140192d10 (corpo a corpo),
-0x140194140 (distanza), 0x140195160 (magia), 0x140191630 (difesa). Le probabilità sono frazioni
-(il client moltiplica per 100), le velocità in millisecondi.
-   0 recupero mana/morale      1 recupero vita ogni 8 s
-   2 forza  3 agilità  4 resistenza  5 saggezza  6 armatura
-   7 8 9  mano principale: danno min, max, ms      12 mano secondaria presente (0 = no), 13 14 15 idem
-  19 potenza d'attacco  20 f dps    21 colpire  22 f % colpire  23 critico  24 f % critico  25 f dps totale
-  26 27 28 distanza: min, max, ms   34 potenza  35 f dps  32 f % colpire  36 critico  37 f %  38 f dps totale
-  39..44 bonus danno magico (per scuola)  45 cure  46 colpire  48 f %  47 critico  49 f %
-  50 f riduzione fisica   51 52 53 schivata/parata/blocco  55 56 57 f %  54 valore di blocco
-  58..63 resistenze   64 resilienza  65 f   66 67 ?
+Positions (index = byte / 4), from page 0x14018e6b0.. and from tabs 0x140192d10 (melee),
+0x140194140 (ranged), 0x140195160 (magic), 0x140191630 (defence). Chances are fractions
+(the client multiplies by 100), speeds are in milliseconds.
+   0 mana/morale recovery      1 life recovery every 8 s
+   2 strength  3 agility  4 stamina  5 wisdom  6 armour
+   7 8 9  main hand: min, max damage, ms      12 off hand present (0 = no), 13 14 15 same
+  19 attack power  20 f dps    21 hit  22 f % hit  23 critical  24 f % critical  25 f total dps
+  26 27 28 ranged: min, max, ms   34 power  35 f dps  32 f % hit  36 critical  37 f %  38 f total dps
+  39..44 magic damage bonus (by school)  45 healing  46 hit  48 f %  47 critical  49 f %
+  50 f physical reduction   51 52 53 dodge/parry/block  55 56 57 f %  54 block value
+  58..63 resistances   64 resilience  65 f   66 67 ?
 """
 import struct
 
@@ -22,14 +22,14 @@ import equipment
 
 FLOATS = {20, 22, 24, 25, 32, 35, 37, 38, 48, 49, 50, 55, 56, 57, 65}
 CRIT = 0.15             # combat.Combat.hit
-HIT = 1.0               # l'eroe non manca mai
+HIT = 1.0               # the hero never misses
 
 
 def values(c):
     st = equipment.stats(c)
     v = [0] * 68
     mx = combat.hero_max_hp(c)
-    v[1] = 4 * max(1, mx // 20)                  # 5% ogni 2 s fuori combattimento
+    v[1] = 4 * max(1, mx // 20)                  # 5% every 2 s out of combat
     v[2], v[3], v[4], v[5] = st[equipment.STR], st[equipment.AGI], st[equipment.STA], st[equipment.WIS]
     v[6] = st["armor"]
     lo, hi = (st["min"], st["max"]) if st["max"] else combat.UNARMED

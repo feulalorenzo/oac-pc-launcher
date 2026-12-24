@@ -1,13 +1,13 @@
-"""Servizi web Gameloft (Gaia / federazione) emulati per il client 4.2.5.
+"""Gameloft web services (Gaia / federation) emulated for the client 4.2.5.
 
-Flusso visto dal client:
-  1. eve:     GET /config/<client_id>/datacenters?country=..      -> elenco datacenter
+Flow seen from the client:
+  1. eve:     GET /config/<client_id>/datacenters?country=..      -> datacenter list
   2. eve:     GET /config/<client_id>/datacenters/<dc>/urls        -> pandora, game_portal, ...
-  3. pandora: GET /locate?service=<nome>                           -> indirizzo del servizio (testo)
+  3. pandora: GET /locate?service=<name>                           -> address of the service (text)
   4. janus:   POST /authorize                                      -> access_token
-Ogni servizio ha un suo nome host <servizio>.gaia.gameloft.com (hosts.txt lo manda qui),
-cosi' i percorsi restano quelli originali, alla radice.
-Il vecchio XPlayer (gllive: ServerConfig.php, GenericXPlayer_v1.php, ...) sta in gllive.py.
+Each service has its own host name <service>.gaia.gameloft.com (hosts.txt sends it here),
+so the paths stay the original ones, at the root.
+The old XPlayer (gllive: ServerConfig.php, GenericXPlayer_v1.php, ...) is in gllive.py.
 """
 import hashlib
 import json
@@ -30,14 +30,14 @@ def svc_host(name):
 
 
 def svc_url(name):
-    # gllive-asa: il client ci aggiunge "/GenericXPlayer_v1.php" ecc. -> deve puntare a .../ope
+    # gllive-asa: the client adds "/GenericXPlayer_v1.php" etc. to it -> it must point to .../ope
     if name.startswith("gllive"):
         return f"https://{name}.gameloft.com/ope"
     return f"https://{svc_host(name)}"
 
 
 def locate_answer(name):
-    """Risposta di pandora/locate: come i server veri, "host:porta" senza schema."""
+    """pandora/locate answer: like the real servers, "host:port" without a scheme."""
     if name.startswith("gllive"):
         return svc_url(name)
     if name == "online_connectivity":   # the client asks it in plain HTTP: port 80 (-> 8080)
@@ -91,7 +91,7 @@ def pandora(req, name, rest):
 
 
 # ------------------------------------------------------------------ janus (auth)
-# Tipi di credenziale che arrivano come "tipo:nome" + password (grant_type=password).
+# Credential types that arrive as "type:name" + password (grant_type=password).
 ACCOUNT_CREDENTIALS = ("gllive", "gamecenter", "email", "glid")
 TOKENS_FILE = os.path.join(DATA_DIR, "tokens.json")
 
@@ -139,11 +139,11 @@ def janus(req, name, rest):
         account = None
         kind, _, name = user.partition(":")
         if req.arg("grant_type") == "password" and kind in ACCOUNT_CREDENTIALS and name:
-            # Login con nome e password (pulsante "Login" del gioco): account locale,
-            # creato automaticamente al primo accesso come nel server della 1.3.
+            # Login with name and password (the game's "Login" button): local account,
+            # created automatically at the first login as in the 1.3 server.
             account = accounts.login(name, req.arg("password", ""))
             if account is None:
-                log(f"JANUS login rifiutato per {name!r}: password errata")
+                log(f"JANUS login refused for {name!r}: wrong password")
                 return response(401, {"error": "invalid_grant", "error_description": "wrong password"})
             credential = f"{kind}:{account['name']}"
             log(f"JANUS login ok: {account['name']} uid={account['uid']} scope={scope!r}")
@@ -178,7 +178,7 @@ def janus(req, name, rest):
 @service("config")
 def config_service(req, name, rest):
     if rest.startswith("configs/users/me"):
-        # Configurazione CRM del giocatore: per ora vuota (il client scrive "Config not stored" e va avanti)
+        # The player's CRM configuration: empty for now (the client writes "Config not stored" and goes on)
         return response(200, {})
     return generic_service(req, name, rest)
 
@@ -208,9 +208,9 @@ def message_service(req, name, rest):
     return generic_service(req, name, rest)
 
 
-# ------------------------------------------------------------------ resto: risposta vuota ma valida
+# -------------------------------------------------------------- the rest: empty but valid answer
 def generic_service(req, name, rest):
-    log(f"SERVIZIO {name} non ancora implementato: {req.method} /{rest}")
+    log(f"SERVICE {name} not implemented yet: {req.method} /{rest}")
     return response(200, [] if req.method == "GET" and rest.rstrip("/").endswith("s") else {})
 
 

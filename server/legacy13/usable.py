@@ -1,44 +1,44 @@
-"""Usare oggetti dello zaino (pozioni, cibo, sacchetti di emblemi, ...).
+"""Using items of the bag (potions, food, emblem bags, ...).
 
-Il client (pulsante Use del popup dell'oggetto) manda
-  C->S 0x329 u32 posizione nello zaino, u64 oggetto, u32 1, u64 bersaglio (0 = se stessi), 12 byte a 0
+The client (Use button of the item's popup) sends
+  C->S 0x329 u32 bag slot, u64 item, u32 1, u64 target (0 = oneself), 12 bytes at 0
 
-items col 58 = abilità lanciata dall'oggetto, col 59 = quando (1 = all'uso). L'abilità (spell_new,
-vedi spells.py) dice cosa fa: col 17 ricarica (ms), col 31 durata (ms), col 32 intervallo dei tick
-(ms), effetti col 33..37. spell_effect: 9 valore base, 10 valore casuale in più, 11 misc,
-22 descrizione. Effetti gestiti:
-  "Health"                   cura base + rand(0..col 10)               (pozioni)
-  "Health by PCT"            cura col 9 % della vita massima
-  "Eat" / "Periodic Health"  aura: cura col 9 ogni col 32 ms per col 31 ms; il cibo si interrompe se
-                             l'eroe si muove o combatte. "Drink" = mana nel tempo.
-                             S->C 0x252 u64 unità: si siede a mangiare; 0x253 u64 unità: si rialza
-                             (stesso gestore 0x1401179f0: evento 0x7000 con l'animazione 7 / 0x800)
-  "Mod Currency"             valuta misc + base (es. Hero Emblem, Package of Hero Emblems)
-  "Product" (Gift Bag)       il contenuto è scritto nella descrizione dell'oggetto ("Includes: ...",
-                             vedi contents); col 1 = 964 è una ricetta di spell_creation, non c'entra
-  "Modifier Attribute" / "Modify Attribute Percent" / "Modifier Attribute by PCT"  (pergamene,
-                             benedizioni) buff per col 31 ms: attributo misc (25 forza, 26 agilità,
-                             27 resistenza, 28 saggezza, 0 armatura) + base (o + base %). Salvati in
-                             hero["buffs"], contano in equipment.stats. Gli altri attributi (89
-                             resilienza, 82, 32/34/40 delle torte...) si mostrano ma non fanno niente.
-                             S->C 0x291 AURA_ADD (0x140117cd0 -> 0x1400b4960): u64 unità, u64 chi
-                               l'ha lanciata, u32 abilità, u32 ?, u32 durata rimasta (ms), u32 ?, u8 ?,
-                               u32 ? (aura +0 lanciatore, +8 abilità, +0xc, +0x20 = adesso + durata,
-                               +0x10, +0x18 byte, +0x14; con stesso lanciatore e abilità aggiorna)
-                             S->C 0x293 AURA_REMOVE (0x140117d80): u64 lanciatore, u64 unità,
-                               u32 abilità, u32 ?
-                             C->S 0x290 AURA_CANCEL u32 abilità (icona sotto il ritratto -> Cancel)
-  "Learn Spell"              insegna l'abilità misc (legami, permessi, equitazione: vedi mounts.py).
-                             Le abilità di equitazione (skillset 102) non hanno effetti: servono solo
-                             come requisito (items col 19/20) dei legami.
-  "Capture mount"            trappola sulla creatura bersaglio, base = % di riuscita (mounts.py)
-  "Teleport Spot"            pergamena di teletrasporto: dopo il lancio (col 16, 6 s, barra di lancio
-                             S->C 0x246; muoversi la interrompe con 0x24d) porta l'eroe al punto misc
-                             di teleport_spot. L'oggetto si consuma solo a teletrasporto avvenuto.
-  "Power Recover"            pozioni di mana: base punti di mana (solo per chi usa il mana)
-  "Reset Talent"             Reset Scroll: azzera i talenti (talents.on_reset)
-Gli altri (ricette, libri di sintesi, fuochi d'artificio) non sono ancora gestiti:
-l'oggetto non viene consumato.
+items col 58 = ability cast by the item, col 59 = when (1 = on use). The ability (spell_new,
+see spells.py) says what it does: col 17 cooldown (ms), col 31 duration (ms), col 32 tick interval
+(ms), effects col 33..37. spell_effect: 9 base value, 10 extra random value, 11 misc,
+22 description. Effects handled:
+  "Health"                   heals base + rand(0..col 10)              (potions)
+  "Health by PCT"            heals col 9 % of the maximum life
+  "Eat" / "Periodic Health"  aura: heals col 9 every col 32 ms for col 31 ms; food is interrupted if
+                             the hero moves or fights. "Drink" = mana over time.
+                             S->C 0x252 u64 unit: sits down to eat; 0x253 u64 unit: gets up again
+                             (same handler 0x1401179f0: event 0x7000 with animation 7 / 0x800)
+  "Mod Currency"             currency misc + base (e.g. Hero Emblem, Package of Hero Emblems)
+  "Product" (Gift Bag)       the contents are written in the item's description ("Includes: ...",
+                             see contents); col 1 = 964 is a spell_creation recipe, it has nothing to do with it
+  "Modifier Attribute" / "Modify Attribute Percent" / "Modifier Attribute by PCT"  (scrolls,
+                             blessings) buff for col 31 ms: attribute misc (25 strength, 26 agility,
+                             27 stamina, 28 wisdom, 0 armour) + base (or + base %). Saved in
+                             hero["buffs"], they count in equipment.stats. The other attributes (89
+                             resilience, 82, 32/34/40 of the cakes...) are shown but do nothing.
+                             S->C 0x291 AURA_ADD (0x140117cd0 -> 0x1400b4960): u64 unit, u64 who
+                               cast it, u32 ability, u32 ?, u32 duration left (ms), u32 ?, u8 ?,
+                               u32 ? (aura +0 caster, +8 ability, +0xc, +0x20 = now + duration,
+                               +0x10, +0x18 byte, +0x14; with the same caster and ability it updates)
+                             S->C 0x293 AURA_REMOVE (0x140117d80): u64 caster, u64 unit,
+                               u32 ability, u32 ?
+                             C->S 0x290 AURA_CANCEL u32 ability (icon under the portrait -> Cancel)
+  "Learn Spell"              teaches the ability misc (bonds, permits, riding: see mounts.py).
+                             The riding abilities (skillset 102) have no effects: they are only
+                             a requirement (items col 19/20) of the bonds.
+  "Capture mount"            trap on the target creature, base = % of success (mounts.py)
+  "Teleport Spot"            teleport scroll: after the cast (col 16, 6 s, cast bar
+                             S->C 0x246; moving interrupts it with 0x24d) takes the hero to point misc
+                             of teleport_spot. The item is used up only once the teleport has happened.
+  "Power Recover"            mana potions: base mana points (only for those who use mana)
+  "Reset Talent"             Reset Scroll: resets the talents (talents.on_reset)
+The others (recipes, synthesis books, fireworks) are not handled yet:
+the item is not used up.
 """
 import asyncio
 import random
@@ -69,9 +69,9 @@ for _e in sorted(loot.ITEMS):
 
 
 def contents(entry):
-    """Contenuto di un sacchetto dalla sua descrizione (items col 71): "Includes: Saintly Blessing
-    (Big) x 5, Morale Blessing x 5, Power Blessing x 5." -> [(voce, quantità)]. Senza descrizione
-    (es. i Gift Bag 6554..6556) si usa quella del primo oggetto con lo stesso nome."""
+    """Contents of a bag from its description (items col 71): "Includes: Saintly Blessing
+    (Big) x 5, Morale Blessing x 5, Power Blessing x 5." -> [(entry, quantity)]. Without a description
+    (e.g. Gift Bags 6554..6556) that of the first item with the same name is used."""
     text = DESC.get(loot.ITEMS[entry][71]) or ""
     if "Includes:" not in text:
         same = _BY_NAME.get(loot.name(entry))
@@ -90,48 +90,48 @@ def contents(entry):
 class Usable:
     def __init__(self, s):
         self.s = s
-        self.cooldown = {}      # abilità -> istante in cui si può riusare
-        self.over_time = None   # task della cura nel tempo (cibo)
-        self.casting = None     # pergamena di teletrasporto in lancio
+        self.cooldown = {}      # ability -> instant when it can be used again
+        self.over_time = None   # task of the healing over time (food)
+        self.casting = None     # teleport scroll being cast
         self.cast_pos = None
 
     def on_use(self, slot, item_guid, target=0):
         bag = self.s.hero.get("bag", [])
         it = next((x for x in bag if loot.item_guid(x) == item_guid), None)
         if it is None or it["slot"] < loot.BAG_FIRST:
-            log(f"usa: oggetto {item_guid:x} (posizione {slot}) non nello zaino")
+            log(f"use: item {item_guid:x} (slot {slot}) not in the bag")
             return
         row = loot.ITEMS[it["entry"]]
         spell, when = row[58], row[59]
         if not spell or when != ON_USE or spell not in SPELLS:
-            log(f"usa {loot.name(it['entry'])}: non si usa (abilità {spell}, quando {when})")
+            log(f"use {loot.name(it['entry'])}: cannot be used (ability {spell}, when {when})")
             return
         if row[16] > self.s.hero.get("level", 1):
-            log(f"usa {loot.name(it['entry'])}: serve il livello {row[16]}")
+            log(f"use {loot.name(it['entry'])}: needs level {row[16]}")
             return
-        # items col 19 / col 20: abilità che bisogna conoscere (legami: equitazione "Any one of Riding
-        # Skill I..III" o quella della razza; libri: il grado I; manuali: il mestiere, es. Primary Garment)
+        # items col 19 / col 20: abilities that must be known (bonds: riding "Any one of Riding
+        # Skill I..III" or that of the race; books: rank I; handbooks: the profession, e.g. Primary Garment)
         known = self.s.known_spells()
         need = [x for x in (row[19], row[20]) if x and x in SPELLS and x not in known]
         if need:
-            log(f"usa {loot.name(it['entry'])}: serve {', '.join(SPELLS[x][3] for x in need)}")
+            log(f"use {loot.name(it['entry'])}: needs {', '.join(SPELLS[x][3] for x in need)}")
             return
         now = time.monotonic()
         if self.cooldown.get(spell, 0) > now:
-            log(f"usa {loot.name(it['entry'])}: in ricarica ancora {self.cooldown[spell] - now:.0f} s")
+            log(f"use {loot.name(it['entry'])}: on cooldown for another {self.cooldown[spell] - now:.0f} s")
             return
         self.consumed = False
         self.target = target
         if not self.apply(spell, it):
             descs = [e[22] for e in effects(spell)]
-            log(f"usa {loot.name(it['entry'])}: abilità {spell} ({SPELLS[spell][3]}) {descs} non gestita")
+            log(f"use {loot.name(it['entry'])}: ability {spell} ({SPELLS[spell][3]}) {descs} not handled")
             return
         cd = SPELLS[spell][17] / 1000
         if cd:
             self.cooldown[spell] = now + cd
         if not self.consumed:
             self.s.take_item_at(it, 1)
-        log(f"usato {loot.name(it['entry'])} (abilità {spell} {SPELLS[spell][3]})")
+        log(f"used {loot.name(it['entry'])} (ability {spell} {SPELLS[spell][3]})")
         self.s.save()
 
     def start_teleport(self, spell, it, spot, cast_ms):
@@ -142,7 +142,7 @@ class Usable:
         x, _, z = self.s.hero.get("pos", [0, 0, 0])
         self.cast_pos = (x, z)
         self.cast_spell = spell
-        log(f"  teletrasporto verso {spot[1]} fra {cast_ms / 1000:.0f} s")
+        log(f"  teleport to {spot[1]} in {cast_ms / 1000:.0f} s")
 
         async def run():
             try:
@@ -154,7 +154,7 @@ class Usable:
             if it in self.s.hero.get("bag", []):
                 self.s.take_item_at(it, 1)
             self.s.teleport.go(spot[2], spot[3:6], spot[6])
-            log(f"teletrasportato a {spot[1]} (mappa {spot[2]})")
+            log(f"teleported to {spot[1]} (map {spot[2]})")
         self.casting = asyncio.ensure_future(run())
 
     def on_move(self):
@@ -164,11 +164,11 @@ class Usable:
                 self.casting.cancel()
                 self.casting = None
                 self.s.send(0x24d, struct.pack("<QII", self.s.hero_guid, self.cast_spell, 0))
-                log("teletrasporto interrotto (l'eroe si è mosso)")
+                log("teleport interrupted (the hero moved)")
 
     def apply(self, spell, it=None):
-        """Applica gli effetti dell'abilità all'eroe. False se nessun effetto è gestito (o se non si
-        può: es. zaino pieno per un sacchetto regalo)."""
+        """Applies the ability's effects to the hero. False if no effect is handled (or if it is not
+        possible: e.g. bag full for a gift bag)."""
         cb = self.s.combat
         r = SPELLS[spell]
         done = False
@@ -181,19 +181,19 @@ class Usable:
             if desc == "Health":
                 heal = base + random.randint(0, max(rnd, 0))
                 cb.set_hero_hp(self.s.hero.get("hp", cb.hero_max()) + heal)
-                log(f"  cura {heal}: vita {self.s.hero['hp']}/{cb.hero_max()}")
+                log(f"  heal {heal}: life {self.s.hero['hp']}/{cb.hero_max()}")
                 done = True
             elif desc.startswith("Health by PCT"):
                 heal = cb.hero_max() * base // 100
                 cb.set_hero_hp(self.s.hero.get("hp", cb.hero_max()) + heal)
-                log(f"  cura {heal} ({base}%): vita {self.s.hero['hp']}/{cb.hero_max()}")
+                log(f"  heal {heal} ({base}%): life {self.s.hero['hp']}/{cb.hero_max()}")
                 done = True
             elif desc in ("Eat", "Periodic Health"):
                 heal_tick += base
                 eat = eat or desc == "Eat"
                 done = True
             elif desc == "Drink":
-                mana_tick += base               # mana nel tempo (solo per chi usa il mana)
+                mana_tick += base               # mana over time (only for those who use mana)
                 eat = True
                 done = True
             elif desc == "Product" and it is not None:
@@ -203,13 +203,13 @@ class Usable:
                 free = sum(1 for i in loot.bag_range(self.s.hero)
                            if i not in {x["slot"] for x in self.s.hero.get("bag", [])})
                 if free + (it["count"] == 1) < len(items):
-                    log(f"  sacchetto: servono {len(items)} posti liberi nello zaino")
+                    log(f"  bag: needs {len(items)} free slots")
                     return False
-                self.s.take_item_at(it, 1)        # prima, così il suo posto si libera
+                self.s.take_item_at(it, 1)        # first, so its slot becomes free
                 self.consumed = True
                 for e, n in items:
                     self.s.give_item(e, n)
-                    log(f"  dal sacchetto: {loot.name(e)} x{n}")
+                    log(f"  from the bag: {loot.name(e)} x{n}")
                 done = True
             elif desc.startswith("Modif") and r[31] > 0 and base and "Spell" not in desc:
                 buff_mods.append((misc, base, "PCT" in desc or "Percent" in desc))
@@ -230,12 +230,12 @@ class Usable:
                 if spot is None or self.casting:
                     return False
                 self.start_teleport(spell, it, spot, r[16])
-                self.consumed = True              # si consuma all'arrivo
+                self.consumed = True              # used up on arrival
                 done = True
             elif desc.startswith("Power Recover") and not desc.startswith("Power Recover by"):
                 pw = self.s.combat.power
                 if pw.kind != 1:
-                    log("  pozione di mana: questa classe non usa il mana")
+                    log("  mana potion: this class does not use mana")
                     return False
                 gain = base + random.randint(0, max(rnd, 0))
                 pw.set(pw.cur + gain)
@@ -246,7 +246,7 @@ class Usable:
                 done = True
             elif desc.startswith("Mod Currency"):
                 if misc in currency.FIELDS:
-                    currency.give(self.s, misc, base, "oggetto usato")
+                    currency.give(self.s, misc, base, "item used")
                     done = True
         if buff_mods:
             self.add_buff(spell, r[31], buff_mods)
@@ -254,7 +254,7 @@ class Usable:
             self.start_over_time(heal_tick, r[32] or 2000, r[31] or 10000, eat, mana_tick)
         return done
 
-    # --- buff (benedizioni, pergamene) ---
+    # --- buff (blessings, scrolls) ---
 
     def aura_add(self, spell, ms_left):
         g = self.s.hero_guid
@@ -272,7 +272,7 @@ class Usable:
         c["buffs"] = buffs
         self.aura_add(spell, duration_ms)
         self.s.combat.on_stats_change()
-        log(f"  buff {SPELLS[spell][3]} per {duration_ms // 60000} min: {mods}")
+        log(f"  buff {SPELLS[spell][3]} for {duration_ms // 60000} min: {mods}")
         self.schedule_expiry()
 
     def cancel_buff(self, spell):
@@ -282,12 +282,12 @@ class Usable:
         c["buffs"] = [b for b in c["buffs"] if b["spell"] != spell]
         self.aura_remove(spell)
         self.s.combat.on_stats_change()
-        log(f"buff annullato: {SPELLS.get(spell, [0] * 4)[3]}")
+        log(f"buff cancelled: {SPELLS.get(spell, [0] * 4)[3]}")
         self.schedule_expiry()
         self.s.save()
 
     def send_auras(self):
-        """All'ingresso nel mondo: rimanda le aure dei buff ancora attivi."""
+        """On entering the world: sends again the auras of the buffs still active."""
         now = time.time()
         for b in self.s.hero.get("buffs", []):
             if b["until"] > now:
@@ -310,7 +310,7 @@ class Usable:
             c["buffs"] = [b for b in c["buffs"] if b["until"] > now]
             for b in gone:
                 self.aura_remove(b["spell"])
-                log(f"buff finito: {SPELLS.get(b['spell'], [0] * 4)[3]}")
+                log(f"buff over: {SPELLS.get(b['spell'], [0] * 4)[3]}")
             self.s.combat.on_stats_change()
         self.schedule_expiry()
 
@@ -327,18 +327,18 @@ class Usable:
         if self.over_time and not self.over_time.done():
             self.over_time.cancel()
             if why:
-                log(f"  cura nel tempo interrotta ({why})")
+                log(f"  healing over time interrupted ({why})")
         self.over_time = None
         if getattr(self, "eating", False):
             self.eating = False
             self.s.send(0x253, struct.pack("<Q", self.s.hero_guid))
 
     def on_move(self):
-        """Il cibo si mangia da fermi."""
+        """Food is eaten standing still."""
         if self.over_time and getattr(self.over_time, "eat", False):
             pos = self.s.hero.get("pos", [0, 0, 0])
             if sum((a - b) ** 2 for a, b in zip(pos, self.eat_pos)) > 1.0:
-                self.stop_over_time("l'eroe si è mosso")
+                self.stop_over_time("the hero moved")
 
     async def _over_time(self, per_tick, interval, duration, eat, mana_tick=0):
         asyncio.current_task().eat = eat
@@ -348,7 +348,7 @@ class Usable:
             for _ in range(ticks):
                 await asyncio.sleep(interval)
                 if eat and cb.in_combat():
-                    log("  cibo interrotto (combattimento)")
+                    log("  food interrupted (combat)")
                     break
                 pw = cb.power
                 if mana_tick and pw.kind == 1 and pw.cur < power.max_of(self.s.hero):

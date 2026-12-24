@@ -1,14 +1,14 @@
-"""Server privato Order & Chaos Online 4.2.5 (client Android sul launcher PC).
+"""Private Order & Chaos Online 4.2.5 server (Android client on the PC launcher).
 
-Avvio:  python3 server.py
-Il launcher lo avvia da solo (cartella server/ accanto a oac / oac.exe) e ci manda il gioco;
-per usare un altro server metti gamedata/hosts.txt (vedi hosts.txt.example).
+Start:  python3 server.py
+The launcher starts it by itself (server/ folder next to oac / oac.exe) and sends the game to it;
+to use another server put a gamedata/hosts.txt (see hosts.txt.example).
 """
 import asyncio
 import os
 import sys
 
-# il Python portatile per Windows (._pth) non aggiunge la cartella dello script a sys.path
+# the portable Python for Windows (._pth) does not add the script's folder to sys.path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import web  # noqa: E402
@@ -21,7 +21,7 @@ async def main():
     servers = await web.start_web()
     servers.append(await lobby.start_lobby(lobby.LOBBY_PORT))
     servers.append(await gs.start_gs())
-    log("server pronto")
+    log("server ready")
     await asyncio.gather(*(s.serve_forever() for s in servers))
 
 

@@ -1,7 +1,7 @@
-"""Codifica 'String2Blob' dei servizi web Gameloft XPlayer (ricavata da 0x14071aae0).
+"""'String2Blob' encoding of Gameloft's XPlayer web services (worked out from 0x14071aae0).
 
-Flusso di bit little-endian in gruppi da 6 bit, alfabeto a-z A-Z 0-9 - _ .
-Quando la lunghezza e' multipla di 3 il client aggiunge una 'a' finale.
+Little-endian bit stream in groups of 6 bits, alphabet a-z A-Z 0-9 - _ .
+When the length is a multiple of 3 the client adds a final 'a'.
 """
 ALPHA = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 REV = {c: i for i, c in enumerate(ALPHA)}

@@ -1,19 +1,19 @@
-"""Meccaniche dei boss (creature_proto col 3 >= world.BOSS_RANK). Nel client non c'è la logica dei
-mostri: ci sono solo i nomi e le animazioni delle loro abilità (spell_new, skillset 0) e le grida
-(creature_shout). Le regole qui sono nostre, costruite su quei dati:
+"""Boss mechanics (creature_proto col 3 >= world.BOSS_RANK). The client does not have the monsters'
+logic: there are only the names and animations of their abilities (spell_new, skillset 0) and the shouts
+(creature_shout). The rules here are ours, built on that data:
 
-- fasi a soglie di vita: rinforzi evocati, rabbia finale (attacca più forte e più spesso);
-- abilità a turno, ognuna con la sua ricarica:
-    cleave  colpo pesante immediato al bersaglio;
-    nova    barra di lancio, poi esplosione attorno al boss: si schiva uscendo dal raggio;
-    ground  barra di lancio, poi colpo nel punto dove stava l'eroe all'inizio: si schiva spostandosi;
-    bolt    barra di lancio, poi colpo a distanza (si evita uscendo dalla portata);
-    dot     veleno/sanguinamento sull'eroe (icona sull'eroe, danno ogni 2 s);
-- grida da creature_shout: col 6-10 all'aggressione, 11-15 alla morte, 16-20 durante lo scontro
-  (anche quando l'eroe muore); col 1-5 all'apparizione dei boss del mondo.
+- phases at life thresholds: summoned helpers, final rage (hits harder and more often);
+- abilities in turn, each with its cooldown:
+    cleave  heavy hit on the target at once;
+    nova    cast bar, then an explosion around the boss: get out of the radius to dodge it;
+    ground  cast bar, then a hit where the hero stood at the start: move to dodge it;
+    bolt    cast bar, then a ranged hit (get out of range to avoid it);
+    dot     poison/bleeding on the hero (icon on the hero, damage every 2 s);
+- shouts from creature_shout: col 6-10 on aggro, 11-15 on death, 16-20 during the fight
+  (also when the hero dies); col 1-5 when a world boss appears.
 
-I danni sono multipli dell'attacco del boss (già ridotto per il gioco da soli in world.py), non i
-valori delle tabelle (pensati per un gruppo di 5)."""
+Damage is a multiple of the boss's attack (already lowered for solo play in world.py), not the
+values of the tables (meant for a group of 5)."""
 import asyncio
 import math
 import random
@@ -25,15 +25,15 @@ import world
 from common import log
 
 YELL = 1
-ADD_HP, ADD_DMG = 0.3, 0.25   # i rinforzi sono mostri d'élite da gruppo: per il gioco da soli
-ABILITY_GAP = 6.0          # s minimi fra due abilità (in mezzo attacchi normali)
-CAST_WARN = 0.6          # s di margine in più oltre alla barra di lancio per schivare
+ADD_HP, ADD_DMG = 0.3, 0.25   # the helpers are elite group monsters: for solo play
+ABILITY_GAP = 6.0          # minimum s between two abilities (normal attacks in the middle)
+CAST_WARN = 0.6          # s of extra margin after the cast bar to dodge
 _shouts = {r[0]: r for r in tables.load("creature_shout")[1]}
 _shout_text = {r[0]: r[-1] for r in tables.load("String_ShoutContent_en")[1]}
 _cname = {r[0]: r[-1] for r in tables.load("String_Creature_en")[1]}
 
-# --- abilità --------------------------------------------------------------------------------
-# (tipo, spell per animazione/nome, moltiplicatore del danno, ricarica s, lancio ms, raggio/portata)
+# --- abilities ------------------------------------------------------------------------------
+# (kind, spell for animation/name, damage multiplier, cooldown s, cast ms, radius/range)
 def A(kind, spell, mult, cd, cast=0, radius=0.0):
     return {"kind": kind, "spell": spell, "mult": mult, "cd": cd, "cast": cast, "radius": radius}
 
@@ -51,8 +51,8 @@ GENERIC = {
 }
 ENRAGE = {0: 6572, 1: 7446, 2: 6572}                       # Bloody Fury / Fierce Rage
 
-# Boss dei dungeon con abilità scelte fra quelle che portano il loro nome o il loro tema.
-# phases: [(vita %, azione)], azioni "adds:N" (rinforzi) ed "enrage"
+# Dungeon bosses with abilities chosen among those that carry their name or their theme.
+# phases: [(life %, action)], actions "adds:N" (helpers) and "enrage"
 SCRIPTS = {
     2666: {"abilities": [A("bolt", 2412, 1.8, 8, 3000, 25),          # Executioner of Knahswahs
                          A("nova", 2438, 2.5, 18, 2500, 10),          # deafening roar
@@ -144,7 +144,7 @@ def yell(s, cr, text):
 
 
 class Fight:
-    """Stato dello scontro con un boss (uno per creatura, vive in Combat.bosses)."""
+    """State of the fight with a boss (one per creature, lives in Combat.bosses)."""
 
     def __init__(self, combat, cr):
         self.c, self.cr, self.s = combat, cr, combat.s
@@ -161,19 +161,19 @@ class Fight:
         self.next_shout = now + random.uniform(20, 35)
         self.base_attack_ms, self.base_dmg = cr.attack_ms, cr.dmg
 
-    # --- inizio / fine ---------------------------------------------------------------------
+    # --- start / end -----------------------------------------------------------------------
     def start(self):
-        log(f"boss: inizia lo scontro con {name(self.cr)} (voce {self.cr.entry}, vita {self.cr.hp}/{self.cr.max_hp})")
+        log(f"boss: the fight with {name(self.cr)} starts (entry {self.cr.entry}, life {self.cr.hp}/{self.cr.max_hp})")
         shout(self.s, self.cr, "aggro")
 
     def reset(self):
-        """L'eroe è scappato o morto: il boss torna normale e i rinforzi spariscono."""
+        """The hero ran away or died: the boss goes back to normal and the helpers disappear."""
         cr = self.cr
         cr.attack_ms, cr.dmg = self.base_attack_ms, self.base_dmg
         if self.enraged:
             self.s.send(0x293, struct.pack("<QQII", cr.guid, cr.guid, self.enrage_spell, 0))
         self.despawn_adds()
-        log(f"boss: {name(cr)} si ripristina")
+        log(f"boss: {name(cr)} resets")
 
     def on_death(self):
         shout(self.s, self.cr, "death")
@@ -181,14 +181,14 @@ class Fight:
             self.s.send(0x293, struct.pack("<QQII", self.cr.guid, self.cr.guid, self.enrage_spell, 0))
         self.despawn_adds()
         self.cr.attack_ms, self.cr.dmg = self.base_attack_ms, self.base_dmg
-        log(f"boss: {name(self.cr)} sconfitto")
+        log(f"boss: {name(self.cr)} defeated")
 
     def on_hero_died(self):
         shout(self.s, self.cr, "combat")
 
     # --- turno ----------------------------------------------------------------------------
     async def turn(self):
-        """Chiamato da foe_loop quando il boss può agire: True se ha usato un'abilità."""
+        """Called by foe_loop when the boss can act: True if it used an ability."""
         cr = self.cr
         pct = 100 * cr.hp / max(1, cr.max_hp)
         for i, (th, action) in enumerate(self.phases):
@@ -226,11 +226,11 @@ class Fight:
             cr.dmg = (int(cr.dmg[0] * 1.3), int(cr.dmg[1] * 1.3))
             self.s.send(0x291, struct.pack("<QQIIIIBI", cr.guid, cr.guid, self.enrage_spell, 0, 600000, 0, 0, 1))
             yell(self.s, cr, f"{name(cr)} becomes enraged!")
-            log(f"boss: {name(cr)} infuriato")
+            log(f"boss: {name(cr)} enraged")
         elif action.startswith("adds:"):
             self.summon(int(action[5:]))
 
-    # --- abilità --------------------------------------------------------------------------
+    # --- abilities ------------------------------------------------------------------------
     def damage(self, ab):
         lo, hi = self.cr.dmg
         return random.randint(lo, hi) * ab["mult"]
@@ -244,7 +244,7 @@ class Fight:
         self.s.send(0x206, melee_hit(self.cr.guid, c.hero_guid(), dmg))
         c.set_hero_hp(c.hero.get("hp", c.hero_max()) - dmg)
         c.power.on_hit_taken()
-        log(f"boss: {name(self.cr)} {label} -{dmg}, eroe {c.hero.get('hp')}/{c.hero_max()}")
+        log(f"boss: {name(self.cr)} {label} -{dmg}, hero {c.hero.get('hp')}/{c.hero_max()}")
 
     def anim(self, spell, x=None):
         self.s.send(0x247, struct.pack("<QIIf", self.cr.guid, spell, 0, 0.0)
@@ -271,14 +271,14 @@ class Fight:
     async def do_nova(self, ab):
         x, y, z = self.cr.pos
         yell(self.s, self.cr, f"{name(self.cr)} is preparing {self.sname(ab)}! Get away!")
-        log(f"boss: prepara {self.sname(ab)} (raggio {ab['radius']:.0f} m)")
+        log(f"boss: prepares {self.sname(ab)} (radius {ab['radius']:.0f} m)")
         if not await self.cast_bar(ab, struct.pack("<IQ3f", 0, 0, x, y, z)):
             return
         self.anim(ab["spell"], struct.pack("<IQ3f", 0, 0, x, y, z))
         if self.c_dist() <= ab["radius"] ** 2:
             self.hit_hero(ab, self.damage(ab), self.sname(ab))
         else:
-            log(f"boss: {self.sname(ab)} schivato")
+            log(f"boss: {self.sname(ab)} dodged")
 
     async def do_ground(self, ab):
         from combat import dist2
@@ -290,14 +290,14 @@ class Fight:
         if dist2(self.c.hero_pos(), spot) <= ab["radius"] ** 2:
             self.hit_hero(ab, self.damage(ab), self.sname(ab))
         else:
-            log(f"boss: {self.sname(ab)} schivato")
+            log(f"boss: {self.sname(ab)} dodged")
 
     async def do_dot(self, ab):
         self.anim(ab["spell"])
         secs, every = 10, 2
         g = self.c.hero_guid()
         self.s.send(0x291, struct.pack("<QQIIIIBI", g, self.cr.guid, ab["spell"], 0, secs * 1000, 0, 0, 1))
-        log(f"boss: {self.sname(ab)} sull'eroe")
+        log(f"boss: {self.sname(ab)} on the hero")
         asyncio.ensure_future(self.dot_ticks(ab, secs, every))
 
     async def dot_ticks(self, ab, secs, every):
@@ -318,9 +318,9 @@ class Fight:
         import spells
         return spells.name(ab["spell"])
 
-    # --- rinforzi -------------------------------------------------------------------------
+    # --- helpers -------------------------------------------------------------------------
     def add_entry(self):
-        """Il mostro più comune attorno al boss (stessa mappa, non boss, ostile)."""
+        """The most common monster around the boss (same map, not a boss, hostile)."""
         cr = self.cr
         hx, _, hz = cr.home
         count = {}
@@ -344,14 +344,14 @@ class Fight:
             Fight._next_id += 1
             add = world.Creature([Fight._next_id, entry, cr.map, x + 7 * math.cos(a), y, z + 7 * math.sin(a), a])
             add.temp = True
-            add.max_hp = add.hp = max(1, int(add.max_hp * ADD_HP))      # rinforzi più deboli (da soli)
+            add.max_hp = add.hp = max(1, int(add.max_hp * ADD_HP))      # weaker helpers (solo play)
             add.dmg = (max(1, int(add.dmg[0] * ADD_DMG)), max(1, int(add.dmg[1] * ADD_DMG)))
             add.home = cr.home
             self.adds.append(add)
             self.s.creatures[add.guid] = add
             self.s.send(0x102, struct.pack("<Q", add.guid) + add.data())
             self.c.aggro(add)
-        log(f"boss: {name(cr)} evoca {n} x voce {entry}")
+        log(f"boss: {name(cr)} summons {n} x entry {entry}")
 
     def despawn_adds(self):
         for add in self.adds:
@@ -365,4 +365,4 @@ class Fight:
         self.adds = []
 
 
-Fight._next_id = 0x7f0000      # id degli spawn dei rinforzi (lontani da quelli di creature_spawns)
+Fight._next_id = 0x7f0000      # spawn ids of the helpers (far from those of creature_spawns)
