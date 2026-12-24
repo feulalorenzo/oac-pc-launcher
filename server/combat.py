@@ -481,6 +481,7 @@ class Combat:
             self.stop_auto()
         import bosses
         import currency
+        import daily
         import dungeon
         import group
         import gs
@@ -491,6 +492,7 @@ class Combat:
         if bosses.is_boss(cr):
             for x in team:
                 tournament.on_boss_killed(x, cr)
+                daily.on_boss_killed(x, cr)
         lucky = [x for x in team if not bosses.is_boss(cr) or dungeon.on_boss_killed(x, cr)]
         stay = loot.on_kill(lucky, cr, LOOT_TEST) if lucky else 0
         asyncio.ensure_future(self.corpse(cr, stay or CORPSE_S))
@@ -523,7 +525,7 @@ class Combat:
     def give_xp(self, amount):
         c = self.hero
         lvl, xp = c.get("level", 1), c.get("xp", 0) + amount
-        up = False
+        up, was = False, lvl
         while lvl < MAX_LEVEL and xp >= xp_next(lvl):
             xp -= xp_next(lvl)
             lvl += 1
@@ -535,6 +537,8 @@ class Combat:
             self.hero["hp"] = self.max_hp            # a new level fills the life bar
             self.on_stats_changed()
             self.power.on_level()
+            import events
+            events.add(self.s, events.LEVEL_UP, lvl - was)
         log(f"GS experience +{amount}: level {lvl}, {xp}/{xp_next(lvl)}" + (" - LEVEL UP" if up else ""))
 
     # ---------------------------------------------------------------- abilities

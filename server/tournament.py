@@ -9,7 +9,7 @@ Packets (libGame 4.2.5, seen on the screen):
   S->C 0xa76  u16 event id, str name: the new champion, for everybody
   event (0x5014c8): u16 id, u16 theme, u32, u32, 5 x (u32 item, u32 score) prizes for a score (none here),
               5 x 12 u32 prizes for a rank (to, ?, item, from, ?...), u32, u32 kind (0/1 Event Book, 2 weekly
-              tournament, 3 the guilds' one), u8, u32 order, u32 start, u32 end
+              tournament, 3 the guilds' one), u8, u32 order, u32 start, u32 end; the Event Book is in events.py
   themes (0x416d78): 0 Dungeons, 23 Arenas, 5 Honor Points...
 
 Rules from the game's own texts (0x794, 0x795, String_Menu 8445..8455): players of level 70 and more; Arenas: kills
@@ -206,10 +206,10 @@ def guild_record(gid, rank):
             + struct.pack("<I", db()["guilds"][str(gid)][0]))
 
 
-def record(cid, rank, c):
+def record(cid, rank, c, points=None):
     g = guild.of_id(cid)
     return (struct.pack("<QI", 0x20a << 32 | cid, rank) + chat_str(c["name"]) + struct.pack("<B", c.get("kind", 1))
-            + chat_str(g["name"] if g else "") + struct.pack("<I", score(cid)))
+            + chat_str(g["name"] if g else "") + struct.pack("<I", score(cid) if points is None else points))
 
 
 def send_score(s):
@@ -217,8 +217,10 @@ def send_score(s):
 
 
 def on_events(s, p):
+    import events
     settle()
-    s.send(0xac1, event() + struct.pack("<I", left()) + guild_event() + struct.pack("<I", left()))
+    s.send(0xac1, event() + struct.pack("<I", left()) + guild_event() + struct.pack("<I", left())
+           + events.listing())
 
 
 def on_score(s, p):
@@ -226,7 +228,9 @@ def on_score(s, p):
         g = guild.of(s)
         return s.send(0xa73, struct.pack("<HI", GUILDS, db().get("guilds", {}).get(str(g["id"]), (0,))[0] if g else 0))
     if struct.unpack_from("<H", p)[0] == ID:
-        send_score(s)
+        return send_score(s)
+    import events
+    events.on_score(s, struct.unpack_from("<H", p)[0])
 
 
 def on_board(s, p):
@@ -235,7 +239,8 @@ def on_board(s, p):
         page = [guild_record(i, k) for k, i in enumerate(guild_ranking()[:SHOWN], 1)]
         return s.send(0xa71, guild_event() + struct.pack("<IHH", left(), len(page), 0) + b"".join(page))
     if struct.unpack_from("<H", p)[0] != ID:
-        return
+        import events
+        return events.on_board(s, struct.unpack_from("<H", p)[0])
     settle()
     page = [record(c["id"], k, c) for k, c in enumerate(characters.by_ids(ranking()[:SHOWN]), 1)]
     s.send(0xa71, event() + struct.pack("<IHH", left(), len(page), 0) + b"".join(page))
@@ -248,7 +253,9 @@ def on_rank(s, p):
     if struct.unpack_from("<H", p)[0] == ID:
         ids = ranking()
         cid = s.hero["id"]
-        s.send(0xa75, struct.pack("<HI", ID, ids.index(cid) + 1 if cid in ids else 0))
+        return s.send(0xa75, struct.pack("<HI", ID, ids.index(cid) + 1 if cid in ids else 0))
+    import events
+    events.on_rank(s, struct.unpack_from("<H", p)[0])
 
 
 HANDLERS = ((0xac0, on_events, 0), (0xa72, on_score, 2), (0xa70, on_board, 3), (0xa74, on_rank, 2))

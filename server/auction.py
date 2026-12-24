@@ -28,6 +28,7 @@ import asyncio
 import struct
 import time
 
+import characters
 import chat
 import items
 import loot
@@ -133,6 +134,9 @@ def sold(a, buyer, price):
     letter(buyer, "Auction won", f"{goods(a)} is yours for {coins(price)}.", 0, a["item"])
     letter(a["seller"], "Auction successful", f"{goods(a)} has been sold for {coins(price)}.", price)
     notice(a["seller"], SOLD, a)
+    import events
+    for c in characters.by_ids([buyer, a["seller"]]):
+        events.add_to(c["id"], c.get("level", 1), events.AUCTION)
     log(f"auction {a['id']}: {goods(a)} of {a['seller_name']} to {buyer} for {price}")
 
 

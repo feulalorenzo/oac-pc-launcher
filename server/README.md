@@ -66,9 +66,11 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `arena.py` | arena 2v2 and 4v4 (LEAGUE button): queue, invitation, gates, countdown, result, rating, Honor Points (`data/arena.json`); level 75. Tests: `OAC_ARENA_SIDE=1` starts one against one, `OAC_ARENA_LEVEL=n` changes the level needed |
 | `league.py` | League window: tiers and divisions, seasons of 21 days with a reward by mail, leaderboards. No battlefield yet |
 | `tournament.py` | Weekly Tournament on the boards in Greenmont (`data/tournament.json`): arena kills or Legend dungeons, a week each, rewards by mail; the guilds' leaderboard, by Honor Points |
+| `daily.py` | DAILY button (`data/daily.json`, per account): the 30-day Daily Bonus with the game's own three sets of prizes, from level 3, and the Daily Activity with its points and rewards; a new day starts at 3:00 GMT, as in the original. Not here: the Royal bonuses and the activities whose feature is missing (Dungeon Finder, battlefield, combining gems and Manaprisms, feeding a Protector), so at most 115 of the 150 points |
+| `events.py` | EVENTS button, the Event Book (`data/events.json`): four events at a time (PvP, PvE, two Solo) that come at random and last 1 to 3 days, prizes for three scores and for the first 50 of the leaderboard, by mail. Events, texts and rules are the original ones; how many at a time, durations, scores and prizes are our numbers |
 | `power.py` | rage, mana, energy: ability cost and regeneration |
 | `objects.py` | objects on the ground (bank, mailboxes, ores, holiday decorations in their season) |
-| `dungeon.py` | dungeon modes (Team > Dungeon): Normal/Legend, legendary monsters in dungeons, legendary Swamp Eye, weekly progress of the legendary bosses |
+| `dungeon.py` | dungeon modes (Team > Dungeon): Normal/Legend, legendary monsters in dungeons, legendary Swamp Eye, weekly progress of the legendary bosses; a dungeon is finished when all its bosses fell |
 | `mail.py` | mail: mailboxes (type 8 objects), reading, sending and replying, attachments and money, deleting; letters in data/mail.json for 30 days |
 | `mounts.py` | mounts: race permit, "Bond" items that teach them, Use in the Mount tab to get on/off (+speed); you get on after the original cast (2-3 s, moving cancels it) |
 | `pets.py` | pets: the item teaches them (valid for the whole account), Pets tab → Use summons or dismisses them, one at a time, they follow the hero; the bonuses come from the "(trigger)" spells of the tables. Very rare drops from creatures of the same species (wolves, bears, lizards, turtles, boars, fishmen, demons) and from bosses in Legend mode; wild pets that can be caught with traps. Our estimates: drop chances (1 in 1000 / 1 in 2000, bosses 1 in 50, growing up to 3 times with kills) and speed of the wild ones. No effect yet: spell hit/haste, resilience and stun resistance |
@@ -81,7 +83,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | experience and death (`combat.py`) | the wiki's experience table (maximum level 75; 70..74 estimated: no source reports them), a monster gives 50 + 5 x the hero's level, double if elite (wiki values), those 6 or more levels below (grey) nothing, life fills up at every level; dying from level 11 on costs 5/15/30/50/80 silver as on the wiki |
 | `storage.py` | buying bag slots ("+6 slots" cell in the bag) |
 | `talents.py` | 4.2.5 talents: Mastery (e.g. Bloodseeker / Guard) and one talent per tier from level 15; effects: the talents' active abilities are learnt and cast, the passive ones change life, attack, armour, critical, healing received; timed buffs (e.g. Battle Cry +5% attack) count while the aura lasts; talents that modify other abilities change duration, cost, damage and absorption (e.g. Invincible: Blood Rain lasts twice as long); talents with a chance (`procs.py`) trigger on a normal attack, a hit taken or an ability cast (e.g. Tempest's Fury, Bolstering Charge), with their conditions on life and internal cooldown (e.g. Indomitability below 31% life, once every 2 minutes) and those on an effect already active (e.g. Entrancing Void with Bottomless Void) or on the hero being stunned (Rock Mass); abilities that need a worn item (e.g. Bottomless Void: a shield) and passives that need one count only with that item |
-| `quests.py`, `skills.py` | quests; abilities and spell bar (saved) |
+| `quests.py`, `skills.py` | quests (the daily ones can be done again every day from 3:00 GMT, the repeatable ones at any time); abilities and spell bar (saved) |
 | `tables.py` | game tables read from the player's OBB (`gamedata/*.obb`, or `$OAC_OBB`) |
 | `legacy13/` | the 1.3 server (reference for the lobby and the game protocol) |
 | `tools/run_test.sh` | automatic test of server + client (MEM=1800M to put a cap on RAM) |
@@ -90,7 +92,7 @@ Today the client gets through: Terms of use → login → character selection �
 fight, collect loot, wear equipment, use potions, buy from and sell to merchants
 (Barbara in the village), die and come back to life on the spot or at the graveyard.
 
-Not yet: bank (the 4.2.5 client does not have the window); fireworks, transformation wands,
+Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade, achievements, exhaustion, battlefield; bank (the 4.2.5 client does not have the window); fireworks, transformation wands,
 kites (the items stay in the bag); the sitting animation while eating;
 cooldowns and cast times belong to the client (the server does not check them).
 The village teleporters work: yellow balloon next to the NPC's portrait → "Yes".

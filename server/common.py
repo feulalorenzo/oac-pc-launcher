@@ -34,6 +34,15 @@ LOG_SIZE, LOG_FILES = 20_000_000, 20
 PUBLIC_HOST = "oac.gameloft.com"
 
 
+DAY_STARTS = 3          # GMT: "At what time is the daily quest refreshed every day?" (String_Menu 9064)
+
+
+def game_day(t=None):
+    """The day of the daily quests, bonuses and activities: a new one starts at 3:00 GMT."""
+    now = datetime.datetime.now(datetime.timezone.utc) if t is None else datetime.datetime.fromtimestamp(t, datetime.timezone.utc)
+    return (now - datetime.timedelta(hours=DAY_STARTS)).date()
+
+
 def hexdump(b, width=16):
     if BRIEF:
         return ""

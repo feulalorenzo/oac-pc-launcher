@@ -129,7 +129,11 @@ class Lottery:
         return 0
 
     def won(self, kind, prizes):
+        import daily
+        import events
         guild.lively(self.s, "lottery")
+        daily.count(self.s, daily.LOTTERY)
+        events.add(self.s, events.LOTTERY)
         self.d.setdefault("pending", []).extend([kind, e, n] for e, n in prizes)
         self.save()
         log(f"GS lottery {kind}: " + ", ".join(f"{items.name(e)} x{n}" for e, n in prizes))

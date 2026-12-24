@@ -254,12 +254,21 @@ class Dice:
         show_state(lt)
 
 
+def collected(s, it):
+    """Events of the Event Book about collecting something."""
+    import events
+    for kind, goods in events.GOODS.items():
+        if it["entry"] in goods:
+            events.add(s, kind, it["count"], it["entry"])
+
+
 def hand_over(lt, i, x):
     """The item goes to `x`, or stays on the corpse for everybody if its bag is full."""
     it = lt["items"][i]
     it.pop("leader", None)
     if items.give(x, it["entry"], it["count"]):
         lt["items"][i] = None
+        collected(x, it)
         for y in viewers(lt):
             y.send(0x30b, struct.pack("<QIQ", lt["corpse"], i, x.hero_guid))
         return True
@@ -362,6 +371,7 @@ class Loot:
                 self.ask_leader(lt, i, it, idx != ALL)
             elif items.give(self.s, it["entry"], it["count"]):
                 lt["items"][i] = None
+                collected(self.s, it)
                 for x in viewers(lt):
                     x.send(0x30b, struct.pack("<QIQ", corpse, i, self.s.hero_guid))
                 if "for" not in it:

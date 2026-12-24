@@ -334,6 +334,9 @@ def capture(s, target, chance):
     # the bond goes straight to the bag and the mount goes away
     items.give(s, bond)
     wildmounts.on_captured(cr)
+    import events
+    import pets
+    events.add(s, events.PETS if cr.entry in pets.WILD else events.MOUNTS)
     chat.system(s, f"You caught a {who}! Use the bond in your bag to learn it.")
     log(f"GS trap: caught {who} ({roll} <= {chance}%), bond item {bond}")
     return True

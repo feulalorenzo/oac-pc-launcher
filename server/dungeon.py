@@ -11,7 +11,9 @@ Our rules (the real ones lived on Gameloft's server):
 - in Legend the dungeons (map_info col 2 = 2) use the legendary version of every monster
   (creature_spawns col 35, level 60-62); Swamp Eye has its own map (15 -> 16);
 - every legendary boss killed counts 1 in the weekly progress (reset on Monday); at the limit the
-  legendary bosses drop no loot until the next week.
+  legendary bosses drop no loot until the next week;
+- a dungeon is finished when all its bosses fell to the same hero (or its team), in any order and also on
+  different days; the bosses with no legendary version are left out (guests of the festivals: Nigel, Wukong...).
 """
 import datetime
 import struct
@@ -25,6 +27,7 @@ MAP_INFO = {r[0]: r for r in tables.load("map_info")[1]}
 DUNGEON_MAPS = {m for m, r in MAP_INFO.items() if r[2] == 2 and m != 9}   # 9 = SandBox
 LEGEND_MAP = {15: 16}                    # dungeons with a separate legendary map
 WEEKLY_LIMIT = 20
+POLYNIA, WORLD_BOSS_LEVEL = 23, 70      # Polynia Island; the open world's bosses made for a team
 
 
 def week():
@@ -99,3 +102,40 @@ def on_boss_killed(s, cr):
     chat.system(s, f"Weekly Legend progress: {c['legend_done']}/{WEEKLY_LIMIT}")
     log(f"GS legend progress: {c['legend_done']}/{WEEKLY_LIMIT}")
     return True
+
+
+_bosses = {}
+
+
+def bosses_of(map_id, legend):
+    """Names of the bosses to beat to finish a dungeon."""
+    import bosses
+    import world
+    if (map_id, legend) not in _bosses:
+        rows = [r for r in world.spawns(map_id) if bosses.is_boss(world.Creature(r, legend))]
+        rows = [r for r in rows if len(r) > 35 and r[35] not in (0, r[1])] or rows
+        _bosses[map_id, legend] = {bosses.name(world.Creature(r, legend)) for r in rows}
+    return _bosses[map_id, legend]
+
+
+def is_legend(c, map_id):
+    return map_id in LEGEND_MAP.values() or mode(c) == LEGEND
+
+
+def finished(s, cr):
+    """A boss of a dungeon fell to the hero or its team: was it the last one?"""
+    import bosses
+    c = s.hero
+    legend = is_legend(c, cr.map)
+    todo, name = bosses_of(cr.map, legend), bosses.name(cr)
+    if name not in todo:
+        return False
+    key, fallen = f"{cr.map}{'L' if legend else ''}", c.setdefault("bosses_fallen", {})
+    have = set(fallen.get(key, ())) & todo | {name}
+    if have == todo:
+        fallen.pop(key, None)
+    else:
+        fallen[key] = sorted(have)
+    characters.update(c["id"], bosses_fallen=fallen)
+    log(f"GS dungeon {cr.map}{' Legend' if legend else ''}: {len(have)}/{len(todo)} bosses")
+    return have == todo

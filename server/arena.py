@@ -140,6 +140,7 @@ def give_honor(s, n):
     import league
     import guild
     import tournament
+    import events
     c = s.hero
     today, before = honor_today(c), league.honor(c)
     n = max(0, min(n, HONOR_DAY - today))
@@ -150,6 +151,7 @@ def give_honor(s, n):
     if n:
         currency.give(s, currency.HONOR, n, "arena")
         tournament.on_honor(s, n)
+        events.add(s, events.HONOR, n)
         if (before + n) // 500 > before // 500:     # every 500 points (the text of the guild window, 0x973)
             guild.lively(s, "honor")
     return n
@@ -486,6 +488,11 @@ class Match:
                 new[how] = old[how] + 1
                 db()["players"].setdefault(str(i), {})[str(self.queue)] = new
                 s = online(i) if i not in self.gone else None
+                if s is not None and how == "win":
+                    import daily
+                    import events
+                    daily.count(s, daily.ARENA)
+                    events.add(s, events.ARENA)
                 honor = give_honor(s, HONOR[self.queue][how]) if s is not None else 0
                 sc = self.score[i]
                 rows.append(struct.pack("<QBBIIHhHII", guid_of(i), self.people[i].get("kind", 1), side, sc["damage"],

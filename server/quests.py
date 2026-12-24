@@ -38,8 +38,9 @@ import struct
 import characters
 import items
 import tables
-from common import log
+from common import game_day, log
 
+STATUS_DAILY, STATUS_DAILY_DONE = 5, 9          # the "special" icons
 STATUS_NONE, STATUS_LOW_LEVEL, STATUS_INCOMPLETE, STATUS_AVAILABLE, STATUS_FINISHED = 0, 1, 4, 7, 11
 DIALOG_INCOMPLETE, DIALOG_OFFER, DIALOG_REWARD = 4, 7, 11
 
@@ -51,6 +52,8 @@ C_ITEMS, C_ITEM_COUNTS = 35, 39
 C_KILLS, C_KILL_COUNTS = 43, 63
 C_CHOICE, C_CHOICE_COUNTS, C_FIXED, C_FIXED_COUNTS = 75, 81, 87, 91
 C_MONEY, C_XP = 108, 109
+C_REPEAT = 14               # bits: 2 daily, 4 repeatable; 8 and 32 are on quests of the festivals
+DAILY, REPEATABLE = 2, 4
 NO_CHOICE = 0xffffffff
 OBJECT_TYPE = 0x12
 DROP_CHANCE = 0.6           # chance that a source creature leaves a needed quest item (our guess: neither the wiki nor the client tables give one)
@@ -173,6 +176,11 @@ class Quests:
     def done(self):
         return self.hero.setdefault("quests_done", [])
 
+    def again(self, q):
+        """May a quest already done be done again? The daily ones once a day."""
+        r = QUESTS[q][C_REPEAT]
+        return bool(r & REPEATABLE or r & DAILY and self.hero.get("quests_day", {}).get(str(q)) != game_day().isoformat())
+
     def kills(self, q):
         k = self.active().get(str(q))
         return (list(k) + [0] * 4)[:4] if k is not None else None
@@ -188,7 +196,7 @@ class Quests:
 
     def available(self, q):
         """None if not available, else True/False = level high enough."""
-        if q in self.done() or str(q) in self.active():
+        if str(q) in self.active() or q in self.done() and not self.again(q):
             return None
         mask = QUESTS[q][C_CLASSES]
         if mask and not mask & (1 << self.hero.get("kind", 1)):
@@ -200,14 +208,16 @@ class Quests:
 
     # --- icons over the heads --------------------------------------------------------------------
     def status(self, entry):
-        if any(self.complete(q) for q in FINISHERS.get(entry, [])):
-            return STATUS_FINISHED
-        avail = [self.available(q) for q in STARTERS.get(entry, [])]
-        if True in avail:
-            return STATUS_AVAILABLE
+        ready = [q for q in FINISHERS.get(entry, []) if self.complete(q)]
+        if ready:
+            return STATUS_DAILY_DONE if all(QUESTS[q][C_REPEAT] & DAILY for q in ready) else STATUS_FINISHED
+        avail = {q: self.available(q) for q in STARTERS.get(entry, [])}
+        new = [q for q, yes in avail.items() if yes]
+        if new:
+            return STATUS_DAILY if all(QUESTS[q][C_REPEAT] & DAILY for q in new) else STATUS_AVAILABLE
         if any(str(q) in self.active() for q in FINISHERS.get(entry, [])):
             return STATUS_INCOMPLETE
-        if False in avail:
+        if False in avail.values():
             return STATUS_LOW_LEVEL
         return STATUS_NONE
 
@@ -315,7 +325,8 @@ class Quests:
 
     def save(self):
         characters.update(self.hero["id"], quests=self.active(), quests_done=self.done(),
-                          quest_slots=self.hero.get("quest_slots", {}))
+                          quest_slots=self.hero.get("quest_slots", {}),
+                          quests_day=self.hero.get("quests_day", {}))
 
     def on_accept(self, npc, q, log=log):
         if q not in QUESTS or not self.available(q):
@@ -370,7 +381,12 @@ class Quests:
                 self.take_items(o.item, o.items)     # the quest items go to the NPC
         del self.active()[str(q)]
         self.hero.get("quest_slots", {}).pop(str(q), None)
-        self.done().append(q)
+        if q not in self.done():
+            self.done().append(q)
+        if QUESTS[q][C_REPEAT] & DAILY:
+            today = game_day().isoformat()
+            days = {k: d for k, d in self.hero.get("quests_day", {}).items() if d == today}
+            self.hero["quests_day"] = {**days, str(q): today}
         self.s.send(0x458, struct.pack("<IIQ", q, 0, npc))
         r = QUESTS[q]
         log(f"GS quest {q} done ({title(q)}): {r[C_XP]} xp, {r[C_MONEY]} copper")
@@ -383,6 +399,11 @@ class Quests:
         self.save()
         import currency
         currency.on_quest_done(self.s)
+        import daily
+        import events
+        daily.count(self.s, daily.QUEST)
+        if QUESTS[q][C_REPEAT] & DAILY:
+            events.add(self.s, events.DAILY_QUESTS)
         if give_xp and r[C_XP]:
             give_xp(r[C_XP])
         self.refresh()
