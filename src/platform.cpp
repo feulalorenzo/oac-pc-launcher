@@ -431,7 +431,7 @@ int platform_run(LoadedModule& game) {
         // (pointer 1) so the mouse can still turn the camera or tap at the same time. Off while a
         // text field is open. OAC_WASD="frame:keys@len;..." holds keys (w/a/s/d) for scripted tests.
         {
-            static bool held = false; static int hx = 0, hy = 0;
+            static bool held = false; static int hx = 0, hy = 0, again = 0;
             int dx = 0, dy = 0;
             if (!platform_kb_active()) {
                 dy -= keys_held(HOLD_UP); dy += keys_held(HOLD_DOWN); dx -= keys_held(HOLD_LEFT); dx += keys_held(HOLD_RIGHT);
@@ -446,15 +446,20 @@ int platform_run(LoadedModule& game) {
                 }
             }
             dx = dx > 0 ? 1 : dx < 0 ? -1 : 0; dy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
-            int cx = 200, cy = 560, r = 110;   // game coordinates
+            // Game coordinates. The centre of the game's stick follows a finger farther than 50 points of the
+            // interface from it (0x53f210): the push stays inside, or the next direction would start from there.
+            int cx = 200, cy = 560, r = 50;
             if (dx || dy) {
-                int tx = cx + (int)(dx * r * (dy ? 0.7071f : 1.f)), ty = cy + (int)(dy * r * (dx ? 0.7071f : 1.f));
+                int tx = cx + (int)(dx * r * (dy ? 0.7071f : 1.f)), ty = cy + (int)(dy * r * (dx ? 0.7071f : 1.f)) + (dx ? dy : 0);   // at 45 degrees sharp the game wavers between forward and sideways
                 if (!held) {   // finger down on the joystick centre; the push follows next frame
                     held = true; hx = cx; hy = cy;
                     jni_call_native(N("MainActivity", "nativeTouchPressed"), activity, {(u64)cx, (u64)cy, 1});
-                } else if (tx != hx || ty != hy) {
-                    hx = tx; hy = ty;
-                    jni_call_native(N("MainActivity", "nativeTouchMoved"), activity, {(u64)tx, (u64)ty, 1});
+                } else {
+                    // When the direction changes the game lets go of the old one one frame later and forgets the
+                    // angle of the new one (0x53fbd8): a real finger never keeps still and says it again, this one
+                    // has to be moved a little on purpose.
+                    if (tx != hx || ty != hy) { hx = tx; hy = ty; again = 12; }
+                    if (again && again--) jni_call_native(N("MainActivity", "nativeTouchMoved"), activity, {(u64)tx, (u64)(ty + (dy ? dy : 1) * (again % 2)), 1});
                 }
             } else if (held) {
                 held = false;

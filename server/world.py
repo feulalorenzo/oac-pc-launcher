@@ -5,6 +5,7 @@ import math
 import struct
 
 import creaturedb
+import floating
 import lostbosses
 import tables
 
@@ -21,10 +22,18 @@ _proto = {r[0]: r for r in tables.load("creature_proto")[1]}
 _appearance = {r[0]: r for r in tables.load("creature_appearance")[1]}
 _looks = {r[0]: r for r in tables.load("creaturedisplayinfo")[1]}
 _spawns = [r for r in tables.load("creature_spawns")[1] if r[0] not in lostbosses.OUT] + lostbosses.rows()
+for _r in _spawns:
+    if _r[0] in floating.GROUND:
+        _r[4] = floating.GROUND[_r[0]]
 
 
 def fl(x):
     return struct.unpack("<I", struct.pack("<f", x))[0]
+
+
+# From how far a touch on a Teleporter opens the travel map: the client compares it with field 50 (0x2d380c), and with 0
+# the hero has to stand on the NPC's feet (1.3 m). Our value: about as far as the other NPCs can be talked to.
+TELEPORTER_RANGE = 8.0
 
 
 class Creature:
@@ -75,6 +84,10 @@ class Creature:
         # 1 = dialog (C->S 0x60c; with a quest available, a quest/dialog choice first),
         # 4 = merchant, 0x2000000 = Teleporter (teleport map, see teleport.py)
         self.npc_flags = p[11] if p and self.friendly else 0
+        if self.npc_flags & NPC_TELEPORTER:
+            # The client opens the travel map with every destination by itself (0x2d3a0c); with the dialog bit it asks
+            # for the NPC's menu first, left over from before the map, which leaves only the next stop on it (0x47733c)
+            self.npc_flags &= ~1
         self.menu = p[56] if p and isinstance(p[56], int) else 0   # col 56: dialog text (String_Menu)
         self.quest_status = 0     # icon over the head (SMSG_QUEST_STATUS)
         a = _appearance.get(self.entry)
@@ -104,6 +117,8 @@ class Creature:
         f[7], f[8] = self.hp, self.max_hp
         f[19] = fl(3.0)
         f[21] = fl(3.0)
+        if self.npc_flags & NPC_TELEPORTER:
+            f[50] = fl(TELEPORTER_RANGE)
         f[51] = fl(self.size)    # model size (1.3: field 50), also in the aura packets
         x, y, z = self.pos
         o = self.facing
@@ -139,6 +154,11 @@ def get(spawn_id, legend=False):
     if (spawn_id, leg) not in _live:
         _live[(spawn_id, leg)] = Creature(r, leg)
     return _live[(spawn_id, leg)]
+
+
+def hostile(entry):
+    p = _proto.get(entry)
+    return bool(p and p[6] != FRIENDLY)
 
 
 def spawns(map_id):

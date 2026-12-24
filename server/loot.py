@@ -1,12 +1,14 @@
 """Loot of killed creatures and money (4.2.5 client). Same rules as the 1.3 server (legacy13/loot.py).
 
 Packets (libGame 4.2.5; 1.3 numbers in brackets):
-  S->C 0x305 LOOT_STATE     u64 corpse, u8 1 = has loot (0x305). In this client it only opens and closes ground
-                            objects (0x55ebe4 -> 0x2fe2bc): nothing shines on the corpses, see SHINE
+  S->C 0x303 LOOTABLE       u64 corpse, u32 state (0x558c1c -> creature +0x70c): with 1 the client shows the gold
+                            sparkles on the dead creature (visual 22, "SHINNING OBJ"), 0 = nothing to take
   S->C 0x304 LOOT_RESPONSE  u64 corpse, u32 money, u8 n, n x (u64 item id, item data, u32 position)
                             (0x558680: same layout as 1.3 0x301, item data as in items.data)
   C->S 0x301 LOOT_ITEM      u64 corpse, u32 position (0xffffffff = money / take all) (0x303)
-  S->C 0x30b LOOT_REMOVED   u64 corpse, u32 position (0x558cc4 -> loot window 0x42874c) (0x304)
+  S->C 0x302 LOOT_REMOVED   u64 corpse, u32 position (0xffffffff = money), u64 player (0x55895c -> loot window
+                            0x4270c0): the entry is taken; the window closes by itself after the last one
+  (S->C 0x30b, u64 corpse, u32 position, only makes an entry free again: 0x558cc4 -> 0x42874c)
 In a group (group.py has the rules):
   S->C 0x309 DICE           u64 corpse, u32 position, u64 item id, item data (0x55be68, DlgLootDice)
   C->S 0x30a DICE_ANSWER    u64 corpse, u32 item data's slot (= position), u8 1 wants it / 0 no
@@ -37,12 +39,6 @@ MONEY = 59           # hero field with the copper (top bar of the menu: verified
 CORPSE_LOOT_S = 60  # a corpse with loot stays this long
 DICE_S = 60.0       # the client's dice window answers "no" by itself after 60 s (0x42bb98)
 ASSIGN_S = 60.0     # leader allotment: then "Leader allotment timed out." and the dice
-
-# The gold sparkles on a corpse with loot: 4.2.5 has nothing for corpses, but it has an empty ground object
-# that is only that effect (staticobject_proto 740: empty_obj01.bdae with Effects/scene/nature/ore_shine.beff).
-# One is put on the corpse, only for who can loot it.
-SHINE_PROTO, SHINE_UP = 740, 0.3
-SHINE_ID = 0x7000000         # object ids of the sparkles: this + number of the creature
 
 ITEMS = items.ITEMS
 _names = items.NAMES
@@ -84,6 +80,13 @@ DB = creaturedb.DB
 QUALITY_CHANCE = {0: 0.12, 1: 0.08, 2: 0.03, 3: 0.01, 4: 0.003}
 VANITY_CHANCE = 0.002          # costume pieces (no level, class 4) every monster of an area lists
 MAX_DROPS = 3
+# little animals (creature_proto col 1 = 9: rabbits, squirrels, frogs...), training dummies and the level 1 fillers
+# of kind 0 (Sea Snake, Coral Crab) leave nothing, except what a quest wants or what the database lists for them
+_CREATURE_NAMES = {r[0]: str(r[-1]) for r in tables.load("String_Creature_en")[1]}
+_DUMMIES = {r[0] for r in tables.load("creature_appearance")[1] if "Dummy" in _CREATURE_NAMES.get(r[1], "")}
+NOTHING = {r[0] for r in tables.load("creature_proto")[1]
+           if (r[1] == 9 or r[1] == 0 and (r[4] <= 1 or r[0] in _DUMMIES))
+           and not (DB.get(r[0]) and (DB[r[0]]["coins"] or DB[r[0]]["drops"]))}
 
 
 def db_roll(d, level, entry=None):
@@ -112,6 +115,8 @@ def db_roll(d, level, entry=None):
 
 def roll(level, test=False, entry=None):
     """Loot of a creature of the given level: (copper, [(entry, count)])."""
+    if entry in NOTHING and not test:
+        return 0, []
     d = DB.get(entry)
     if d is not None and not test and (d["coins"] or d["drops"]):
         return db_roll(d, level, entry)
@@ -198,18 +203,10 @@ def viewers(lt):
             and of(x).corpses.get(lt["corpse"]) is lt]
 
 
-def sparkle(lt):
-    import objects
-    x, y, z = lt["pos"]
-    return objects.StaticObject([SHINE_ID + (lt["corpse"] & 0xffffff), SHINE_PROTO, lt["map"], x, y + SHINE_UP, z] + [0] * 8)
-
-
 def show_state(lt):
     """The corpse sparkles for those who have something to take."""
     for x in viewers(lt):
-        has = bool(lt["money"] or visible(lt, x))
-        x.send(0x305, struct.pack("<QB", lt["corpse"], has))
-        of(x).shine(lt, has)
+        x.send(0x303, struct.pack("<QI", lt["corpse"], bool(lt["money"] or visible(lt, x))))
 
 
 def tell(lt, payload, but=None):
@@ -288,7 +285,7 @@ def hand_over(lt, i, x):
         lt["items"][i] = None
         collected(x, it)
         for y in viewers(lt):
-            y.send(0x30b, struct.pack("<QIQ", lt["corpse"], i, x.hero_guid))
+            y.send(0x302, struct.pack("<QIQ", lt["corpse"], i, x.hero_guid))
         return True
     for y in viewers(lt):
         y.send(0x308, pstr(x.hero["name"]))
@@ -343,30 +340,9 @@ class Loot:
     def __init__(self, s):
         self.s = s
         self.corpses = {}     # guid -> {"money", "items": [ {entry, count...} | None ], "who"}, shared
-        self.shining = {}     # corpse -> object of its sparkles
 
     def forget(self, guid):
         self.corpses.pop(guid, None)
-        self.dull(guid)
-
-    def shine(self, lt, on):
-        """Sparkles on the corpse, or none any more."""
-        guid = lt["corpse"]
-        if not on:
-            self.dull(guid)
-        elif guid not in self.shining:
-            o = sparkle(lt)
-            self.shining[guid] = o.guid
-            self.s.send(0x94, struct.pack("<Q", o.guid) + o.data(), quiet=True, relay=False)
-
-    def dull(self, guid):
-        o = self.shining.pop(guid, None)
-        if o is not None:
-            self.s.send(0x9c, struct.pack("<Q", o), quiet=True, relay=False)
-
-    def corpse_of(self, shine):
-        """The corpse under these sparkles."""
-        return next((g for g, o in self.shining.items() if o == shine), None)
 
     def response(self, corpse):
         lt = self.corpses.get(corpse)
@@ -395,7 +371,7 @@ class Loot:
                 achievements.on_money(x, n)
                 if len(who) > 1:
                     x.send(0x30c, struct.pack("<IQI", 1, x.hero_guid, n))
-            x.send(0x30b, struct.pack("<QIQ", lt["corpse"], ALL, self.s.hero_guid))
+            x.send(0x302, struct.pack("<QIQ", lt["corpse"], ALL, self.s.hero_guid))
         log(f"GS money looted: {lt['money']} for {len(who)} (total {money(self.s.hero)})")
         lt["money"] = 0
 
@@ -414,7 +390,7 @@ class Loot:
                 lt["items"][i] = None
                 collected(self.s, it)
                 for x in viewers(lt):
-                    x.send(0x30b, struct.pack("<QIQ", corpse, i, self.s.hero_guid))
+                    x.send(0x302, struct.pack("<QIQ", corpse, i, self.s.hero_guid))
                 if "for" not in it:
                     tell(lt, struct.pack("<IQIII", 0, self.s.hero_guid, it["entry"], 0, it["count"]), self.s)
         if any(it and it.get("leader") for it in lt["items"]) and idx != ALL:
@@ -423,8 +399,6 @@ class Loot:
         if not lt["money"] and not any(lt["items"]):
             for x in viewers(lt):
                 of(x).corpses.pop(corpse, None)
-        elif lt["money"] or visible(lt, self.s):
-            self.open(corpse)        # 0x30b only greys the entry: send the remaining loot again
 
     def ask_leader(self, lt, i, it, tapped):
         """Leader allotment: S->C 0x306 opens the list of who can get the item."""

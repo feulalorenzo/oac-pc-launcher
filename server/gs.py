@@ -1134,10 +1134,6 @@ def on_item_use(s, p):
         return
     pos, item, target = usable.parse(p)
     if target >> 32 == quests.OBJECT_TYPE:          # as in 1.3: "use" on a ground object
-        corpse = loot.of(s).corpse_of(target)
-        if corpse is not None:
-            loot.of(s).open(corpse)
-            return
         if battlefield.battle_of(s) is not None:
             battlefield.battle_of(s).on_use(s, target)
             return

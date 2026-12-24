@@ -19,7 +19,8 @@ Packets (libGame 4.2.5; the 1.3 number in brackets):
   S->C 0x44f QUEST_CAN_FINISH u32 quest (0x3321ac: entry +0xa = 1, sound 0x34) (0x515)
   S->C 0x44b QUEST_DROP       u32 place in the log (0x2d6ecc: 0..11), u32 quest (0x5560e4) (0x511)
   S->C 0x450 / 0x451          u32 kind 0x12, u32 proto: ground object useful / no longer useful to the quests
-                              (0x2d7c6c / 0x2d7da0) (0x516 / 0x517)
+                              (0x2d7c6c / 0x2d7da0) (0x516 / 0x517); with kind 0x40a the proto of a creature:
+                              the client draws a light blue ring, pulsing, under all of them (0x2c49dc, 0x2de904)
   C->S 0x444 GET_QUESTS       u64 npc: the client sends it by itself after Accept (0x2f722c) and after the
                               hand-in (0x2f7520): the answer is the NPC's next quest, if there is one (0x501)
   C->S 0x447 FINISH           u64 npc, u32 quest, u32 chosen reward (0x2f61b0) (0x503)
@@ -55,7 +56,7 @@ C_MONEY, C_XP = 108, 109
 C_REPEAT = 14               # bits: 2 daily, 4 repeatable; 8 and 32 are on quests of the festivals
 DAILY, REPEATABLE = 2, 4
 NO_CHOICE = 0xffffffff
-OBJECT_TYPE = 0x12
+OBJECT_TYPE, CREATURE_TYPE = 0x12, 0x40a
 DROP_CHANCE = 0.6           # chance that a source creature leaves a needed quest item (our guess: neither the wiki nor the client tables give one)
 ZONE_MARGIN = 15.0          # metres past the objective zone where monsters still count
 USE_RANGE = 8.0             # metres from a ground object to pick it up
@@ -166,6 +167,21 @@ def drop_sources(o):
         return set(o.creatures)
     import loot
     return {e for e, d in loot.DB.items() if o.item in d.get("drops", ())}
+
+
+_ZONE_SOURCES = {}
+
+
+def ring_sources(q, o):
+    """Creatures to mark for an item: its sources, or (no source known) the monsters of the objective's zone."""
+    src = drop_sources(o)
+    if src or (q, o.item) in FROM_OBJECTS:
+        return src
+    if q not in _ZONE_SOURCES:
+        import world
+        z = ZONES.get(QUESTS[q][C_ZONE])
+        _ZONE_SOURCES[q] = {r[1] for r in world.spawns(z[1]) if world.hostile(r[1]) and in_zone(q, r[2], r[3:6])} if z else set()
+    return _ZONE_SOURCES[q]
 
 
 class Quests:
@@ -488,6 +504,7 @@ class Quests:
         if changed:
             self.save()
             self.refresh()
+            self.sync_objects()
 
     def wanted(self):
         """Quest items the hero still needs: {item: (quest, objective)}."""
@@ -519,17 +536,33 @@ class Quests:
         need = self.wanted()
         return [(q, item) for q, item in OBJECT_ITEMS.get(proto, []) if item in need and need[item][0] == q]
 
+    def prey(self):
+        """Creatures a quest still needs: to kill, or for an item they leave."""
+        out = set()
+        for qs, k in self.active().items():
+            q = int(qs)
+            if q not in QUESTS:
+                continue
+            for o in objectives(q):
+                if o.kills and k[o.i] < o.kills:
+                    out.update(o.creatures)
+                if o.item and self.have(o) < o.items and (q, o.item) not in FROM_OBJECTS:
+                    out.update(ring_sources(q, o))
+        return out
+
     def sync_objects(self, reset=False):
-        """S->C 0x450 / 0x451 (u32 type 0x12, u32 proto): the client highlights and lets the hero
-        use only the ground objects whose proto is in the hero's list."""
+        """S->C 0x450 / 0x451 (u32 type, u32 proto): the client highlights and lets the hero use only the
+        ground objects whose proto is in the hero's list, and draws the blue ring under the creatures."""
         marked = set() if reset else getattr(self.s, "marked_objects", set())
-        want = {p for p in OBJECT_ITEMS if self.object_needs(p)}
-        for p in want - marked:
-            self.s.send(0x450, struct.pack("<II", OBJECT_TYPE, p))
-        for p in marked - want:
-            self.s.send(0x451, struct.pack("<II", OBJECT_TYPE, p))
+        want = {(OBJECT_TYPE, p) for p in OBJECT_ITEMS if self.object_needs(p)}
+        want |= {(CREATURE_TYPE, e) for e in self.prey()}
+        for m in sorted(want - marked):
+            self.s.send(0x450, struct.pack("<II", *m))
+        for m in sorted(marked - want):
+            self.s.send(0x451, struct.pack("<II", *m))
         if want != marked:
-            log(f"GS ground objects useful to quests: {sorted(want)}")
+            log(f"GS useful to quests: objects {sorted(p for t, p in want if t == OBJECT_TYPE)}, "
+                f"creatures {sorted(p for t, p in want if t == CREATURE_TYPE)}")
         self.s.marked_objects = want
 
     def use_object(self, guid):

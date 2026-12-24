@@ -14,11 +14,13 @@ Tables teleport_spot (id, name, map, x, y, z, facing, hidden) and t_bus_route (i
 price, ...): the price is the cheapest sum of hops.
 """
 import heapq
+import random
 import re
 import struct
 import time
 
 import characters
+import chat
 import tables
 import trade
 from common import log
@@ -71,6 +73,7 @@ def on_confirm(s, src, dst):
         return
     if loot.money(s.hero) < price:
         log(f"GS travel {src} -> {dst}: needs {price} copper")
+        chat.system(s, "You don't have enough money for this journey.")
         return
     loot.give_money(s, -price)
     log(f"GS travel to {spot[1]} (map {spot[2]}) for {price} copper")
@@ -143,7 +146,7 @@ PROTO = {r[0]: r for r in tables.load("creature_proto")[1]}
 MENUS = {r[0]: r[1] for r in tables.load("String_Menu_en")[1]}
 CHAT_MENU_ROWS = {r[0]: r for r in tables.load("chat_menu")[1]}
 CHAT_MENU = {k: r[1] for k, r in CHAT_MENU_ROWS.items()}   # 4.2.5: proto menu -> String_Menu id
-_GO_TO = re.compile(r"take you (?:to|back to) (?:the )?(?:town of |village of |city of )?([A-Z][\w']+)")
+_GO_TO = re.compile(r"(?:take|teleport) you (?:to|back to) (?:the )?(?:town of |village of |city of )?([A-Z][\w']+)")
 ZONE_MAP = {r[0]: r[3] for r in tables.load("zones")[1]}
 _TAG = re.compile("\x12teleport=([^\x13]*)")
 
@@ -266,11 +269,32 @@ def swap_tablets(s, script):
         log("GS tablets: no room in the bag")
 
 
+# Dialog options of NPCs that take the hero somewhere: (creature, script) -> teleport_spot. The tables have the
+# question and the places, not which goes with which: matched by what they say.
+RIDES = {
+    (3159, 1): 68, (3171, 1): 66, (3171, 2): 68, (3250, 1): 68, (3250, 2): 67,      # Hanging Gardens: Sinskaald,
+    (3251, 1): 66, (3251, 2): 67, (3158, 1): 66,                                    # Sandcliff, Peak Palace
+    (3575, 1): 76,                          # Eidolon's Horizon
+    (2469, 1): 34, (3607, 1): 80,           # out of the lava cave; to the camp at the Shadow Gate
+    (3692, 1): 79, (3905, 1): 88,           # Greenmont -> Shadow Gate; to find Kran
+    (4362, 1): 121,                         # out of The Insane in Arcadian
+    (4848, 1): 134, (4797, 1): 135,         # Greenmont <-> Black Market
+    (4753, 1): 122, (4757, 1): 122, (4758, 1): 122, (4802, 1): 122, (4803, 1): 122,     # Amusement Park
+    (5038, 1): 175, (5206, 1): 202, (5947, 1): 194, (5966, 1): 194, (6173, 1): 201,     # the festivals
+    (6581, 2): 190, (6546, 2): 190, (6621, 2): 190, (7458, 1): 190,
+}
+
+
 def on_menu_script(s, cr, script):
     import loot
     menu = menu_of(cr.entry)
     if menu == TABLET_MENU:
         swap_tablets(s, script)
+        return
+    ride = SPOTS.get(RIDES.get((cr.entry, script)))
+    if ride is not None:
+        log(f"GS NPC {cr.entry}: travel to {ride[1]}")
+        go(s, ride[2], ride[3:6])
         return
     t = menu_teleports(menu).get(script)
     if t is None and "establish a base" in option_text(menu, script=script).lower():
@@ -291,6 +315,7 @@ def on_menu_script(s, cr, script):
     price = int(t.get("moneycount", 0))
     if loot.money(s.hero) < price:
         log(f"GS teleport from dialog: needs {price} copper")
+        chat.system(s, "You don't have enough money for this journey.")
         return
     if price:
         loot.give_money(s, -price)
@@ -299,8 +324,9 @@ def on_menu_script(s, cr, script):
 
 # --- Portals on the ground (staticobject_proto kind 102: invisible zones / glowing circles) ------
 # The client sends nothing when the hero walks into one: the server watches the hero's position
-# (0x223/0x224) as in 1.3. Where each portal leads is not in the tables; it comes from the names of
-# the teleport_spot rows placed next to it: (map, object proto) -> teleport_spot.
+# (0x223/0x224) as in 1.3. Where each portal leads is not in the tables; it comes from the name of the
+# object (String_StaticObject: "map_to_Final_Seal_dungeon", "to_coral_2"...) and those of the teleport_spot
+# rows: (map, object proto) -> teleport_spot, or several of them: one by chance.
 PORTALS = {
     (1, 181): 35, (13, 180): 36,            # High Forest <-> Greenmont (main city)
     (1, 206): 43, (15, 205): 44,            # Swamp Eye: entrance / exit
@@ -332,6 +358,40 @@ PORTALS = {
     (51, 1047): 307, (55, 1048): 308, (55, 1063): 308,  # Reptilia's Trove
     (6, 1114): 322, (59, 1115): 323,        # Manaprism Laboratory
     (59, 1100): 319, (59, 1101): 318, (59, 1102): 317,  # ... its three doors
+    (1, 678): 140, (38, 633): 141,          # High Forest <-> Flare Island
+    (13, 1027): 288, (51, 1033): 303,       # Greenmont <-> Coral coast of the Dragonborn World
+    (38, 1028): 289, (51, 1034): 304,       # Sanctuary <-> Coral coast
+    (51, 1029): 295, (51, 1030): 296,       # Grey Market -> Sanctuary / Greenmont
+    (51, 993): 286, (54, 1026): 287, (54, 994): 287,        # Sommen, the Altar of Failure
+    (51, 1071): 309, (56, 1072): 310,       # The Distorted Demesne
+    (51, 1085): 314, (58, 1086): 315,       # The Final Seal
+    (13, 1131): 327, (61, 1132): 328,       # Return to the Manaprism Laboratory
+    (61, 1133): 329,                        # ... to its second boss
+    (6, 406): 99, (23, 407): 100,           # Under Realm <-> Polynia
+    (23, 414): 101, (23, 415): 102,         # Moor <-> Generator's Temple
+    (23, 498): 123, (31, 499): 124,         # Field trials
+    (13, 524): 127, (33, 525): 128, (33, 535): 130, (33, 625): 128,     # Fate of Collapse
+    (32, 523): 125, (32, 627): 125,         # Ruin of Vliya: out
+    (4, 672): 162, (40, 673): 163, (40, 675): 163,      # Into the Darkness
+    (40, 899): 211, (40, 900): 212,         # ... its hidden boss
+    (4, 712): 165, (41, 713): 166, (41, 714): 166,      # Burn Out the Night
+    (39, 653): 153, (39, 662): 153,         # Chasing Shadow: out
+    (23, 737): 177, (42, 738): 178,         # Stardust Realm
+    (42, 757): 191, (42, 758): 192,         # ... to Nigel, to Lu Yunfei
+    (14, 746): 45, (19, 904): 61, (29, 477): 121,       # other ways out: Knahswahs, the Palace, Arcadian
+    (25, 439): 115, (25, 621): 139, (25, 626): 115,     # Ziggurat: out, its hidden boss and back
+    # places of the festivals
+    (1, 541): 122, (51, 541): 122, (30, 545): 131,      # Amusement Park, and its paths
+    (30, 612): 137, (30, 617): 122, (30, 618): 137, (30, 741): 182, (30, 742): 181, (46, 814): 197,
+    (6, 655): 157, (37, 645): 155,          # Halloween: Ghost Castle
+    (4, 855): 204, (48, 856): 205,          # Thanksgiving: the Oven
+    (4, 1073): 311, (57, 1074): 312,        # Christmas: Frostwind Keep
+    (1, 1083): 213, (49, 917): 217, (49, 913): (214, 215, 216),         # Valley of Dreams
+    (1, 1095): 320, (60, 1096): 321,        # Easter: Bunny Battle
+    (13, 943): 262, (52, 732): 190, (52, 947): (263, 264),              # Reverie
+    (13, 731): 171, (43, 732): 190,         # Seven Pagoda, floor by floor
+    (43, 750): 183, (43, 751): 184, (43, 752): 185, (43, 753): 186, (43, 754): 187, (43, 755): 188,
+    (43, 756): 189, (43, 1123): (324, 325), (13, 1129): 326,
 }
 # teleport_spot 317 has the wrong sign: z = 353 is out of the laboratory
 if 317 in SPOTS and SPOTS[317][5] > 0:
@@ -357,11 +417,17 @@ for _n, _p in _AFTER_HEALIQUE.items():
     PASSAGES[f"healique{_n}"] = (f"healique{_n}", *SPOTS[_n][1:]) if _n in SPOTS else None
 
 
+def leads_to(map_id, proto):
+    """The teleport_spot ids a portal can lead to."""
+    spot = PORTALS[(map_id, proto)]
+    return spot if isinstance(spot, tuple) else (spot,)
+
+
 def _portal_spawns():
     import objects
     import dungeon
     found = [(r[2], (r[3], r[4], r[5]), PORTALS[(r[2], r[1])]) for r in objects._SPAWNS
-             if (r[2], r[1]) in PORTALS and PORTALS[(r[2], r[1])] in SPOTS]
+             if (r[2], r[1]) in PORTALS and set(leads_to(r[2], r[1])) <= SPOTS.keys()]
     for n, (a, b) in enumerate(_CAVE):
         found += [(53, a, f"cave{n}"), (53, b, f"cave{n}back")]
     found += [(22, p, f"healique{n}") for n, p in _AFTER_HEALIQUE.items() if n in SPOTS]
@@ -401,7 +467,8 @@ def way_out(c):
     import dungeon
     here = c.get("map", 1)
     here = next((n for n, legend in dungeon.LEGEND_MAP.items() if legend == here), here)
-    for (m, _), spot in PORTALS.items():
+    for m, proto in PORTALS:
+        spot = leads_to(m, proto)[0]
         if m == here and spot in SPOTS and SPOTS[spot][2] not in dungeon.DUNGEON_MAPS:
             return SPOTS[spot]
     return SPOTS.get(c.get("base")) or (TOWN_CENTERS[0] if TOWN_CENTERS else None)
@@ -425,6 +492,8 @@ def on_move(s):
         return
     s.portal_armed = False
     import exhaustion
+    if isinstance(spot, tuple):
+        spot = random.choice(spot)
     row = PASSAGES.get(spot) or SPOTS[spot]
     if row[2] == c.get("map", 1) and exhaustion.shut(c, row[2]):
         out = way_out(c)

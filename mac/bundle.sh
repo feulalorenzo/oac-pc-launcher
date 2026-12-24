@@ -6,7 +6,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 APP="$1/Order and Chaos.app"; shift
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-sed "s/@VERSION@/${VER:-0.4.1}/" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
+sed "s/@VERSION@/${VER:-0.4.2}/" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
 cp "$HERE/server.txt" "$APP/Contents/Resources/"
 lipo -create "$@" -output "$APP/Contents/MacOS/oac"
 strip -S -x "$APP/Contents/MacOS/oac"
