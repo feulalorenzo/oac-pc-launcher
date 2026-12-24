@@ -26,8 +26,8 @@ Packets (libGame 4.2.5; str = u16 length + UTF-8, queue / mode: 0 = 2v2, 2 = 4v4
 Rules from the game's own texts (String_Menu 8310..8331, 8663..8667; client texts 0x7d2, 0x88a, 0x20ae):
 level 75; 5 minutes; the side that defeats all the rivals wins, or the one with more survivors, else a draw;
 going in, buffs shorter than 1 hour end and the cooldowns start again; rating from 1500; no more than 1500
-Honor Points a day; seasons of 21 days (league.py). Our guesses (no source gives them): the points of a
-match (HONOR), the rating formula (Elo with K = 32 between the averages of the sides, nothing for beating
+Honor Points a day; seasons of 21 days (league.py). The points of a match (HONOR) for a victory
+and a defeat are the ones of the wiki. Our guesses (no source gives them): the points of a draw, the rating formula (Elo with K = 32 between the averages of the sides, nothing for beating
 a side RATING_GAP below), the countdown before the fight.
 A match uses a whole arena map: with every map busy the next match waits.
 OAC_ARENA_SIDE=n starts matches with n players a side (e.g. 1 for two friends), OAC_ARENA_LEVEL=n changes
@@ -53,7 +53,7 @@ MIN_LEVEL = int(os.environ.get("OAC_ARENA_LEVEL", "75"))
 INVITE_S, LOAD_S, COUNTDOWN_S, FIGHT_S, LEAVE_S = 30, 45, 15, 300, 30
 LONG_BUFF_S = 3600
 START_RATING, K, RATING_GAP = 1500, 32, 400
-HONOR = {0: {"win": 100, "draw": 60, "loss": 40}, 2: {"win": 150, "draw": 90, "loss": 60}}
+HONOR = {0: {"win": 100, "draw": 55, "loss": 10}, 2: {"win": 200, "draw": 110, "loss": 20}}
 HONOR_DAY = 1500
 HONOR_TABLETS, VALOR_TABLETS = 13222, 13223            # spells
 HONOR_BUFFS = {HONOR_TABLETS: 100, VALOR_TABLETS: 10}     # +%
