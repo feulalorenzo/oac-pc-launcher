@@ -18,6 +18,12 @@ It goes in /opt/oac-server, starts by itself with the machine and again if it fa
 accounts and characters stay. For another place give the name of a new folder, also in a home:
   sudo ./OaC-server/install.sh /home/me/oac-server
 Then do not move or rename it, and read that folder where /opt/oac-server is written below.
+With a copy of the repository on the machine there is no need of a new package to update:
+  git pull
+  sudo server/deploy/update.sh
+It tries the new server on a copy of the saves first, then keeps saves and old program in
+backups/before-update-*.tar.gz (these are never deleted by themselves). If the new one does not start it puts
+the old one back. Whoever is playing is disconnected for a moment.
 
 PORTS (TCP): 8080, 8443, 9001, 9002, 20001
 install.sh opens them on the machine. Most providers have a firewall of their own as well, on their web site:
