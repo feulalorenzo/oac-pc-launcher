@@ -13,6 +13,7 @@ import ssl
 import math
 import struct
 
+import accounts
 import characters
 import tables
 import skills
@@ -33,6 +34,7 @@ import lottery
 import revive
 import mounts
 import pets
+import players
 import stats
 import storage
 import wildmounts
@@ -40,7 +42,7 @@ import objects
 import chat
 import talents
 import teleport
-from common import CERT, KEY, hexdump, log
+from common import CERT, KEY, LISTEN, hexdump, log
 
 GS_PORT = 9001
 HANDLERS = {}
@@ -100,7 +102,8 @@ class Session:
         self.peer = writer.get_extra_info("peername")
         self.uid = None
 
-    def send(self, op, payload=b"", quiet=False):
+    def send(self, op, payload=b"", quiet=False, relay=True):
+        """relay: what the hero does goes also to the players who see it (players.py)."""
         if getattr(self, "left_world", False) and op not in SELECT_OPS:
             # a timer of the hero that has just left the world (Main Menu / Character List)
             log(f"GS S->C 0x{op:03x} scartato: l'eroe ha lasciato il mondo")
@@ -109,6 +112,8 @@ class Session:
         if not quiet:
             log(f"GS S->C 0x{op:03x} len={len(payload)}\n{hexdump(payload)}")
         self.w.write(pkt)
+        if relay:
+            players.relay(self, op, payload)
 
     async def run(self):
         buf = b""
@@ -150,6 +155,7 @@ def leave_world(s):
     """The hero leaves the world (disconnection, Main Menu, Character List): fights and timers stop,
     the position is saved and every piece of state of that hero is dropped from the session, so the
     next character login starts clean."""
+    players.leave(s)
     cb = getattr(s, "combat", None)
     if cb is not None:
         cb.close()
@@ -167,6 +173,7 @@ def leave_world(s):
 
 
 LOGIN_OK = 0x4001
+LOGIN_REFUSED = 0x4002
 CREATE_OK = 0x5001
 DELETE_OK = 0x5002
 PLAYER_TYPE = 0x20a  # parte alta dell'id oggetto di un personaggio giocante
@@ -258,23 +265,40 @@ def hero_data(c):
     """Dati dell'eroe per 0x94 (creazione oggetto), letti da libGame 0x2c9b10:
     0x2f0a90 -> 0x2f0d20 -> 0x2c6cb0 posizione: u32 mappa, u64, 6 float (posizione, direzione), u32;
     31 u32 (campi 1..31; 19 e 20 float); u8, u8, u8, u32, u32 quanti + voci (0);
-    stringa nome, stringa nome, u32; 61 u32 (campi 32..92); 23 u32 (HERO_EXTRA); u32 stato (0);
+    stringa nome, stringa gilda, u32; 61 u32 (campi 32..92); 23 u32 (HERO_EXTRA); u32 stato (0);
     u32 confrontato col campo 6 (modello); poi 0x2c8e5c: STATS_LEN byte di statistiche (72 u32, piu' 3 liste u32 n + n u32);
     zaino (0x2c9e04): 8 u32 + u32 numero oggetti; u32 numero quest; u32; 8 u8."""
     f = hero_fields(c)
+    d = unit_block(c, f, f[6])
+    d += stats.packet(c) + bytes(STATS_LEN - stats.N * 4)   # Attributes tab, then 3 empty lists
+    d += items.bag_block(c)
+    d += quests.hero_block(c) + struct.pack("<I", 0) + bytes(8)
+    return d
+
+
+def unit_data(s):
+    """The hero of `s` as the other players receive it (0x94): the first part of hero_data (libGame
+    0x2f0a90), with its life, speed and look of the moment and without the private fields."""
+    c, cb = s.hero, fight(s)
+    f = hero_fields(c)
+    own_look = f[6]
+    f[6] = cb.auras.morph() or own_look
+    f[7], f[8] = max(cb.hp, 0), cb.max_hp
+    f[mounts.SPEED_FIELD] = fbits(mounts.of(s).bonus_speed() / 100)
+    f = [v if i in players.PUBLIC else 0 for i, v in enumerate(f)]
+    return unit_block(c, f, own_look)
+
+
+def unit_block(c, f, own_look):
     x, y, z = c.get("pos", (0.0, 0.0, 0.0))
     o = c.get("facing", 0.0)
     d = struct.pack("<IQ6fI", c.get("map", 1), 0, x, y, z, math.sin(o), 0.0, -math.cos(o), 0)
     d += struct.pack("<31I", *f[1:32])
     d += bytes(3) + struct.pack("<II", 0, 0)
-    d += pstr(c["name"]) + pstr(c["name"]) + struct.pack("<I", 0)
+    d += pstr(c["name"]) + pstr("") + struct.pack("<I", 0)      # name, guild ("- guild -" under the name)
     d += struct.pack("<61I", *f[32:93])
     d += struct.pack("<23I", *(f[i] for i in HERO_EXTRA))
-    d += struct.pack("<II", 0, f[6])
-    d += stats.packet(c) + bytes(STATS_LEN - stats.N * 4)   # Attributes tab, then 3 empty lists
-    d += items.bag_block(c)
-    d += quests.hero_block(c) + struct.pack("<I", 0) + bytes(8)
-    return d
+    return d + struct.pack("<II", 0, own_look)
 
 
 @handler(0x18)  # u16 (0x17): versione del protocollo? arriva subito prima del login, nessuna risposta
@@ -285,8 +309,12 @@ def on_hello(s, p):
 @handler(0x04)  # login: stringa uid, stringa token, stringa id dispositivo, ..., nome account, versione
 def on_login(s, p):
     r = Reader(p)
-    s.uid = r.str()
-    s.token = r.str()
+    uid, s.token = r.str(), r.str()
+    if not accounts.valid_token(uid, s.token):     # not the token given with the password: somebody else's uid
+        log(f"GS login uid={uid}: wrong token, refused")
+        s.send(0x05, struct.pack("<II", LOGIN_REFUSED, 0))
+        return
+    s.uid = uid
     log(f"GS login uid={s.uid}")
     # 0x05 (libGame 0x54c350): u32 esito (0x4001 = ok), u32 livello (salvato in un globale)
     s.send(0x05, struct.pack("<II", LOGIN_OK, 0))
@@ -357,6 +385,12 @@ def on_char_login(s, p):
         log(f"GS login personaggio: {cid} non trovato")
         s.send(0x44, struct.pack("<I", 0x4002))
         return
+    old = chat.ONLINE.get(cid)
+    if old is not None and old is not s:       # the same character from another client: the old one leaves
+        log(f"GS {c['name']!r} enters from another client: the first one is disconnected")
+        leave_world(old)
+        old.w.close()
+        c = next(c for c in characters.of_account(s.uid) if c["id"] == cid)      # as just saved
     s.left_world = False
     s.hero = c
     s.hero_guid = guid(c)
@@ -402,6 +436,7 @@ def on_load_map_finish(s, p):
     if pending is not None and pending[0]:      # moved on the same map: only the new surroundings
         teleport.on_loaded(s)
         refresh_view(s)
+        players.update(s)
         return
     log(f"GS mappa caricata, invio l'eroe {c['name']!r}")
     # 0x94 (libGame 0x5546d0): u64 id + dati dell'oggetto; per l'eroe il client usa l'oggetto creato con 0x44
@@ -416,6 +451,7 @@ def on_load_map_finish(s, p):
     s.objects = set()
     refresh_view(s)
     chat.join(s)
+    players.enter(s)
     wildmounts.start(s)
     dungeon.on_loaded(s)
     if mail.mailbox(c["id"]):    # the head mail icon: lit while a letter is unread
@@ -506,16 +542,18 @@ def refresh_view(s):
         log(f"GS objects sent: {len(objs)} (total {len(s.objects)})")
 
 
-def on_move(s, p, moving):
+def on_move(s, p, moving, op=0x223):
     """0x223 movimento (45 byte) / 0x224 fermo (29 byte): u64 id, float x, y, z, float angolo, u32, u8
     (1 in movimento), poi in 0x223 altri 16 byte (direzione/velocita', da decodificare)."""
     c = getattr(s, "hero", None)
-    if c is None or len(p) < 24:
+    if c is None or len(p) < 24 or struct.unpack_from("<Q", p)[0] != s.hero_guid:
         return
     x, y, z, o = struct.unpack_from("<4f", p, 8)
     if all(math.isfinite(v) for v in (x, y, z, o)):
         c["pos"], c["facing"] = [x, y, z], o
         refresh_view(s)
+        players.on_move(s, op, p)
+        players.update(s)
         if getattr(s, "crafting", None):
             s.crafting.on_move()
         if getattr(s, "usable", None):
@@ -533,12 +571,18 @@ def on_move_start(s, p):
 
 @handler(0x224)
 def on_move_stop(s, p):
-    on_move(s, p, False)
+    on_move(s, p, False, 0x224)
 
 
 # varianti di movimento viste nei log (stesso inizio: u64 id, 4 float); 0x22a e 0x226 dopo il salto
-for _op in (0x226, 0x229, 0x22a):
-    handler(_op)(on_move_start)
+def _move(op):
+    @handler(op)
+    def on_move_other(s, p):
+        on_move(s, p, True, op)
+
+
+for _op in (0x226, 0x227, 0x228, 0x229, 0x22a, 0x22b, 0x22c):
+    _move(_op)
 
 
 TLS_CTX = None
@@ -596,11 +640,11 @@ async def accept_loop(lsock):
 
 
 class _Server:
-    def __init__(self, lsock):
-        self.lsock = lsock
+    def __init__(self, lsocks):
+        self.lsocks = lsocks
 
     async def serve_forever(self):
-        await accept_loop(self.lsock)
+        await asyncio.gather(*(accept_loop(x) for x in self.lsocks))
 
 
 async def start_gs(port=GS_PORT):
@@ -613,13 +657,16 @@ async def start_gs(port=GS_PORT):
     except ssl.SSLError:
         pass
     TLS_CTX = ctx
-    lsock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    lsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    lsock.bind(("127.0.0.1", port))
-    lsock.listen(16)
-    lsock.setblocking(False)
-    log(f"game server in ascolto su :{port}")
-    return _Server(lsock)
+    lsocks = []
+    for addr in LISTEN:
+        lsock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        lsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        lsock.bind((addr, port))
+        lsock.listen(16)
+        lsock.setblocking(False)
+        lsocks.append(lsock)
+    log(f"game server in ascolto su {', '.join(LISTEN)}:{port}")
+    return _Server(lsocks)
 
 
 @handler(0x138)

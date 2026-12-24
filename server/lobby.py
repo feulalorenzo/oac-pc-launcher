@@ -15,16 +15,16 @@ import asyncio
 import struct
 
 import accounts
-from common import hexdump, log
+from common import LISTEN, PUBLIC_HOST, hexdump, log
 
 T_CONT, T_U8, T_U16, T_I32, T_STR = 0, 1, 2, 3, 6
 
 # Indirizzo del game server consegnato con JoinRoomSuccess.
-GAME_HOST = "127.0.0.1"
+GAME_HOST = PUBLIC_HOST
 GAME_PORT = 9001
 ROOM_ID = 1
 # Questa lobby (deve coincidere con getlobbyinfo del sito web).
-LOBBY_HOST = "127.0.0.1"
+LOBBY_HOST = PUBLIC_HOST
 LOBBY_PORT = 9002
 
 CMD_NAMES = {
@@ -194,6 +194,6 @@ class LobbyClient:
 
 
 async def start_lobby(port):
-    srv = await asyncio.start_server(lambda r, w: LobbyClient(r, w).run(), "127.0.0.1", port)
+    srv = await asyncio.start_server(lambda r, w: LobbyClient(r, w).run(), LISTEN, port)
     log(f"lobby in ascolto su :{port}")
     return srv

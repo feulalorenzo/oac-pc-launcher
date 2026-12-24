@@ -222,6 +222,12 @@ class Combat:
         """cr fights back until it or the hero dies (or the hero gets away)."""
         if cr.friendly or cr.guid in self.aggro:
             return
+        foe = getattr(cr, "foe", None)
+        if foe is not None and foe is not self and cr.guid in foe.aggro and not foe.dead:
+            cr.hunters.add(self)      # it is busy with another player: this one is next
+            return
+        cr.foe = self
+        cr.hunters = getattr(cr, "hunters", set()) - {self}
         self.aggro[cr.guid] = asyncio.ensure_future(self.monster_loop(cr))
 
     async def monster_loop(self, cr):
@@ -254,6 +260,7 @@ class Combat:
             pass
         finally:
             self.aggro.pop(cr.guid, None)
+            heir = self.next_foe(cr)
             if boss is not None and self.bosses.pop(cr.guid, None) is boss:
                 if cr.dead or cr.hp <= 0:
                     boss.on_death()
@@ -261,6 +268,24 @@ class Combat:
                     if self.dead:
                         boss.on_hero_died()
                     boss.reset()
+            if heir is not None:
+                heir.provoke(cr)
+
+    def next_foe(self, cr):
+        """The monster's hero died or left: another player who hit it and is still near, or None."""
+        if getattr(cr, "foe", None) is not self:
+            return None
+        cr.foe = None
+        hunters, cr.hunters = cr.hunters, set()
+        if cr.dead or cr.hp <= 0:
+            return None
+        import players
+        near = [h for h in hunters if h is not self and getattr(h.s, "combat", None) is h and players.in_world(h.s)
+                and h.creature(cr.guid) is cr and not h.dead and h.in_range(cr, 30.0)]
+        if not near:
+            return None
+        cr.hunters = set(near[1:])
+        return near[0]
 
     def monster_hit(self, cr):
         lo, hi = cr.dmg
@@ -429,17 +454,14 @@ class Combat:
         """Il cadavere resta stay secondi, poi sparisce; dopo RESPAWN_S il mostro ricompare."""
         try:
             await asyncio.sleep(stay)
-            import loot
-            loot.of(self.s).forget(cr.guid)
-            self.s.send(0x9d, struct.pack("<Q", cr.guid))
-            self.s.creatures.pop(cr.guid, None)
+            import players
+            players.gone(cr)
             if getattr(cr, "temp", False):
                 return                      # wild mount: wildmounts.py brings a new one
             await asyncio.sleep(RESPAWN_S)
             cr.hp, cr.dead = cr.max_hp, False
             cr.pos = cr.home
-            self.s.creatures[cr.guid] = cr
-            self.s.send(0x94, struct.pack("<Q", cr.guid) + cr.data())
+            players.appear(cr)
             log(f"GS creatura {cr.guid:#x} ricomparsa")
         except Exception as e:  # noqa: BLE001
             log(f"GS errore ricomparsa: {e!r}")

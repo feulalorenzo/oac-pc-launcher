@@ -84,11 +84,14 @@ def go(s, map_id, pos, then=None):
     import dungeon
     import pets
     import mounts
+    import players
     mounts.of(s).cancel_cast("teleport")
     pets.of(s).dismiss("teleport")
     map_id, pos = dungeon.entry(s.hero, map_id, pos)
     c = s.hero
     same = map_id == c.get("map", 1)
+    if not same:
+        players.leave(s)             # back when the new map is loaded (gs.on_load_map_finish)
     c["map"], c["pos"] = map_id, [float(v) for v in pos]
     characters.update(c["id"], map=map_id, pos=c["pos"])
     s.teleport_then = (same, then)

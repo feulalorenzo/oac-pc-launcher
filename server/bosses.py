@@ -23,6 +23,7 @@ import struct
 import time
 
 import castfx
+import players
 import tables
 import world
 from common import log
@@ -370,12 +371,12 @@ class Fight:
             Fight._next_id += 1
             add = world.Creature([Fight._next_id, entry, cr.map, x + 7 * math.cos(a), y, z + 7 * math.sin(a), a])
             add.temp = True
+            add.legend, add.has_legend = cr.legend, cr.has_legend
             add.max_hp = add.hp = max(1, int(add.max_hp * ADD_HP))      # rinforzi più deboli (da soli)
             add.dmg = (max(1, int(add.dmg[0] * ADD_DMG)), max(1, int(add.dmg[1] * ADD_DMG)))
             add.home = cr.home
             self.adds.append(add)
-            self.s.creatures[add.guid] = add
-            self.s.send(0x94, struct.pack("<Q", add.guid) + add.data())
+            players.appear(add)
             self.c.provoke(add)
         log(f"boss: {name(cr)} summons {n} x creature {entry}")
 
@@ -386,8 +387,7 @@ class Fight:
                 t = self.c.aggro.pop(add.guid, None)
                 if t:
                     t.cancel()
-                self.s.creatures.pop(add.guid, None)
-                self.s.send(0x9d, struct.pack("<Q", add.guid))
+                players.gone(add)
         self.adds = []
 
 

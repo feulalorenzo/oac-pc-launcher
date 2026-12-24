@@ -13,7 +13,7 @@ import os
 import struct
 
 import accounts
-from common import DATA_DIR, log
+from common import DATA_DIR, PUBLIC_HOST, log
 from web import response, route_prefix, xp_fields
 
 GAME_VERSION = "4.2.5"
@@ -171,7 +171,7 @@ def api_consumed_info(req):
 
 
 WORLDS = [{"id": "1", "name": "Local"}]
-LOBBY_HOST = "127.0.0.1"
+LOBBY_HOST = PUBLIC_HOST
 LOBBY_PORT = 9002
 
 

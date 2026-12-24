@@ -8,6 +8,27 @@ CERT = os.path.join(HERE, "certs", "web_chain.crt")
 KEY = os.path.join(HERE, "certs", "web.key")
 
 
+def _listen():
+    """Addresses the server listens on: 127.0.0.1 = this computer only. To play with friends put the address
+    of the network card they reach (e.g. the VPN one), or 0.0.0.0 for all, in server/listen.txt."""
+    addr = os.environ.get("OAC_LISTEN", "")
+    try:
+        with open(os.path.join(HERE, "listen.txt"), encoding="utf-8") as f:
+            lines = [ln.strip() for ln in f]
+        addr = addr or next((ln for ln in lines if ln and not ln.startswith("#")), "")
+    except OSError:
+        pass
+    if addr in ("", "127.0.0.1", "0.0.0.0"):
+        return [addr or "127.0.0.1"]
+    return ["127.0.0.1", addr]            # the host's own game always comes from 127.0.0.1
+
+
+LISTEN = _listen()
+# Name of the lobby and of the game server given to the clients: every launcher turns *.gameloft.com into the
+# server's address (gamedata/hosts.txt, or 127.0.0.1 with the bundled server), whatever it is from there.
+PUBLIC_HOST = "oac.gameloft.com"
+
+
 def hexdump(b, width=16):
     out = []
     for i in range(0, len(b), width):

@@ -256,11 +256,14 @@ class Mounts:
         import combat
         self.s.send(0x9e, combat.value_update(self.s.hero_guid, {SPEED_FIELD: f2u(self.bonus_speed() / 100)}))
 
+    def packet(self):
+        """The hero on its mount (also for the players who meet it later)."""
+        return struct.pack("<QIIIII", self.s.hero_guid, MOUNT_SPELLS[self.mounted][0], 0, 0, 0, 0)
+
     def mount(self, spell):
         proto, speed = MOUNT_SPELLS[spell]
-        g = self.s.hero_guid
         self.mounted = spell
-        self.s.send(MOUNT, struct.pack("<QIIIII", g, proto, 0, 0, 0, 0))
+        self.s.send(MOUNT, self.packet())
         self.send_speed()
         log(f"GS on {SPELLS[spell][3]} (model {proto}, +{speed}% speed)")
 

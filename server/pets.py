@@ -159,6 +159,8 @@ class Pets:
 
     def show(self):
         self.s.send(0x94, struct.pack("<Q", self.cr.guid) + self.cr.data())
+        import players
+        players.show_pet(self.s)
 
     def dismiss(self, why, gone=False):
         """gone: the client has already dropped its objects (load screen)."""

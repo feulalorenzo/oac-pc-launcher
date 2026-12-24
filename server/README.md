@@ -12,6 +12,9 @@ Ascolta su 127.0.0.1: HTTPS 8443, HTTP 8080 e 20001, lobby 9002, game server 900
 Al primo avvio crea il certificato TLS in `certs/` (`certgen.py`); account, token e log stanno in
 `data/` e `logs/` (fuori da git).
 
+Per farci entrare altri PC: `server/listen.txt` con l'indirizzo da cui accettare (es. quello della VPN; `0.0.0.0` = tutti);
+il server resta raggiungibile anche da 127.0.0.1. Il game server accetta solo il token avuto con la password.
+
 Per un server su un altro PC: nel launcher copia `hosts.txt.example` in `gamedata/hosts.txt`
 e metti l'indirizzo del server (manda tutti i `*.gameloft.com` lì e rimappa 80/443 su 8080/8443).
 
@@ -41,6 +44,7 @@ e metti l'indirizzo del server (manda tutti i `*.gameloft.com` lì e rimappa 80/
 | `revive.py` | prezzi e pagamento di "Revive here" nella finestra di morte: nei dungeon 10 rune o 30 Hero Emblems (wiki), fuori 5 o 15 (stimati) |
 | `teleport.py` | teletrasporto, rinascita al cimitero più vicino, mappa dei viaggi e dialoghi dei teletrasportatori |
 | `chat.py` | chat tra i giocatori collegati (freccia in basso al centro) |
+| `players.py` | i giocatori si vedono (entro 40 m, stessa mappa): aspetto, movimenti, colpi, abilità, vita, buff, cavalcature, pet; i pacchetti di un giocatore vengono copiati a chi lo vede, senza i campi privati (denaro, esperienza). I mostri sono gli stessi per tutti: un mostro combatte con un giocatore alla volta e, se quello muore o scappa, passa a un altro che l'ha colpito; il bottino va a chi dà l'ultimo colpo (i gruppi non ci sono ancora) |
 | `power.py` | rabbia, mana, energia: costo delle abilità e rigenerazione |
 | `objects.py` | oggetti a terra (banca, cassette della posta, minerali, decorazioni delle feste nel loro periodo) |
 | `dungeon.py` | modalità dei dungeon (Team > Dungeon): Normal/Legend, mostri leggendari nei dungeon, Swamp Eye leggendario, progresso settimanale dei boss leggendari |

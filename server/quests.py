@@ -508,8 +508,8 @@ class Quests:
             log("GS bag full")
             return False
         o.use()
-        getattr(self.s, "objects", set()).discard(o.guid)
-        self.s.send(0x9d, struct.pack("<Q", o.guid))        # gone; back after o.respawn seconds
+        import players
+        players.gone_object(self.s, o)                      # back after o.respawn seconds
         log(f"GS picked up object {o.id} (proto {o.proto}) -> {items.name(item)} for quest {q}")
         self.update_items()
         return True

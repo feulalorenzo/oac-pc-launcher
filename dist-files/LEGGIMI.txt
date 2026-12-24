@@ -25,6 +25,19 @@ premi Login: l'account viene creato al primo accesso (server/data/accounts.json)
 Per usare un altro server copia gamedata/hosts.txt.example in gamedata/hosts.txt
 e indica l'indirizzo del tuo server.
 
+GIOCARE CON GLI AMICI
+Uno solo fa da server (chi ospita); gli altri si collegano al suo PC.
+  - Chi ospita: crea il file server/listen.txt con dentro l'indirizzo del suo PC
+    nella rete che usate (per esempio quello della VPN), oppure 0.0.0.0 per
+    accettare collegamenti da qualunque rete. Senza questo file il server risponde
+    solo al proprio PC. Il suo gioco deve restare aperto: il server si chiude con lui.
+  - Gli altri: copiano gamedata/hosts.txt.example in gamedata/hosts.txt, tolgono il #
+    dalle ultime quattro righe e al posto di 127.0.0.1 scrivono l'indirizzo di chi
+    ospita.
+  - Porte usate (TCP): 8080, 8443, 9001, 9002, 20001.
+  - Via internet conviene una VPN tra amici: il gioco viaggia in parte in chiaro e
+    chiunque raggiunga il server può crearsi un account.
+
 CONTROLLI
 Il mouse fa da dito: clic = tocco, trascina = scorrimento.
 WASD o le frecce muovono il personaggio (il mouse resta libero per girare la visuale).

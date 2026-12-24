@@ -30,7 +30,8 @@ class Creature:
         self.id = row[0]
         # creature_spawns col 35: versione leggendaria del mostro (dungeon in modalità Legend, dungeon.py)
         self.base_entry = row[1]
-        self.legend = bool(legend and len(row) > 35 and row[35])
+        self.has_legend = bool(len(row) > 35 and row[35])
+        self.legend = bool(legend and self.has_legend)
         self.entry = row[35] if self.legend else row[1]
         self.map = row[2]
         self.pos = (row[3], row[4], row[5])
