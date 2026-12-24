@@ -300,17 +300,20 @@ CAPTURE_RANGE = 25.0
 def capture(s, target, chance):
     """Trap ("Capture mount", base = % chance) used on target. False: not usable (the trap stays)."""
     import random
+    import chat
     import wildmounts
     cr = s.creatures.get(target) if target else None
     if cr is None or cr.dead or cr.entry not in PROTO_SPELL or getattr(cr, "captured", False):
         log(f"GS trap: the target ({target:#x}) is not a mount that can be caught")
+        chat.system(s, "That cannot be caught with a trap.")
         return False
+    who = wildmounts.name(cr.entry)
     hx, _, hz = s.hero.get("pos", [0, 0, 0])
     if (cr.pos[0] - hx) ** 2 + (cr.pos[2] - hz) ** 2 > CAPTURE_RANGE ** 2:
         log("GS trap: the mount is too far")
+        chat.system(s, f"{who} is too far away.")
         return False
     spell = PROTO_SPELL[cr.entry]
-    who = wildmounts.name(cr.entry)
     bond = BOND_ITEM.get(spell)
     if bond is None:
         log(f"GS trap: no bond item for {who}")
@@ -319,16 +322,18 @@ def capture(s, target, chance):
     import items
     if items.free_slot(s.hero) is None:
         log("GS trap: the bag is full")
+        chat.system(s, "Your bag is full.")
         return False
     roll = random.randint(1, 100)
     if roll > chance:
         log(f"GS trap: {who} got away ({roll} > {chance}%)")
+        chat.system(s, f"{who} broke free!")
+        wildmounts.on_escape(cr, (hx, hz))
         return True
     # the 4.2.5 client does not let us loot the friendly mount (1.3: it lay there, sparkling), so
     # the bond goes straight to the bag and the mount goes away
     items.give(s, bond)
     wildmounts.on_captured(cr)
-    import chat
     chat.system(s, f"You caught a {who}! Use the bond in your bag to learn it.")
     log(f"GS trap: caught {who} ({roll} <= {chance}%), bond item {bond}")
     return True

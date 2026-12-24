@@ -42,7 +42,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `world.py` | creatures and NPCs of the world from the client's tables (creature_spawns, creature_proto, creature_appearance) |
 | `gs.py` | game server (plain TCP 9001): login, list, name check, character creation and entering the world |
 | `characters.py` | characters saved in `data/characters.json` (per account) |
-| `combat.py` | combat: automatic attack, abilities, monsters that fight back, death, revival, regeneration |
+| `combat.py` | combat: automatic attack, abilities, monsters that fight back (with the pack they belong to), death, revival, regeneration |
 | `castfx.py` | what is seen of a cast: gesture, effects, projectiles and bar (visual id and speed from the tables), for hero, bosses and professions |
 | `auras.py` | effects over time of the abilities, with their icons: damage and healing over time, stun, shield |
 | `items.py`, `loot.py` | bag (items, stacks, sorting), monster loot and money |
@@ -72,7 +72,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `mail.py` | mail: mailboxes (type 8 objects), reading, sending and replying, attachments and money, deleting; letters in data/mail.json for 30 days |
 | `mounts.py` | mounts: race permit, "Bond" items that teach them, Use in the Mount tab to get on/off (+speed); you get on after the original cast (2-3 s, moving cancels it) |
 | `pets.py` | pets: the item teaches them (valid for the whole account), Pets tab → Use summons or dismisses them, one at a time, they follow the hero; the bonuses come from the "(trigger)" spells of the tables. Very rare drops from creatures of the same species (wolves, bears, lizards, turtles, boars, fishmen, demons) and from bosses in Legend mode; wild pets that can be caught with traps. Our estimates: drop chances (1 in 1000 / 1 in 2000, bosses 1 in 50, growing up to 3 times with kills) and speed of the wild ones. No effect yet: spell hit/haste, resilience and stun resistance |
-| `wildmounts.py` | wild mounts ("Trappable Mount"): one per map, rare variants announced in chat, they walk along their round; the "Capture Trap" catches them and puts the Bond in the bag |
+| `wildmounts.py` | wild mounts ("Trappable Mount"): one per map, rare variants announced in chat, they walk along their round; the "Capture Trap" catches them and puts the Bond in the bag; if it fails the mount runs away |
 | `bosses.py` | bosses: phases at life thresholds (helpers, rage), abilities with a cast bar to dodge, poisons, stunning the hero (no attacks or abilities for a few seconds), shouts in chat |
 | `crafting.py` | professions (Garment, Leather, Foundry): handbooks that teach profession and recipes, "Produce" with materials and cast bar, points and rank on the profession's page |
 | `currency.py` | Runes (the diamond, account balance in `data/accounts.json`, field `runes`): in the bag from `getconsumedinfo`, in the shop C->S 0x26 -> S->C 0x23; Hero Emblems (field 80): 2 per quest, 5% per monster; they pay for the last steps of the bag |

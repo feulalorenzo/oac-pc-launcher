@@ -120,8 +120,18 @@ def death_cost(level):
 
 
 REGEN_S, REGEN_PCT, PEACE_S = 3.0, 0.05, 6.0   # out of combat for PEACE_S: +5% life every 3 s
+PACK_RANGE = 10.0                                 # mates of a pack this near fight together (our guess)
 AGGRO_RANGE = MELEE_RANGE + 1.5                   # monsters do not walk yet: they hit when close
 UNIT_REVIVE = 0x92   # S->C u64 unit -> unit vfunc +0x298 (next to status +0x2c0): guess for 1.3 0x105
+
+
+def pack_mates(creatures, cr):
+    """The living monsters of cr's pack (world.Creature.group) near it. Bosses are left out: they start
+    their own fight only when somebody hits them."""
+    import bosses
+    return [o for o in creatures if o is not cr and o.group == cr.group and o.map == cr.map
+            and not (o.dead or o.friendly or o.hp <= 0 or bosses.is_boss(o))
+            and (o.pos[0] - cr.pos[0]) ** 2 + (o.pos[2] - cr.pos[2]) ** 2 <= PACK_RANGE ** 2]
 
 
 def damage_range(c, m=None):
@@ -226,8 +236,8 @@ class Combat:
         except asyncio.CancelledError:
             return
 
-    def provoke(self, cr):
-        """cr fights back until it or the hero dies (or the hero gets away)."""
+    def provoke(self, cr, pack=True):
+        """cr fights back until it or the hero dies (or the hero gets away), and its pack with it."""
         if cr.friendly or cr.guid in self.aggro or isinstance(cr, pvp.Rival):
             return
         foe = getattr(cr, "foe", None)
@@ -237,6 +247,9 @@ class Combat:
         cr.foe = self
         cr.hunters = getattr(cr, "hunters", set()) - {self}
         self.aggro[cr.guid] = asyncio.ensure_future(self.monster_loop(cr))
+        if pack:
+            for mate in pack_mates(list(getattr(self.s, "creatures", {}).values()), cr):
+                self.provoke(mate, pack=False)
 
     async def monster_loop(self, cr):
         import bosses
@@ -277,7 +290,7 @@ class Combat:
                         boss.on_hero_died()
                     boss.reset()
             if heir is not None:
-                heir.provoke(cr)
+                heir.provoke(cr, pack=False)
 
     def next_foe(self, cr):
         """The monster's hero died or left: another player who hit it and is still near, or None."""

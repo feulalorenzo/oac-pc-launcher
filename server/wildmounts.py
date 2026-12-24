@@ -17,6 +17,7 @@ Rules:
     (legendary if the bond item is orange, quality 5);
   - it always walks a fixed round around its spawn point (the original paths are not in the client:
     PATH_POINTS points at PATH_RADIUS, always the same for a point);
+  - a trap that fails makes it run away from the hero, then it goes back to its round;
   - caught (the bond goes to the bag, mounts.capture) or killed: a new one after RESPAWN; left alone
     for LIFETIME: it goes and a new one comes.
 
@@ -42,6 +43,7 @@ SPECIAL = 0.05
 RARE_WEIGHT = 10
 WALK_SPEED = 2.2
 PET_SPEED = 5.0          # "harder to catch since they run faster" (wiki, Trappable Pets); our guess
+FLEE_SPEED, FLEE_DIST = 6.5, 16.0     # after a failed trap (our guess)
 PAUSE = (3, 10) if not os.environ.get("OAC_TEST_WILD_STILL") else (600, 601)   # tests: it stands still
 PATH_POINTS = 8
 PATH_RADIUS = (12.0, 30.0)
@@ -111,6 +113,7 @@ class Wild:
         self.row = row
         self.path = path(row) if row[26] else [self.src_of(row)]     # no path: it stays where it is
         self.speed = PET_SPEED if entry in pets.WILD else WALK_SPEED
+        self.flee = None          # where it runs to after a failed trap
         self.i = 0
         self.src = self.cr.pos
         self.t0 = time.time()
@@ -124,7 +127,23 @@ class Wild:
         return row[3], row[4], row[5]
 
     def dest(self):
-        return self.path[self.i]
+        return self.flee or self.path[self.i]
+
+    def pace(self):
+        return FLEE_SPEED if self.flee else self.speed
+
+    def startle(self, hx, hz, now):
+        """A trap failed: it runs straight away from the hero."""
+        cr = self.cr
+        if cr.hp < cr.max_hp:
+            return                    # it is fighting: it stays where it is
+        self.update(now)
+        x, y, z = cr.pos
+        d = math.hypot(x - hx, z - hz)
+        ux, uz = ((x - hx) / d, (z - hz) / d) if d > 0.01 else (1.0, 0.0)
+        self.flee = (x + ux * FLEE_DIST, y, z + uz * FLEE_DIST)
+        self.src, self.t0, self.moving = cr.pos, now, True
+        self.seg += 1
 
     def update(self, now):
         cr = self.cr
@@ -133,14 +152,14 @@ class Wild:
         if self.moving:
             dx, dy, dz = (self.dest()[k] - self.src[k] for k in range(3))
             dist = math.sqrt(dx * dx + dz * dz) or 0.001
-            f = min(1.0, (now - self.t0) * self.speed / dist)
+            f = min(1.0, (now - self.t0) * self.pace() / dist)
             cr.pos = (self.src[0] + dx * f, self.src[1] + dy * f, self.src[2] + dz * f)
             cr.facing = math.atan2(dx, -dz)
             if f >= 1.0:
-                self.moving = False
+                self.moving, self.flee = False, None
                 self.src = cr.pos
                 self.t1 = now + random.uniform(*PAUSE)
-        elif now >= self.t1 and len(self.path) > 1:
+        elif now >= self.t1 and (len(self.path) > 1 or cr.pos != self.path[0]):
             self.i = (self.i + 1) % len(self.path)
             self.src, self.t0, self.moving = cr.pos, now, True
             self.seg += 1
@@ -226,6 +245,13 @@ def on_captured(cr):
         remove(cr.map, "caught")
 
 
+def on_escape(cr, hero):
+    """A trap failed on it; hero = x, z of who used it."""
+    w = ACTIVE.get(cr.map)
+    if w is not None and w.cr is cr:
+        w.startle(*hero, time.time())
+
+
 def tick(now):
     for m in SPAWNS:
         w = ACTIVE.get(m)
@@ -246,7 +272,7 @@ def tick(now):
             if w.cr.guid in getattr(s, "creatures", {}) and w.sent.get(id(s)) != w.seg:
                 w.sent[id(s)] = w.seg
                 if w.moving:
-                    s.send(MOVE, move_packet(w.cr.guid, w.dest(), w.speed), quiet=True)
+                    s.send(MOVE, move_packet(w.cr.guid, w.dest(), w.pace()), quiet=True)
 
 
 async def run():

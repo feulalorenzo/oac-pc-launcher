@@ -377,7 +377,7 @@ class Fight:
             add.home = cr.home
             self.adds.append(add)
             players.appear(add)
-            self.c.provoke(add)
+            self.c.provoke(add, pack=False)
         log(f"boss: {name(cr)} summons {n} x creature {entry}")
 
     def despawn_adds(self):

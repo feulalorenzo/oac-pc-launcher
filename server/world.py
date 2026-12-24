@@ -34,6 +34,8 @@ class Creature:
         self.legend = bool(legend and self.has_legend)
         self.entry = row[35] if self.legend else row[1]
         self.map = row[2]
+        # col 34: spawn id of the leader of its pack (the leader may have its own); 0 = alone. combat.pack_mates
+        self.group = row[34] if len(row) > 34 and row[34] else self.id
         self.pos = (row[3], row[4], row[5])
         self.home = self.pos           # spawn point: it goes back there when it stops chasing
         self.facing = row[6]
