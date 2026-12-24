@@ -1,6 +1,6 @@
 # Mac application for Intel and Apple Silicon. The result has no game files and no server address in it.
 name: Mac
-on: workflow_dispatch
+on: workflow_dispatch   # (started by hand: gh workflow run mac.yml)
 permissions:
   contents: read
 jobs:
@@ -29,7 +29,7 @@ jobs:
       - run: scripts/build-mac.sh
       - run: otool -L build/mac/oac && vtool -show-build build/mac/oac
       - uses: actions/upload-artifact@v4
-        with: { name: oac-${{ matrix.arch }}, path: build/mac/oac }
+        with: { name: "oac-${{ matrix.arch }}", path: build/mac/oac }
       - uses: actions/download-artifact@v4
         with: { name: selftest }
       - name: Self-test (code, threads, files, network)
