@@ -90,6 +90,8 @@ def is_legend(c, map_id):
 def finished(s, cr):
     """A boss of a dungeon fell to the hero or its team: was it the last one?"""
     import bosses
+    import chat
+    import teleport
     c = s.hero
     legend = is_legend(c, cr.map)
     todo, name = bosses_of(cr.map, legend), bosses.name(cr)
@@ -103,4 +105,6 @@ def finished(s, cr):
         fallen[key] = sorted(have)
     characters.update(c["id"], bosses_fallen=fallen)
     log(f"GS dungeon {cr.map}{' Legend' if legend else ''}: {len(have)}/{len(todo)} bosses")
+    if cr.map == 22 and cr.id == teleport.HEALIQUE:
+        chat.system(s, "The way to the second part is open: step to the left or to the right of where Healique stood.")
     return have == todo

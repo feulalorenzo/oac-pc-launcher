@@ -330,6 +330,23 @@ if 317 in SPOTS and SPOTS[317][5] > 0:
     SPOTS[317] = SPOTS[317][:5] + type(SPOTS[317])([-SPOTS[317][5]]) + SPOTS[317][6:]
 PORTAL_RADIUS = 4.0         # m on the x/z plane
 PORTAL_HEIGHT = 8.0
+# Passages inside a dungeon that are not in teleport_spot: key -> (key, name, map, x, y, z).
+# The rooms of the Treasure Cave are walled off: two zones face each other across every wall (their names:
+# treasure_1l_to_2l, treasure_back_2l_to_1l...). Each one leads to the other; the height is that of the floor.
+_CAVE = [((732.6, 12.6, -512.4), (724.5, 11.0, -511.8)), ((729.0, 11.2, -546.6), (724.2, 11.1, -550.5)),
+         ((693.3, 11.1, -514.8), (686.4, 11.6, -514.2)), ((695.1, 11.1, -544.2), (685.5, 11.6, -547.5)),
+         ((654.3, 11.6, -514.8), (646.2, 11.3, -517.2)), ((656.1, 11.7, -546.3), (645.3, 11.3, -549.0)),
+         ((614.4, 11.3, -518.1), (609.6, 10.7, -528.0)), ((615.9, 11.3, -547.5), (609.0, 10.7, -540.3))]
+PASSAGES = {}
+for _n, (_a, _b) in enumerate(_CAVE):
+    PASSAGES[f"cave{_n}"] = (f"cave{_n}", "Treasure Cave, next room", 53, *_b)
+    PASSAGES[f"cave{_n}back"] = (f"cave{_n}back", "Treasure Cave, room before", 53, *_a)
+# Eidolon's Horizon: a script of the original opened the way from the first part to the second (spots 71, left,
+# and 73, right). Our estimate: it is where Healique stands, left and right of its place, once it has fallen.
+HEALIQUE = 23230            # creature_spawns
+_AFTER_HEALIQUE = {71: (-165.0, 73.6, 1412.3), 73: (-154.0, 73.6, 1412.3)}
+for _n, _p in _AFTER_HEALIQUE.items():
+    PASSAGES[f"healique{_n}"] = (f"healique{_n}", *SPOTS[_n][1:]) if _n in SPOTS else None
 
 
 def _portal_spawns():
@@ -337,6 +354,9 @@ def _portal_spawns():
     import dungeon
     found = [(r[2], (r[3], r[4], r[5]), PORTALS[(r[2], r[1])]) for r in objects._SPAWNS
              if (r[2], r[1]) in PORTALS and PORTALS[(r[2], r[1])] in SPOTS]
+    for n, (a, b) in enumerate(_CAVE):
+        found += [(53, a, f"cave{n}"), (53, b, f"cave{n}back")]
+    found += [(22, p, f"healique{n}") for n, p in _AFTER_HEALIQUE.items() if n in SPOTS]
     # the legendary copy of a dungeon has no objects of its own (map 16): the same way out
     return found + [(dungeon.LEGEND_MAP[m], pos, spot) for m, pos, spot in found if m in dungeon.LEGEND_MAP]
 
@@ -350,6 +370,22 @@ def portal_at(map_id, pos):
         if m == map_id and (px - x) ** 2 + (pz - z) ** 2 <= PORTAL_RADIUS ** 2 and abs(py - y) <= PORTAL_HEIGHT:
             return spot
     return None
+
+
+def shut_passage(s, spot):
+    """The passages behind Healique work when it is dead, or for who has beaten it and is not fighting it."""
+    if not str(spot).startswith("healique"):
+        return False
+    import bosses
+    import dungeon
+    import gs
+    import world
+    legend = dungeon.is_legend(s.hero, 22)
+    cr = world.get(HEALIQUE, legend)
+    if cr is None or cr.dead:
+        return False
+    beaten = s.hero.get("bosses_fallen", {}).get("22L" if legend else "22", ())
+    return bosses.name(cr) not in beaten or cr.guid in gs.fight(s).aggro
 
 
 def way_out(c):
@@ -376,9 +412,12 @@ def on_move(s):
         return
     if not getattr(s, "portal_armed", False):
         return
+    if shut_passage(s, spot):
+        s.portal_armed = False      # who fought there must step out and in again: time to loot
+        return
     s.portal_armed = False
     import exhaustion
-    row = SPOTS[spot]
+    row = PASSAGES.get(spot) or SPOTS[spot]
     if row[2] == c.get("map", 1) and exhaustion.shut(c, row[2]):
         out = way_out(c)
         if out is not None:
