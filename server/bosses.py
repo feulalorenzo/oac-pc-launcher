@@ -59,7 +59,7 @@ GENERIC = {
 ENRAGE = {0: 6572, 1: 7446, 2: 6572}                       # Bloody Fury / Fierce Rage
 
 # Dungeon bosses with abilities chosen among those that carry their name or their theme.
-# phases: [(life %, action)], actions "adds:N" (helpers) and "enrage"
+# phases: [(life %, action)], actions "adds:N" (helpers), "stronger" (hits harder from then on) and "enrage"
 SCRIPTS = {
     2666: {"abilities": [A("bolt", 2412, 1.8, 8, 3000, 25),          # Executioner of Knahswahs
                          A("nova", 2438, 2.5, 18, 2500, 10),          # deafening roar
@@ -110,6 +110,30 @@ SCRIPTS = {
                          A("nova", 7505, 2.8, 18, 2500, 12),          # Greedy Fire
                          A("dot", 7440, 0.4, 15)],                    # Whisper Curses
            "phases": [(50, "adds:3"), (20, "enrage")], "enrage": 7446},
+    # the bosses of lostbosses.py: what the wiki tells of them, with the spells that carry their name
+    2619: {"abilities": [A("bolt", 2417, 1.8, 7, 2500, 30),           # Hathraad: water ball
+                         A("nova", 2419, 2.2, 16, 2500, 12)],         # multi-water ball ("Tempest")
+           "phases": [(75, "adds:1"), (50, "adds:1"), (25, "adds:2")]},   # he divided himself every 25%
+    2620: {"abilities": [A("nova", 2439, 1.8, 15, 2000, 12),          # Kermode: soul growl
+                         A("stun", 2438, 1.0, 15)],                   # deafening roar
+           "phases": [(20, "enrage")], "enrage": 2440},               # kermode frenzy
+    2621: {"abilities": [A("ground", 2444, 2.4, 15, 2000, 10),        # Alr-Rahjil: shadow mire
+                         A("bolt", 2441, 1.8, 12, 1500, 30),          # siphon life
+                         A("dot", 2670, 0.4, 15),                     # ignite
+                         A("nova", 2443, 3.0, 30, 3500, 15)],         # wraith blast
+           "phases": [(20, "enrage")]},
+    2974: {"abilities": [A("bolt", 6675, 2.0, 9, 2000, 30),           # Crethiyum: Trident Throw
+                         A("nova", 6676, 2.6, 17, 2500, 10),          # Transverse Wave
+                         A("stun", 6674, 1.2, 24)],                   # Shield Bash
+           "phases": [(50, "adds:2"), (20, "enrage")]},
+    2975: {"abilities": [A("cleave", 6577, 2.0, 9),                   # Zargis: Shadow Attack
+                         A("nova", 6579, 2.4, 17, 2500, 9),           # Power Sweep
+                         A("dot", 6662, 0.4, 18)],                    # Feeble Soul
+           "phases": [(80, "stronger"), (60, "stronger"), (40, "stronger"), (20, "enrage")]},
+    3111: {"abilities": [A("bolt", 7437, 2.0, 12, 1500, 35),          # Wethvive: Dream Charge
+                         A("nova", 7441, 2.4, 17, 2500, 9),           # Nightmare Scream
+                         A("dot", 7429, 0.45, 16)],                   # Nightmare
+           "phases": [(50, "adds:2"), (20, "enrage")], "enrage": 7446},
 }
 
 
@@ -151,7 +175,7 @@ def shout(s, cr, part):
 
 def yell(s, cr, text):
     from chat import MESSAGE, pstr
-    s.send(MESSAGE, struct.pack("<Q", cr.guid) + pstr(name(cr)) + struct.pack("<QI", 0, YELL) + pstr(text))
+    s.send(MESSAGE, struct.pack("<QIQI", cr.guid, cr.entry, 0, YELL) + pstr(text))
 
 
 class Fight:
@@ -244,6 +268,9 @@ class Fight:
             self.s.send(0x2b6, struct.pack("<QQIIIIBII", cr.guid, cr.guid, self.enrage_spell, 0, 600000, 0, 0, 1, 0))
             yell(self.s, cr, f"{name(cr)} becomes enraged!")
             log(f"boss: {name(cr)} enraged")
+        elif action == "stronger":
+            cr.dmg = (int(cr.dmg[0] * 1.15), int(cr.dmg[1] * 1.15))
+            log(f"boss: {name(cr)} grows stronger")
         elif action.startswith("adds:"):
             self.summon(int(action[5:]))
 

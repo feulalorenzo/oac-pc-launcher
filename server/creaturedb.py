@@ -3,7 +3,8 @@ December 2026): coins, damage, the items they drop and those "given on kill" (st
 the players near the boss).
 
 creature_loot.txt: one line "id|level|coins min-max|damage min-max|drops|given", ids = creature_proto ids,
-item ids (items.tbl) separated by dots; empty fields when the page has nothing.
+item ids (items.tbl) separated by dots; empty fields when the page has nothing. The lines of 2651, 2654, 2655,
+2670, 3651, 3711, 4229 and 4231 are not from there: loot from the wiki, coins ours (lostbosses.py).
 """
 import os
 

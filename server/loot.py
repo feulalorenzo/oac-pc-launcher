@@ -26,6 +26,7 @@ import struct
 import combat
 import creaturedb
 import items
+import lostbosses
 import pets
 import tables
 from chat import pstr
@@ -79,7 +80,7 @@ VANITY_CHANCE = 0.002          # costume pieces (no level, class 4) every monste
 MAX_DROPS = 3
 
 
-def db_roll(d, level):
+def db_roll(d, level, entry=None):
     money = random.randint(*d["coins"]) if d["coins"] else 0
     out = []
     for e in d["drops"]:
@@ -94,6 +95,9 @@ def db_roll(d, level):
             out.append((e, 1))
     random.shuffle(out)
     out = out[:MAX_DROPS]
+    if entry in lostbosses.OWN_LOOT and not out:      # a list of a boss's own pieces only: always one of them
+        own = [e for e in d["drops"] if e in ITEMS]
+        out = [(random.choices(own, [QUALITY_CHANCE.get(ITEMS[e][5], 0.001) for e in own])[0], 1)]
     if random.random() < 0.25:                        # healing potions, as before
         entry = max((e for lv, e in POTIONS if lv <= level), default=POTIONS[0][1])
         out.append((entry, 1))
@@ -104,7 +108,7 @@ def roll(level, test=False, entry=None):
     """Loot of a creature of the given level: (copper, [(entry, count)])."""
     d = DB.get(entry)
     if d is not None and not test and (d["coins"] or d["drops"]):
-        return db_roll(d, level)
+        return db_roll(d, level, entry)
     if test:
         pool = [r for r in EQUIP if abs(equip_level(r) - level) <= 2] or EQUIP
         return 20 * level, [(POTIONS[0][1], 2), (material_for(level), 1), (random.choice(pool)[0], 1)]

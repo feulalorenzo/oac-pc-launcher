@@ -191,7 +191,6 @@ def on_enter(s):
 
 def on_boss_killed(s, cr):
     """A boss fell to the hero or its team: a World Boss of Polynia Island, or the last one of a dungeon."""
-    import achievements
     import events
     if cr.map not in dungeon.DUNGEON_MAPS:
         if cr.level >= dungeon.WORLD_BOSS_LEVEL:
@@ -200,7 +199,6 @@ def on_boss_killed(s, cr):
                 count(s, WORLD_BOSS)
     elif dungeon.finished(s, cr):
         legend = dungeon.is_legend(s.hero, cr.map)
-        achievements.on_dungeon(s, cr.map, legend)
         count(s, LEGEND if legend else NORMAL)
         events.add(s, events.LEGEND if legend else events.DUNGEON, where=cr.map)
 

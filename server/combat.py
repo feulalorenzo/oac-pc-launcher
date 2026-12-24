@@ -28,6 +28,7 @@ import characters
 import auras
 import castfx
 import equipment
+import lostbosses
 import power
 import procs
 import pvp
@@ -516,10 +517,14 @@ class Combat:
             players.gone(cr)
             if getattr(cr, "temp", False):
                 return                      # wild mount: wildmounts.py brings a new one
+            after = lostbosses.on_gone(cr)      # bosses that come one at a time
+            if after is not None and not after.dead:
+                players.appear(after)
             await asyncio.sleep(RESPAWN_S)
             cr.hp, cr.dead = cr.max_hp, False
             cr.pos = cr.home
-            players.appear(cr)
+            if not lostbosses.waiting(cr.id, cr.legend):
+                players.appear(cr)
             log(f"GS creature {cr.guid:#x} is back")
         except Exception as e:  # noqa: BLE001
             log(f"GS respawn error: {e!r}")

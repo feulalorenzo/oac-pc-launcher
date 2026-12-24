@@ -21,7 +21,7 @@ from common import DATA_DIR, game_day, log
 FIELD, FIELD_MOST = 71, 72
 MOST = 100
 GUILD_STEP = 50
-BOSSES = {"Healique": 10, "Wethive": 12, "Nacher": 18, "Arkolian": 18, "Lendoerl": 22}
+BOSSES = {"Healique": 10, "Wethvive": 12, "Nacher": 18, "Arkolian": 18, "Lendoerl": 22}
 MAPS = {34: 15}                         # Flame: Rebirth of Faith, each boss
 SHARE, ONE_MOST = 40, 20
 OFF = os.path.join(DATA_DIR, "exhaustion_off")

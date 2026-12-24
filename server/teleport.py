@@ -316,15 +316,29 @@ PORTALS = {
     (40, 722): 163, (41, 722): 166, (42, 722): 178,
     (45, 1135): 331, (62, 1136): 332,       # Ghost dungeon
     (38, 930): 221, (50, 929): 220,         # New Land: Eve
+    (50, 927): 218, (50, 928): 219,         # ... from a boss to the other
+    (26, 444): 118, (26, 436): 116, (26, 445): 116,     # Abyss: to Mechanical Origin / out
+    (4, 351): 76,                           # Eidolon's Horizon
+    (1, 543): 132, (34, 544): 133, (34, 559): 133,      # Khalin's Rebirth
+    (51, 982): 284, (53, 983): 285,         # Treasure Cave
+    (51, 1047): 307, (55, 1048): 308, (55, 1063): 308,  # Reptilia's Trove
+    (6, 1114): 322, (59, 1115): 323,        # Manaprism Laboratory
+    (59, 1100): 319, (59, 1101): 318, (59, 1102): 317,  # ... its three doors
 }
+# teleport_spot 317 has the wrong sign: z = 353 is out of the laboratory
+if 317 in SPOTS and SPOTS[317][5] > 0:
+    SPOTS[317] = SPOTS[317][:5] + type(SPOTS[317])([-SPOTS[317][5]]) + SPOTS[317][6:]
 PORTAL_RADIUS = 4.0         # m on the x/z plane
 PORTAL_HEIGHT = 8.0
 
 
 def _portal_spawns():
     import objects
-    return [(r[2], (r[3], r[4], r[5]), PORTALS[(r[2], r[1])]) for r in objects._SPAWNS
-            if (r[2], r[1]) in PORTALS and PORTALS[(r[2], r[1])] in SPOTS]
+    import dungeon
+    found = [(r[2], (r[3], r[4], r[5]), PORTALS[(r[2], r[1])]) for r in objects._SPAWNS
+             if (r[2], r[1]) in PORTALS and PORTALS[(r[2], r[1])] in SPOTS]
+    # the legendary copy of a dungeon has no objects of its own (map 16): the same way out
+    return found + [(dungeon.LEGEND_MAP[m], pos, spot) for m, pos, spot in found if m in dungeon.LEGEND_MAP]
 
 
 _PORTAL_SPAWNS = _portal_spawns()
@@ -341,8 +355,10 @@ def portal_at(map_id, pos):
 def way_out(c):
     """Where the exit of the hero's dungeon leads; the hero's base for those with no exit of their own."""
     import dungeon
+    here = c.get("map", 1)
+    here = next((n for n, legend in dungeon.LEGEND_MAP.items() if legend == here), here)
     for (m, _), spot in PORTALS.items():
-        if m == c.get("map", 1) and spot in SPOTS and SPOTS[spot][2] not in dungeon.DUNGEON_MAPS:
+        if m == here and spot in SPOTS and SPOTS[spot][2] not in dungeon.DUNGEON_MAPS:
             return SPOTS[spot]
     return SPOTS.get(c.get("base")) or (TOWN_CENTERS[0] if TOWN_CENTERS else None)
 

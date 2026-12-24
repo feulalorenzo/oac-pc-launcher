@@ -1,0 +1,77 @@
+"""Bosses that a script of the original server called in: they are missing from creature_spawns.
+
+Original: who they are, level, life, damage, look, shouts (creature_proto, creature_shout, the client's spells) and
+the loot listed in creature_loot.txt (oac-global.com; the Legend loot of Relic's Key, of Cosmo and all that of the
+Abyss of Limitless Gears from the wiki).
+Where they stand is worked out from the client's own data, never written there as such:
+- a mark of the game: Skale (a hidden creature in the middle of the second boss room, where the teleport
+  "boss1_to_boss2" leads), Paullus Stone (the developers' copy of his laboratory, map 0, has the same coordinates),
+  Mechanical Origin (the device that led the fight, on its platform, teleport "dungeon_to_boss");
+- the room is certain, the exact point is our estimate: Ilystin (the arena closed by the four magic walls), Crethiyum
+  (throne room), Zargis (by the last chest), Wethvive (Hall of Throne), Golden Goliath (Gold Dragon's Den),
+  Yilhdaan (last room), Cosmo (the round arena past the cells, a mark on the dungeon's map), Alr-Rahjil (Relic's Key, where the
+  wiki puts the last of the 14 waves);
+- Hathraad and Kermode: at two of the other three points of the waves; which one was whose is a guess. The waves
+  themselves (an altar called them in) are not here.
+Rebirth of Faith: the five came one at a time, Gunnar-Thyne last, chosen in a dialog; here each one comes when the
+one before has fallen (LINE), in a fixed order.
+"""
+FIRST = 0x500000            # spawn ids: above creature_spawns, below pets (0x600000)
+COLS, GROUP, LEGEND = 42, 34, 35
+
+# id, normal entry, Legend entry (0: none), map, x, height, z, facing (0 looks to -z)
+WHERE = [
+    (0, 2667, 2670, 14, -547.0, 11.7, -2481.0, 3.1),            # Cosmo
+    (1, 2619, 0, 15, -83.0, 39.0, 155.0, 4.7),                  # Hathraad
+    (2, 2620, 0, 15, -166.0, 40.2, 92.0, 2.6),                  # Kermode
+    (3, 2621, 0, 15, -86.0, 47.0, 94.0, 3.9),                   # Alr-Rahjil
+    (4, 2651, 0, 16, -83.0, 39.0, 155.0, 4.7),
+    (5, 2654, 0, 16, -166.0, 40.2, 92.0, 2.6),
+    (6, 2655, 0, 16, -86.0, 47.0, 94.0, 3.9),
+    (7, 2974, 2977, 19, 1408.0, 29.0, -750.0, 0.0),             # Crethiyum
+    (8, 2975, 2978, 19, 1091.0, -70.0, -816.0, 0.0),            # Zargis
+    (9, 3111, 3541, 22, 224.5, 68.0, 258.5, 3.1),               # Wethvive
+    (10, 3651, 4229, 26, -768.0, 41.0, -642.0, 3.1),            # Ilystin
+    (11, 3711, 4231, 26, -374.0, 61.0, -642.0, 4.7),            # Mechanical Origin
+    (12, 4768, 4761, 34, 52.7, 46.3, 609.0, 1.6),               # Jamnysae
+    (13, 4746, 4773, 34, 52.7, 46.3, 609.0, 1.6),               # Usnemor
+    (14, 4782, 4731, 34, 52.7, 46.3, 609.0, 1.6),               # Galand
+    (15, 4815, 4813, 34, 52.7, 46.3, 609.0, 1.6),               # Gunnar-Thyne
+    (16, 6440, 6503, 50, 829.3, 60.0, 83.2, 4.6),               # Skale
+    (17, 6777, 7002, 53, 598.0, 10.4, -532.0, 1.6),             # Golden Goliath
+    (18, 7049, 7050, 55, 1366.6, -3.2, -1116.0, 0.0),           # Yilhdaan
+    (19, 7346, 7354, 59, 1754.6, 10.0, -349.4, 1.6),            # Paullus Stone
+]
+SHADOW_PRINCE = 28470
+# Places that hold one boss at a time: their spawn ids in the order they come
+LINE = [SHADOW_PRINCE, FIRST + 12, FIRST + 13, FIRST + 14, FIRST + 15]
+# Rows of creature_spawns that must not be there: the device of Mechanical Origin's fight (hostile, 100 millions of
+# life, in the place of the boss)
+OUT = {26657}
+# Their loot comes from the wiki, that lists only the pieces of the boss: one is always there (our estimate)
+OWN_LOOT = {2651, 2654, 2655, 2670, 3651, 3711, 4229, 4231}
+
+_turn = {}                  # Legend or not -> place in LINE
+
+
+def rows():
+    out = []
+    for i, normal, legend, m, x, y, z, o in WHERE:
+        r = [0] * COLS
+        r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[LEGEND] = FIRST + i, normal, m, x, y, z, o, legend
+        out.append(r)
+    return out
+
+
+def waiting(spawn_id, legend):
+    """Is it not yet the turn of this boss?"""
+    return spawn_id in LINE and LINE[_turn.get(bool(legend), 0)] != spawn_id
+
+
+def on_gone(cr):
+    """The corpse of a boss has disappeared: the next of its line comes. None if there is no line."""
+    import world
+    if cr.id not in LINE or waiting(cr.id, cr.legend):
+        return None
+    _turn[cr.legend] = (LINE.index(cr.id) + 1) % len(LINE)
+    return world.get(LINE[_turn[cr.legend]], cr.legend)

@@ -45,12 +45,9 @@ def target_map(c, map_id):
 
 
 def entry(c, map_id, pos):
-    """(map, pos) to really enter: the legendary Swamp Eye is another map with its own entrance
-    (map_info col 5..7)."""
-    new = target_map(c, map_id)
-    if new == map_id:
-        return map_id, pos
-    return new, list(MAP_INFO[new][5:8])
+    """(map, pos) to really enter: the legendary Swamp Eye is another map with the same land, so the same
+    entrance (map_info col 5..7 of map 16 is the place outside, in the Swamp of Wyrms)."""
+    return target_map(c, map_id), pos
 
 
 def on_loaded(s):

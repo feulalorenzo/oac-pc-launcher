@@ -15,8 +15,7 @@ Our guesses:
 - a hero older than this module gets at its first login all that can be seen from its save (level, items, mounts,
   quests done...), with the prizes but without the windows; gold picked up and kills count from now on;
 - the important ones (col 80) are told to everybody in the world.
-Not here: those of what the server does not have (Royal levels, battlefield, some festivals, Treasure Cave...) and
-those of Relic's Key and of the Abyss of Limitless Gears.
+Not here: those of what the server does not have (Royal levels, battlefield, some festivals...).
 """
 import asyncio
 import struct
@@ -45,13 +44,6 @@ SLOTS = 10
 READY_S, EVERY_S = 10.0, 3.0                    # after the map: the game interface must be there
 SENDER = "Achievements"
 MAIL_ITEMS = 5
-# Last bosses that a script of the original server called in, and that are not in creature_spawns (only on map 9, the
-# developers' one): achievement target -> the creature that stands for it here, Legend or not...
-FORMS = {2975: (2973, False), 2978: (3016, True)}               # Zargis, The Palace: Sacharist
-# ... or the dungeon whose bosses must all have fallen: (map, Legend). Nobody can be beaten in Relic's Key and in the
-# Abyss of Limitless Gears (its bosses here are only actors), so theirs cannot be had.
-FINISH = {2667: (14, False), 2670: (14, True),                  # Cosmo, Knahswahs Prison
-          4815: (34, False), 4813: (34, True)}                  # Gunnar-Thyne, Rebirth of Faith
 # SCRIPT: entering a place. achievement -> (map, x from, x to, z from, z to)
 PLACES = {430: (52, None), 439: (53, (579.0, 612.0, -572.0, -501.0))}
 
@@ -194,15 +186,7 @@ def add(s, kind, n=1, match=lambda t: True):
 
 # ---------------------------------------------------------------------- what the hero does
 def on_kill(s, cr):
-    def wants(t):
-        entry, legend = FORMS.get(t[0], (t[0], None))
-        return entry in (0, cr.entry) and legend in (None, cr.legend)
-    add(s, KILL, match=wants)
-
-
-def on_dungeon(s, map_id, legend):
-    """The last boss of a dungeon fell."""
-    add(s, KILL, match=lambda t: FINISH.get(t[0]) == (map_id, legend))
+    add(s, KILL, match=lambda t: t[0] in (0, cr.entry))
 
 
 def on_player_killed(killer, victim):
