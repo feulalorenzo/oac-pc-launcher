@@ -8,7 +8,7 @@ set(OAC_PAYLOAD "" CACHE FILEPATH "zip with the files to install")
 set(OAC_VERSION "0.0.0" CACHE STRING "")
 set(MINIZ_DIR ${CMAKE_SOURCE_DIR}/../deps/miniz CACHE PATH "")
 
-add_executable(oac-setup core.cpp payload.S ${MINIZ_DIR}/miniz.c)
+add_executable(oac-setup common.cpp payload.S ${MINIZ_DIR}/miniz.c)
 target_include_directories(oac-setup PRIVATE ${MINIZ_DIR})
 target_compile_options(oac-setup PRIVATE -Wno-deprecated-declarations)
 set_source_files_properties(payload.S PROPERTIES OBJECT_DEPENDS ${OAC_PAYLOAD} COMPILE_DEFINITIONS "OAC_PAYLOAD=\"${OAC_PAYLOAD}\"")
