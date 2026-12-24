@@ -41,8 +41,11 @@ def aura_effects(spell):
 
 def size(s, unit):
     """The size of a unit for the aura packets."""
+    import itemfx
     if unit >> 32 != world.CREATURE_TYPE:
-        return 0.0
+        fight = getattr(s, "combat", None)
+        big = itemfx.scale(fight) if fight is not None and unit == s.hero_guid else 1.0
+        return 0.0 if big == 1.0 else big
     cr = s.creatures.get(unit)
     return cr.size if cr is not None else 1.0
 
@@ -179,12 +182,14 @@ class Auras:
 
     def start_buff(self, spell, secs):
         """A buff on the hero for secs (also the ones of used items, saved by usable.py)."""
+        import itemfx
         renewed = self.buffs.get(spell, 0) > time.monotonic()
         self.buffs[spell] = self.active[spell] = time.monotonic() + secs
         self.show(self.s.hero_guid, spell, secs * 1000)
         if not renewed:
             log(f"GS   {SPELLS[spell][3]}: buff for {secs:.0f} s")
             self.changed(spell)
+            itemfx.on_buff(self.s.combat, spell)
         self.spawn(self.end_buff(spell, secs))
 
     def start_slow(self, spell, caster, pct, secs):
@@ -228,6 +233,7 @@ class Auras:
 
     def changed(self, spell):
         """A buff came or went: attributes, speed and look again."""
+        import itemfx
         kinds = [e[7] for e in aura_effects(spell)]
         self.s.combat.on_stats_changed()
         if SPEEDUP in kinds:
@@ -235,6 +241,7 @@ class Auras:
             mounts.of(self.s).send_speed()
         if MORPH in kinds:
             self.send_model()
+        itemfx.on_buff_changed(self.s, spell)
 
     def stop_buff(self, spell):
         """The buff ends now."""

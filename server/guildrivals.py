@@ -326,6 +326,9 @@ def at_war(a, b):
     if ca.get("map", 1) != cb.get("map", 1) or ca.get("map", 1) == MAIN_CITY \
             or abs(ca.get("level", 1) - cb.get("level", 1)) > LEVEL_GAP:
         return False
+    import itemfx
+    if itemfx.peaceful(a) or itemfx.peaceful(b):             # War-Free Brand
+        return False
     g = guild.of(a)
     r = state(g)["rival"] if g else None
     return bool(r and r[1] > time.time() and str(cb["id"]) in (by_id(r[0]) or {"members": ()})["members"])

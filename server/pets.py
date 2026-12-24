@@ -146,9 +146,10 @@ class Pets:
         o = self.s.hero.get("facing", 0.0)
         return x + STOP * math.cos(o), y, z + STOP * math.sin(o)
 
-    def summon(self, spell):
+    def summon(self, spell, entry=0):
+        """entry: a creature called by an item (kites, pets for some days: itemfx.py)."""
         c = self.s.hero
-        cr = self.cr = world.Creature([ID_BASE + c["id"] % 0x100000, PETS[spell], c.get("map", 1),
+        cr = self.cr = world.Creature([ID_BASE + c["id"] % 0x100000, entry or PETS[spell], c.get("map", 1),
                                        *self.beside(), c.get("facing", 0.0)])
         cr.temp, cr.friendly, cr.aggressive = True, True, False
         cr.team, cr.npc_flags = world.TEAM_FRIEND, 0

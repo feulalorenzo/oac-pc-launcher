@@ -72,10 +72,11 @@ def condition(sp, e):
     return need
 
 
-def procs(c):
-    """[(when, chance, spell, mask, needs)] of the hero's talents."""
+def procs(c, buffs=()):
+    """[(when, chance, spell, mask, needs)] of the hero's talents (and of the items' buffs it has on)."""
     out = []
-    for sp in talents.passives(c):
+    import itemfx
+    for sp in talents.passives(c) + [x for x in buffs if x in itemfx.PROCS and x != itemfx.THOR]:
         r = talents.SPELLS[sp]
         for e in r[33:38]:
             e = talents.EFFECTS.get(e)
@@ -147,7 +148,7 @@ def fire(fight, when, cr=None, spell=None):
     c = fight.hero
     target = talents.SPELLS.get(spell) if spell else None
     done = set()                     # two talent spells can give the same proc (Entrancing Void)
-    for flags, chance, trig, mask, need in procs(c):
+    for flags, chance, trig, mask, need in procs(c, fight.auras.active_buffs()):
         if not flags & when or trig in done:
             continue
         if "aura" in need and not fight.auras.on_hero(need["aura"]):

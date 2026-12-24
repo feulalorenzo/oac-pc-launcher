@@ -275,6 +275,15 @@ class Fight:
         elif action.startswith("adds:"):
             self.summon(int(action[5:]))
 
+    def calm(self, spell):
+        """An item takes the boss's shield or frenzy away."""
+        auras.remove(self.s, self.cr.guid, self.cr.guid, spell)
+        if self.enraged:
+            self.enraged = False
+            self.cr.attack_ms, self.cr.dmg = self.base_attack_ms, self.base_dmg
+            auras.remove(self.s, self.cr.guid, self.cr.guid, self.enrage_spell)
+        log(f"boss: {name(self.cr)} calmed down by an item")
+
     # --- abilities ------------------------------------------------------------------------
     def damage(self, ab):
         lo, hi = self.cr.dmg

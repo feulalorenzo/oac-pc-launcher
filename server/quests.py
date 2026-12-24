@@ -466,6 +466,11 @@ class Quests:
             del seen[key]
         self.sync_objects()
 
+    def wants(self, entry):
+        """Is this creature the objective of a quest that is running?"""
+        return any(o.kills and entry in o.creatures for q in self.active() if int(q) in QUESTS
+                   for o in objectives(int(q)))
+
     def on_kill(self, cr):
         changed = False
         for qs, k in self.active().items():

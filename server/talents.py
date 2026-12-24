@@ -95,7 +95,7 @@ def stat_effects(spell):
     out = []
     for e in (r[33:38] if r else []):
         e = EFFECTS.get(e)
-        if e is None or e[4] not in (1, 6, 11) or not isinstance(e[9], (int, float)) or not e[9]:
+        if e is None or e[4] not in (1, 6, 10, 11, 19) or not isinstance(e[9], (int, float)) or not e[9]:
             continue
         if e[7] == EXTRA_DAMAGE:
             out.append(("taken", PCT, e[9]))

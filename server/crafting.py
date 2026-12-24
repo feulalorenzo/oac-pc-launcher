@@ -64,6 +64,13 @@ def fields(c):
     return {F_POINTS: c.get("craft_points", {}).get(str(p), 0), F_RANK: rank}
 
 
+MOST = 6000     # 600 points (wiki, "Tailoring": "max craft (600/600)")
+
+
+def most_points(c, prof):
+    return MOST
+
+
 def bag_count(c, entry):
     return sum(it.get("count", 1) for it in items.bag(c) if it["entry"] == entry and it["slot"] in items.bag_range(c))
 

@@ -115,10 +115,12 @@ def team_for(viewer, s):
 
 def reduced(attacker, victim, dmg, magic):
     """Damage left after the victim's armor (physical), resilience, damage reductions and shield."""
+    import itemfx
     if not magic:
         a = max(0, victim.armor())
         dmg *= 1 - min(ARMOR_MAX, a / (a + 400 + 85 * attacker.hero.get("level", 1)))
-    res = stats.attributes(victim.hero).get(RESILIENCE, 0) * stats.LEVEL_PCT
+    res = itemfx.resilience(stats.attributes(victim.hero).get(RESILIENCE, 0), victim.auras.active_buffs())
+    res *= stats.LEVEL_PCT
     res += guildspells.resilience(victim.auras.active_buffs())
     dmg *= 1 - min(RESILIENCE_MAX, res) / 100
     return min(victim.auras.absorb(max(1, int(dmg))), victim.hp)
@@ -128,6 +130,7 @@ _depth = 0          # a talent that answers to damage with damage must not go ba
 
 
 def hit(attacker, rival, dmg, crit, magic):
+    import itemfx
     global _depth
     import achievements
     import arena
@@ -140,7 +143,7 @@ def hit(attacker, rival, dmg, crit, magic):
     if m is not None and m.immune(attacker.s, v.s):
         attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, 0), quiet=True)
         return
-    dmg = reduced(attacker, v, dmg, magic)
+    dmg = reduced(attacker, v, itemfx.taken(v, itemfx.dealt(attacker, dmg)), magic)
     v.last_hit = attacker.last_hit = time.monotonic()
     attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, dmg, crit), quiet=True)
     attacker.power.on_hit_dealt()
@@ -161,6 +164,7 @@ def hit(attacker, rival, dmg, crit, magic):
         _depth += 1
         try:
             procs.fire(v, procs.DAMAGE_TAKEN | (0 if magic else procs.MELEE_TAKEN), of(attacker.s))
+            itemfx.on_hurt(v, of(attacker.s))
         finally:
             _depth -= 1
 
@@ -182,7 +186,8 @@ def spared(attacker, rival):
 
 
 def stun(attacker, rival, spell, secs):
-    if spared(attacker, rival):
+    import itemfx
+    if spared(attacker, rival) or itemfx.resisted(rival.f):
         return
     secs = control(rival.f, secs)
     if secs <= 0:
@@ -192,7 +197,8 @@ def stun(attacker, rival, spell, secs):
 
 
 def slow(attacker, rival, spell, pct, secs):
-    if spared(attacker, rival):
+    import itemfx
+    if spared(attacker, rival) or itemfx.resisted(rival.f):
         return
     secs = control(rival.f, secs)
     if secs > 0:

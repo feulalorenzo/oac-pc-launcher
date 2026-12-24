@@ -318,8 +318,9 @@ class Combat:
         return near[0]
 
     def monster_hit(self, cr):
+        import itemfx
         lo, hi = cr.dmg
-        dmg = random.randint(min(lo, hi), max(lo, hi))
+        dmg = itemfx.dealt(cr, random.randint(min(lo, hi), max(lo, hi)))
         dmg = max(1, int(dmg * MOB_TEST_DMG) - self.armor() // 10)
         if random.random() < self.dodge_chance():
             self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), 0, kind=HIT_DODGE), quiet=True)
@@ -340,6 +341,7 @@ class Combat:
             if TEST_STUN:
                 self.stun(TEST_STUN, cr, stun_secs(TEST_STUN))
             procs.fire(self, procs.MELEE_TAKEN | procs.DAMAGE_TAKEN, cr)
+            itemfx.on_hurt(self, cr)
 
     @property
     def stunned(self):
@@ -376,12 +378,14 @@ class Combat:
 
     def fall(self):
         """The hero is on the ground: its attack and the monsters' ones stop."""
+        import itemfx
         self.interrupt("the hero is dead")
         self.stop_auto()
         if getattr(self.s, "mounts", None):
             self.s.mounts.dismount("dead")
         for t in list(self.aggro.values()):
             t.cancel()
+        itemfx.on_fall(self)
 
     def revive(self, part=1.0):
         """Stands the hero up again with part of the life."""
@@ -471,12 +475,13 @@ class Combat:
         self.task = None
 
     def hit(self, cr, dmg, crit=False, magic=False):
+        import itemfx
         if isinstance(cr, pvp.Rival):
             pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic)
             return
         if cr.returning:
             return                      # it is going back to its place: nobody can hurt it
-        dmg = min(int(dmg * TEST_DMG), cr.hp)
+        dmg = min(itemfx.taken(cr, int(dmg * TEST_DMG)), cr.hp)
         cr.hp -= dmg
         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
         self.power.on_hit_dealt()
@@ -590,6 +595,7 @@ class Combat:
         log(f"GS {spell}: {why}")
 
     def cast(self, spell, guid):
+        import itemfx
         if self.dead:
             return
         if spell == skills.AUTO_ATTACK:
@@ -600,6 +606,9 @@ class Combat:
         import guildspells
         if self.stunned and spell not in guildspells.SPELLS[7]:       # Saintly Purification ends the stun
             self.refuse(spell, castfx.CANNOT_USE, "the hero is stunned")
+            return
+        if itemfx.silenced(self):
+            self.refuse(spell, castfx.CANNOT_USE, "the hero is silenced")
             return
         if self.casting is not None:
             self.refuse(spell, castfx.NOT_READY, "another spell is being cast")

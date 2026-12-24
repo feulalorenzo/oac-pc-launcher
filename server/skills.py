@@ -35,7 +35,8 @@ def known(c):
     the hero's model disappears."""
     import talents
     out = BASE_SPELLS + [s for s in bar(c) if s and s not in BASE_SPELLS]
-    out += [s for s in c.get("learned", []) if s in SPELLS and s not in out]          # mounts, permits
+    import mounts
+    out += [s for s in mounts.learned(c) if s not in out]          # mounts, permits
     import pets
     out += [s for s in pets.known(c) if s not in out]
     import guildspells

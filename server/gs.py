@@ -33,6 +33,7 @@ import exhaustion
 import power
 import quests
 import items
+import itemfx
 import league
 import tournament
 import loot
@@ -901,6 +902,8 @@ def on_cast(s, p):
             return
         battlefield.battle_of(s).stop_use(s)        # another spell: the flag is no longer being taken
     if mounts.of(s).on_cast(spell) or pets.of(s).on_cast(spell) or crafting.of(s).on_cast(spell):
+        return
+    if itemfx.on_cast(s, spell):
         return
     mounts.of(s).dismount("spell cast")
     fight(s).cast(spell, tgt)

@@ -250,7 +250,8 @@ async def regen(s, fight):
 
 def taken(buffs):
     """% of the damage taken changed by the active buffs (Tempered Armor: -1..-4)."""
-    return sum(e[9] for sp in buffs for e in auras.aura_effects(sp) if e[7] == LESS_DAMAGE)
+    import itemfx
+    return sum(e[9] for sp in buffs if sp != itemfx.CHEESE for e in auras.aura_effects(sp) if e[7] == LESS_DAMAGE)
 
 
 def resilience(buffs):

@@ -3,12 +3,17 @@
 How it works in the game:
   1. Permit: "<race>'s Riding Permission" items (class 14/1, e.g. 7518 humans) teach the passive
      "<race>'s Riding Permission" (skillset 102: 6995 humans, 6996 elves, 6997 orcs, 6998 undead,
-     7393 Mendel). Only the permit of the hero's own race can be learned.
+     7393 Mendel). Every hero is born with the one of its own race; the permits of the other races (Nick's
+     shop, Black Market) open their riding skills and their mounts to it (Fandom wiki, "Riding Skill",
+     "Mounts" and the pages of the races).
+  1b. Riding skill I..IV (levels 20, 40, 60, 70) of a race: needs its permit, then the skill before it
+     (items col 19). Each one also teaches "Any one of Riding Skill N", what the mounts of no race ask for.
   2. Bond: "Bond: X" items (class 14/0) cast "Learn X": effect "Learn Spell", misc = the mount's spell
      (skillset 101, Spells -> Mount tab). items col 19 = spell needed first (the riding skill of the
      race, "Human's Riding Skill I" from item 7461, ...).
-  3. Summon: casting the mount spell (needs the permit of the hero's race; horses for humans, deer
-     for elves, lions for orcs, dogs for undead, chinchillas for Mendel; the rest for everybody).
+  3. Summon: casting the mount spell. What the mount needs was asked when it was learned (the prizes of
+     the achievements need nothing: wiki, "Mounts"). The items of class 14/2 ("(Limited Time)", arena
+     emblems) are the mount themselves: using them summons it, and they last some days.
      Effect "MOUNT: <base..., misc: model" misc = mountprototype, "MOUNT: Speedup" base = % speed.
      The casting time is spell_new col 16: S->C 0x24a (bar and gesture), 0x24b when done, 0x24d if the
      hero moves (castfx.py).
@@ -46,9 +51,7 @@ CAST_MS = 16                    # spell_new: casting time (3, 2.5 or 2 s for the
 # race (character_race) -> (permit spell, word in the names)
 PERMITS = {0: (6995, "Human"), 1: (6996, "Elf"), 2: (6997, "Orc"), 3: (6998, "Undead"), 7: (7393, "Mendel")}
 PERMIT_SPELLS = {v[0]: k for k, v in PERMITS.items()}
-# kind of mount -> race, from the spell name
-FAMILY = [(("horse", "destrier"), 0), (("deer", "stag", "buck", "reindeer", "mother tree"), 1),
-          (("lion",), 2), (("dog",), 3), (("chinchilla", "eothenomy", "snow ball"), 7)]
+MECHANICAL = 11714              # "Mechanical riding skill" (item 9607), in the skill set of nothing else
 
 
 def _effects(spell):
@@ -59,8 +62,9 @@ def _effects(spell):
 def _mounts():
     """spell -> (mountprototype, % speed)"""
     out = {}
+    used = {r[58] for r in ITEMS.values() if r[1] == 14 and r[59] == 1}     # the items that are a mount
     for sid, r in SPELLS.items():
-        if r[1] != SKILLSET_MOUNT:
+        if r[1] != SKILLSET_MOUNT and sid not in used:
             continue
         proto = speed = None
         for e in _effects(sid):
@@ -74,6 +78,7 @@ def _mounts():
 
 
 MOUNT_SPELLS = _mounts()
+ARENA_MOUNTS = {7078, 11006}    # emblems of the Battlefront Champion: "You can ride it in the Arena"
 
 
 def learn_spell_of(entry):
@@ -87,36 +92,40 @@ def learn_spell_of(entry):
     return None
 
 
-def family(spell):
-    """Race that can ride this mount (None = all)."""
-    n = SPELLS[spell][3].lower()
-    return next((race for words, race in FAMILY if any(w in n for w in words)), None)
-
-
 def f2u(x):
     return struct.unpack("<I", struct.pack("<f", x))[0]
 
 
+def rank_of(spell):
+    """"Riding Skill II" of "Orc 's Riding Skill II", None for the other spells."""
+    r = SPELLS.get(spell)
+    if r is None or "Riding Skill" not in r[3] or r[3].startswith("Learn"):
+        return None
+    return r[3][r[3].index("Riding Skill"):].strip()
+
+
+ANY_RANK = {rank_of(x): x for x, r in SPELLS.items() if rank_of(x) and r[3].startswith("Any one of")}
+
+
 def learned(c):
-    return [x for x in c.get("learned", []) if x in SPELLS]
+    """The spells the hero learned from items, with the permit it is born with."""
+    out = [x for x in c.get("learned", []) if x in SPELLS]
+    own = PERMITS.get(c.get("race", 0), (0,))[0]
+    more = [own] if own in SPELLS else []
+    more += [ANY_RANK[rank_of(x)] for x in out if rank_of(x) in ANY_RANK]      # learned with the skill of a race
+    return out + [x for x in dict.fromkeys(more) if x not in out]
 
 
 def can_learn(c, spell):
     r = SPELLS.get(spell)
-    race = c.get("race", 0)
     if r is None or spell in learned(c):
         return False
-    if spell in PERMIT_SPELLS and PERMIT_SPELLS[spell] != race:
-        log(f"GS {r[3]}: not the riding permit of the hero's race")
-        return False
-    if r[1] == SKILLSET_RIDING and "Riding Skill" in r[3]:
-        if not r[3].startswith(PERMITS.get(race, (0, "?"))[1]):
-            log(f"GS {r[3]}: not the riding skill of the hero's race")
-            return False
     import crafting
+    import itemfx
     if r[1] in crafting.SKILLSETS or spell in crafting.RECIPES:
         return True                     # professions and recipes (crafting.py)
-    return r[1] in (SKILLSET_MOUNT, SKILLSET_RIDING)
+    return r[1] in (SKILLSET_MOUNT, SKILLSET_RIDING) or spell in ANY_RANK.values() or spell == MECHANICAL \
+        or spell in itemfx.LEARNED
 
 
 def learn_spells_of(entry):
@@ -132,14 +141,15 @@ def has_required(c, entry):
     """items col 19: spell needed to use the item (e.g. "Human's Riding Skill I" for a horse's bond;
     "Any one of Riding Skill I": the riding skill I of any race)."""
     req = ITEMS.get(entry, [0] * 20)[19]
-    if not req or req not in SPELLS:
-        return True
-    have = learned(c)
-    name = SPELLS[req][3]
-    if name.startswith("Any one of "):
-        rank = name[len("Any one of "):]
-        return any(SPELLS[x][3].endswith(rank) for x in have)
-    return req in have
+    return not req or req not in SPELLS or req in learned(c)
+
+
+def spell_title(spell):
+    """The name the client shows ("Riding Permit for Humans")."""
+    import itemfx
+    r = SPELLS[spell]
+    rank = rank_of(spell)
+    return (itemfx.TEXTS.get(r[5], "") or r[3]) + (" " + rank.split()[-1] if rank else "")
 
 
 def learn(s, spells, entry=0):
@@ -149,13 +159,24 @@ def learn(s, spells, entry=0):
     c = s.hero
     if isinstance(spells, int):
         spells = [spells]
+    level = ITEMS[entry][16] if entry else 0
+    if all(x in learned(c) for x in spells):
+        log(f"GS {items_name(entry)}: already known")
+        chat.system(s, f"You already know {spell_title(spells[0])}.")
+        return False
+    if level > c.get("level", 1):
+        log(f"GS {items_name(entry)}: level {level} is needed")
+        chat.system(s, f"You need to be level {level}.")
+        return False
     if entry and not has_required(c, entry):
-        req = SPELLS[ITEMS[entry][19]][3]
+        req = spell_title(ITEMS[entry][19])
         log(f"GS {items_name(entry)}: {req} is needed")
         chat.system(s, f"You need {req} first.")
         return False
     new = [x for x in spells if can_learn(c, x)]
     if not new:
+        log(f"GS {items_name(entry)}: cannot be learned ({[SPELLS[x][3] for x in spells]})")
+        chat.system(s, "This no longer teaches anything.")
         return False
     c["learned"] = learned(c) + new
     characters.update(c["id"], learned=c["learned"])
@@ -164,6 +185,7 @@ def learn(s, spells, entry=0):
     import crafting
     if crafting.fields(c):
         s.send(0x9e, combat.value_update(s.hero_guid, crafting.fields(c)))
+    chat.system(s, f"You have learned {spell_title(new[0])}.")
     log("GS learned " + ", ".join(f"{SPELLS[x][3]} ({x})" for x in new))
     return True
 
@@ -195,18 +217,22 @@ class Mounts:
             return True
         if self.casting:
             return True
-        c = self.s.hero
-        race, known = c.get("race", 0), learned(c)
-        if spell not in known:
+        if spell not in learned(self.s.hero):
             log(f"GS mount {spell} not known")
-        elif PERMITS.get(race, (None,))[0] not in known:
-            log(f"GS {SPELLS[spell][3]}: the riding permit of the race is needed")
         elif arena.match_of(self.s) is not None:
             log("GS mount: not in an arena")
-        elif family(spell) not in (None, race):
-            log(f"GS {SPELLS[spell][3]}: a mount of another race")
         else:
             self.start_cast(spell)
+        return True
+
+    def use(self, spell):
+        """An item that is a mount (class 14/2). False: not now."""
+        if self.mounted:
+            self.dismount("used again")
+            return True
+        if self.casting or arena.match_of(self.s) is not None and spell not in ARENA_MOUNTS:
+            return False
+        self.start_cast(spell)
         return True
 
     def start_cast(self, spell):
@@ -288,7 +314,7 @@ def of(s):
     return s.mounts
 
 
-PROTO_SPELL = {p: s for s, (p, _) in MOUNT_SPELLS.items()}      # mountprototype (= creature) -> spell
+PROTO_SPELL = {p: s for s, (p, _) in MOUNT_SPELLS.items() if SPELLS[s][1] == SKILLSET_MOUNT}      # mountprototype (= creature) -> spell
 BOND_ITEM = {}                                                  # mount spell -> "Bond" item
 for _iid in sorted(ITEMS):
     _sp = learn_spell_of(_iid)
