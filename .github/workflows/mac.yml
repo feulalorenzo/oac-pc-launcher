@@ -7,7 +7,7 @@ jobs:
   selftest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update -q && sudo apt-get install -qy clang lld && scripts/build-selftest.sh libselftest.so
       - uses: actions/upload-artifact@v4
         with: { name: selftest, path: libselftest.so }
@@ -23,7 +23,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with: { submodules: recursive }
       - run: command -v ninja || brew install ninja
       - run: scripts/build-mac.sh
@@ -39,9 +39,9 @@ jobs:
 
   bundle:
     needs: build
-    runs-on: macos-15
+    runs-on: macos-15-intel     # (the queue for Apple Silicon can be long)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { path: in, pattern: oac-* }
       - run: |
