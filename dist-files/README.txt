@@ -6,7 +6,7 @@ ARM64 code is translated to x86-64 at run time (dynarmic) and Android itself
 (libc, OpenGL ES, OpenSL ES audio, JNI/Java) is emulated on top of SDL2.
 
 Unofficial project, not made or approved by Gameloft. It uses your own copy of the game.
-Source code, license (GPL 3.0), guides and new versions:
+Source code, license (GPL 3.0) and guides:
   https://github.com/feulalorenzo/oac-pc-launcher
 
 PLAY

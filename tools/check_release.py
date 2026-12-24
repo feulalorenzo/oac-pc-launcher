@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the players' installers before they are published:
+"""Checks the players' installers before they are given out:
     tools/check_release.py <version> <file>...
 
 Opens each file, and the archive inside the Windows and Linux installers, and refuses:
@@ -125,7 +125,7 @@ def main():
         print(f"{'NO' if b else 'ok'}  {os.path.basename(path)}")
         bad |= b
     if bad:
-        sys.exit("\n".join(sorted(bad)) + "\nNothing may be published.")
+        sys.exit("\n".join(sorted(bad)) + "\nDo not give these files out.")
 
 
 if __name__ == "__main__":

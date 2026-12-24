@@ -20,7 +20,7 @@ own copy of the game (see *Running*).
 
 1. Have your own copy of the game, version **4.2.5**: the APK and the OBB
    (`main.42321.com.gameloft.android.ANMP.GloftMMHM.obb`).
-2. Download the file for your system from the [Releases page](https://github.com/feulalorenzo/oac-pc-launcher/releases):
+2. Get the installer for your system from whoever runs the server you play on (or make it: see *Building*):
 
    | System | File | How to start |
    |---|---|---|
@@ -33,7 +33,7 @@ own copy of the game (see *Running*).
 To update, run the new installer (on a Mac, replace the application): the game files are not asked again.
 Every step, the warnings of Windows and macOS, controls and problems: **[docs/PLAYING.md](docs/PLAYING.md)**.
 
-These are 0.x versions, still being tried: the notes of each release say what was tested on real computers.
+These are 0.x versions, still being tried.
 
 ## Host a server
 
@@ -164,8 +164,7 @@ or set `OAC_NO_SERVER=1`.
 | `server/` | private server for the 4.2.5 client (`legacy13/`: the author's server for the 1.3 client, kept as reference for the lobby and game protocol) |
 | `mac/` | the Mac application: bundle, server address |
 | `tests/guest/` | self-test library (ARM64) |
-| `docs/` | guides: [playing](docs/PLAYING.md), [hosting a server](docs/HOSTING.md), [publishing a release](docs/RELEASING.md) |
-| `release.sh` | checks the installers and publishes them as a GitHub release |
+| `docs/` | guides: [playing](docs/PLAYING.md), [hosting a server](docs/HOSTING.md) |
 | `setup/` | the players' installer (Win32 window, Linux dialogs, common part) |
 | `dist-files/` | text files shipped next to the executable (readme, hosts example) |
 | `tools/` | small analysis helpers (disassembly, cross-references) that work on your own `libGame.so` |

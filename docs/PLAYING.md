@@ -11,22 +11,22 @@ How to install, start, update and remove the game on Windows, Linux and Mac. To 
 
   The installer checks both and refuses any other version.
 - 2.2 GB of free space.
-- An internet connection: the installers of the [Releases page](https://github.com/feulalorenzo/oac-pc-launcher/releases)
-  play on the project's online server.
+- The installer, from whoever runs the server you play on: it already has the address of that server. It is not
+  published here.
+- An internet connection.
 - One of these systems:
 
-| System | Version | File to download |
+| System | Version | Installer |
 |---|---|---|
 | Windows | 10 or later, 64 bit (x64) | `OaC-Setup-windows-x64.exe` |
 | Linux | 64 bit (x86-64), with SDL2 | `OaC-Setup-linux-x64.tar.gz` |
 | Mac | Intel with macOS 10.15 or later, Apple Silicon with macOS 11 or later | `OaC-Mac.zip` |
 
-A release may not have the file of every system. Its notes say which ones have been tried on a real computer and which
-are still trial versions.
+These are 0.x versions, still being tried.
 
 ## Windows
 
-1. Download `OaC-Setup-windows-x64.exe` and open it. It is not signed, so Windows may show "Windows protected your PC":
+1. Open `OaC-Setup-windows-x64.exe`. It is not signed, so Windows may show "Windows protected your PC":
    choose *More info*, then *Run anyway*.
 2. Choose your APK, your OBB and the folder to install in, then press **Install**. Copying takes some minutes.
 3. Press **Play**. From then on, start the game from the desktop or the Start menu.
@@ -41,7 +41,7 @@ are still trial versions.
    ```sh
    sudo apt install libsdl2-2.0-0
    ```
-2. Download `OaC-Setup-linux-x64.tar.gz`, then unpack and start it:
+2. Unpack `OaC-Setup-linux-x64.tar.gz` and start it:
    ```sh
    tar xzf OaC-Setup-linux-x64.tar.gz
    ./OaC-Setup
@@ -55,7 +55,7 @@ are still trial versions.
 
 ## Mac
 
-1. Download `OaC-Mac.zip`, open it and drag **Order and Chaos** to Applications.
+1. Open `OaC-Mac.zip` and drag **Order and Chaos** to Applications.
 2. Open it. macOS blocks it the first time, because it is not notarized by Apple: go to System Settings > Privacy &
    Security and press **Open Anyway**.
 3. Choose your APK and your OBB. They are copied once, then the game starts.
@@ -94,7 +94,7 @@ you use nowhere else: like the original, the game's connection is not encrypted.
 | "Could not write..." while updating | Close the game and try again. |
 | It does not start on Linux | Start `./oac` from a terminal in the game's folder and read what it prints. |
 
-When you report a problem, say which system and which release, and add the log:
+When you report a problem, say which system and which version, and add the log:
 
 - Windows: open a Command Prompt in the game's folder and run `set OAC_VERBOSE=1`, then `oac.exe`. The log is `oac.log`,
   in the same folder.

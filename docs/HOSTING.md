@@ -85,6 +85,13 @@ address to it:
 mac/package.py OaC-mac.zip ADDRESS dist/OaC-Mac.zip
 ```
 
+Before giving them out, check that they hold nothing but the launcher (no game files, accounts or names of your PC), with
+the version they were built as:
+
+```sh
+tools/check_release.py 0.x.y dist/OaC-Setup-* dist/OaC-Mac.zip
+```
+
 Whoever has an installer can read the address in it. Players configure nothing and need no VPN. On an installed Windows
 or Linux game the address can also be changed by hand, in `gamedata/server.txt`. A name is better than an address: the
 machine can change without touching the players' PCs.
