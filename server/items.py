@@ -91,6 +91,12 @@ def free_slots(c):
     return sum(i not in used for i in bag_range(c))
 
 
+def stack_room(c, entry):
+    """How many more pieces fit in the stacks already in the bag."""
+    stack = ITEMS[entry][C_STACK] or 1
+    return sum(max(0, stack - it.get("count", 1)) for it in bag(c) if it["entry"] == entry and it["slot"] in bag_range(c))
+
+
 def receive(s, it):
     """An item of another player, as it is (stones, expiry...), in the first free cell."""
     c = s.hero

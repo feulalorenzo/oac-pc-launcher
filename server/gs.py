@@ -14,6 +14,7 @@ import math
 import struct
 
 import accounts
+import auction
 import characters
 import tables
 import skills
@@ -660,7 +661,7 @@ class _Server:
         self.lsocks = lsocks
 
     async def serve_forever(self):
-        await asyncio.gather(*(accept_loop(x) for x in self.lsocks))
+        await asyncio.gather(auction.run(), *(accept_loop(x) for x in self.lsocks))
 
 
 async def start_gs(port=GS_PORT):
@@ -944,7 +945,7 @@ for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4)
                          (0x408, group.on_answer, 1), (0x40a, group.on_quit, 0), (0x40d, group.on_kick, 8),
                          (0x40e, group.on_leader, 8), (0x51b, friends.on_open, 0), (0x51f, friends.on_add, 6),
                          (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13),
-                         (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS):
+                         (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS):
     handler(_op)(in_world(_fn, _least))
 
 

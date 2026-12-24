@@ -49,6 +49,7 @@ e metti l'indirizzo del server (manda tutti i `*.gameloft.com` lì e rimappa 80/
 | `friends.py` | amici e giocatori ignorati (salvati nel personaggio), chi è collegato e dove; un ignorato non può scrivere né invitare |
 | `trade.py` | scambi tra giocatori vicini: richiesta, oggetti (6) e monete, conferma di entrambi; gli oggetti legati al personaggio non si scambiano |
 | `guild.py` | gilde (`data/guilds.json`): creazione con la Guild Stone, inviti, gradi e titoli, espulsione, passaggio del comando, messaggio, note, annunci, chat, donazioni, vitalità e livello. Costi dei livelli, livello massimo (10) e vitalità guadagnata sono numeri nostri: gli originali non sono noti. Mancano magie di gilda, posta, classifica e diplomazia |
+| `auction.py` | casa d'aste (`data/auctions.json`) dai banditori: vendita per 12, 24 o 48 ore con offerta minima e prezzo fisso, ricerca con filtri e ordinamento, offerte, acquisto immediato, ritiro; oggetti e monete arrivano per posta. Le eventuali tasse originali non sono note: non se ne paga nessuna |
 | `power.py` | rabbia, mana, energia: costo delle abilità e rigenerazione |
 | `objects.py` | oggetti a terra (banca, cassette della posta, minerali, decorazioni delle feste nel loro periodo) |
 | `dungeon.py` | modalità dei dungeon (Team > Dungeon): Normal/Legend, mostri leggendari nei dungeon, Swamp Eye leggendario, progresso settimanale dei boss leggendari |
