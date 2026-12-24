@@ -18,7 +18,7 @@ import pvp
 from common import BRIEF, log
 
 PLAYER_TYPE, CREATURE_TYPE = 0x20a, 0x40a
-SEE, LOSE = 40.0, 50.0          # metres: another player appears / disappears
+SEE, LOSE = 80.0, 95.0          # metres: players, characters and monsters appear / disappear
 CREATE, OUT_OF_SIGHT, REMOVE, STATUS, VALUES = 0x94, 0x9c, 0x9d, 0x93, 0x9e
 AURA_ADD, AURA_REMOVE = 0x2b6, 0x2b8
 MOVES = (0x223, 0x224, 0x226, 0x227, 0x228, 0x229, 0x22a, 0x22b, 0x22c)
@@ -183,6 +183,8 @@ def show_pet(s):
 
 def gone(cr):
     """A creature leaves the world (corpse, helpers of a boss): for everybody who has it."""
+    import world
+    world.AWAY.discard(cr)
     for x in list(chat.ONLINE.values()):
         if in_world(x) and x.creatures.get(cr.guid) is cr:
             del x.creatures[cr.guid]
@@ -211,6 +213,6 @@ def appear(cr):
         if cr.has_legend and dungeon.legend_here(x.hero) != cr.legend:
             continue                  # dungeon mode: each one meets the monsters of its own
         px, _, pz = x.hero.get("pos", (0, 0, 0))
-        if (cr.pos[0] - px) ** 2 + (cr.pos[2] - pz) ** 2 <= gs.VIEW_RADIUS ** 2:
+        if (cr.pos[0] - px) ** 2 + (cr.pos[2] - pz) ** 2 <= SEE ** 2:
             x.creatures[cr.guid] = cr
             x.send(CREATE, struct.pack("<Q", cr.guid) + cr.data(), quiet=True, relay=False)

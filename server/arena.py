@@ -399,7 +399,7 @@ class Match:
         import players
         fight = _fight(s)
         fight.auras.clear(LONG_BUFF_S)
-        fight.cooldowns.until.clear()
+        fight.cooldowns.clear()
         fight.controls = (0.0, 0)
         if fight.dead:
             fight.revive(1.0)

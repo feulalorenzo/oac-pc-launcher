@@ -168,7 +168,8 @@ static void live_call(LoadedModule& game, const std::string& line) {
     }
     if (!n) return;
     u64 r = call_guest((u64)game.base + a[0], {a[1], a[2], a[3], a[4], a[5], a[6]});
-    logf("[call] %llx -> %llx", (unsigned long long)a[0], (unsigned long long)r);
+    logf("[call] %llx %llx %llx %llx -> %llx", (unsigned long long)a[0], (unsigned long long)a[1], (unsigned long long)a[2],
+         (unsigned long long)a[3], (unsigned long long)r);
 }
 
 void platform_open_window() {
@@ -325,6 +326,7 @@ int platform_run(LoadedModule& game) {
                     std::string cmd = std::to_string(frame + 1 + d) + rest + ";";
                     if (what == 't') live_taps += cmd; else if (what == 'k') live_keys += cmd;
                     else if (what == 'u') ui_dump(game);
+                    else if (what == 'h') { for (size_t i = 1; i < rest.size(); i++) keys_test_hold(rest[i], (int)d); }   // "h 40:wd" keys held for 40 frames
                     else if (what == 'c') live_call(game, rest);
                     else if (what == 'w') g_zoom += (float)atof(rest.c_str());
                     else if (what == 'x') {   // "x 0:Shift+V" a key, as from the keyboard

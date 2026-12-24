@@ -251,7 +251,7 @@ TABLET_SWAPS = {1: 1, 2: 5, 3: 10}                  # its options: that many of 
 def swap_tablets(s, script):
     import items
     n = TABLET_SWAPS.get(script)
-    have = [x for x in items.bag(s.hero) if x["entry"] == EXCITED]
+    have = [x for x in items.carried(s.hero) if x["entry"] == EXCITED]
     if n is None or sum(x.get("count", 1) for x in have) < n:
         log(f"GS tablets: {n} Excited Tablets needed")
         return

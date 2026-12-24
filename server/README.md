@@ -42,7 +42,9 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `world.py` | creatures and NPCs of the world from the client's tables (creature_spawns, creature_proto, creature_appearance) |
 | `gs.py` | game server (plain TCP 9001): login, list, name check, character creation and entering the world |
 | `characters.py` | characters saved in `data/characters.json` (per account) |
-| `combat.py` | combat: automatic attack, abilities, monsters that fight back (with the pack they belong to), death, revival, regeneration |
+| `combat.py` | combat: automatic attack, abilities with their cast time (moving interrupts it) and cooldown, monsters that fight back (with the pack they belong to), death, revival, regeneration |
+| `chase.py` | monsters notice a hero who comes near (about 8 m, more or less with the level), run after it and, beyond 40 m from their place (bosses 60), go back with full life: distances and speed are ours |
+| `starter.py` | new heroes: start in front of the first quest of their race, clothes and weapon of their class (unused level 1 items of the client: our choice) |
 | `castfx.py` | what is seen of a cast: gesture, effects, projectiles and bar (visual id and speed from the tables), for hero, bosses and professions |
 | `auras.py` | effects over time of the abilities, with their icons: damage and healing over time, stun, shield |
 | `items.py`, `loot.py` | bag (items, stacks, sorting), monster loot and money |
@@ -85,7 +87,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `store.py` | shop, "Rune Stones" tab: the 7 original packs (5, 10, 40, 95, 180, 400, 950 runes) are already in the client, the server describes their type (`asset`, `game_object`) and answers the purchase requests (`crm_iap`) by crediting the runes; the portal (`game_portal`) confirms the receipt to the client. No payment: the launcher plays the part of Google Play and every purchase succeeds for free, even though the buttons show the original prices |
 | `stats.py` | character attributes (Order & Chaos wiki): starting values by class and race and growth per level, life = base + 10 x Stamina, mana = base + 15 x Wisdom, attack power (2 per Strength; ranger 1 per Strength + 1 per Agility), critical and dodge from Agility (+1% critical for Orcs and Undead, +1% dodge for Mendels), criticals at 200%; magic: Wisdom does not raise spell power (only mana, regeneration and 0.0162% magic critical, at 150%), 2 healing points per Wisdom for monks; Attributes tab |
 | experience and death (`combat.py`) | the wiki's experience table (maximum level 75; 70..74 estimated: no source reports them), a monster gives 50 + 5 x the hero's level, double if elite (wiki values), those 6 or more levels below (grey) nothing, life fills up at every level; dying from level 11 on costs 5/15/30/50/80 silver as on the wiki |
-| `storage.py` | buying bag slots ("+6 slots" cell in the bag) |
+| `storage.py` | the storage boxes of the villages (24 cells) and buying cells for them and for the bag ("+6 slots" cell) |
 | `talents.py` | 4.2.5 talents: Mastery (e.g. Bloodseeker / Guard) and one talent per tier from level 15; effects: the talents' active abilities are learnt and cast, the passive ones change life, attack, armour, critical, healing received; timed buffs (e.g. Battle Cry +5% attack) count while the aura lasts; talents that modify other abilities change duration, cost, damage and absorption (e.g. Invincible: Blood Rain lasts twice as long); talents with a chance (`procs.py`) trigger on a normal attack, a hit taken or an ability cast (e.g. Tempest's Fury, Bolstering Charge), with their conditions on life and internal cooldown (e.g. Indomitability below 31% life, once every 2 minutes) and those on an effect already active (e.g. Entrancing Void with Bottomless Void) or on the hero being stunned (Rock Mass); abilities that need a worn item (e.g. Bottomless Void: a shield) and passives that need one count only with that item |
 | `quests.py`, `skills.py` | quests (the daily ones can be done again every day from 3:00 GMT, the repeatable ones at any time); abilities and spell bar (saved) |
 | `tables.py` | game tables read from the player's OBB (`gamedata/*.obb`, or `$OAC_OBB`) |
@@ -96,9 +98,8 @@ Today the client gets through: Terms of use → login → character selection �
 fight, collect loot, wear equipment, use potions, buy from and sell to merchants
 (Barbara in the village), die and come back to life on the spot or at the graveyard.
 
-Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade; bank (the 4.2.5 client does not have the window); fireworks, transformation wands,
-kites (the items stay in the bag); the sitting animation while eating;
-cooldowns and cast times belong to the client (the server does not check them).
+Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade; fireworks, transformation wands,
+kites (the items stay in the bag); the sitting animation while eating.
 The village teleporters work: yellow balloon next to the NPC's portrait → "Yes".
 
 ### Login

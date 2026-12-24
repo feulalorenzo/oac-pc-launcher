@@ -116,6 +116,7 @@ class Creature:
 
 _live = {}   # spawn id -> Creature: the state (life, death) is kept between one search and the next
 SKIP_SPAWNS = set()   # spawns handled by other modules (wildmounts.py)
+AWAY = set()          # creatures that are not at their place now (chase.py)
 EXTRA = []            # functions map -> extra creatures (they move: the current position is used)
 
 
@@ -148,8 +149,10 @@ def creatures_near(map_id, pos, radius, legend=False):
             c = _live.get((r[0], leg))
             if c is None:
                 c = _live[(r[0], leg)] = Creature(r, leg)
-            if not c.dead and not lostbosses.waiting(r[0], leg):
+            if not c.dead and not lostbosses.waiting(r[0], leg) and c not in AWAY:
                 out.append(c)
+    out += [c for c in AWAY if c.map == map_id and c.legend == bool(legend and c.has_legend) and not c.dead
+            and (c.pos[0] - x0) ** 2 + (c.pos[2] - z0) ** 2 <= r2]        # where they are now, not their place
     for fn in EXTRA:
         out += [c for c in fn(map_id) if (c.pos[0] - x0) ** 2 + (c.pos[2] - z0) ** 2 <= r2]
     return out

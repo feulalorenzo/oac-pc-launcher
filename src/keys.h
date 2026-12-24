@@ -7,6 +7,7 @@ bool keys_mouse(int x, int y, bool down);              // left button, game coor
 void keys_update(LoadedModule& game);                  // once a frame, before the game draws
 void keys_draw(LoadedModule& game);                    // once a frame, between overlay_begin and overlay_end
 enum KeyHold { HOLD_UP, HOLD_DOWN, HOLD_LEFT, HOLD_RIGHT, HOLD_JUMP };
+void keys_test_hold(char key, int frames);           // tests: w, a, s, d or space is down for some frames
 bool keys_held(KeyHold what);                          // a movement key is down
 bool keys_jump_at(int& x, int& y);                     // the bar on the right is open: the jump button is there
 static const int kMouseKey = 1000;                     // key number of mouse button n = kMouseKey + n

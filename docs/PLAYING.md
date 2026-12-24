@@ -81,7 +81,7 @@ you use nowhere else: like the original, the game's connection is not encrypted.
 | Default keys | Effect |
 |---|---|
 | Mouse click / drag / wheel | tap / swipe, as with a finger; drag turns the camera; the wheel moves it closer or farther |
-| WASD or arrow keys, Space, R | move the hero, jump, walk by itself |
+| WASD or arrow keys, Space, R | move the hero (it closes the loot window), jump, walk by itself |
 | C, I, L, K, O, H, P, F12 | character, bag, quests, spells, social, activities, team, options |
 | M, G, U, J, Y, N, T | map, guild, dungeons, league, events, daily bonus, shop |
 | Tab, Shift+Tab, X, E | next enemy, next friend, no target, talk to or loot the target |

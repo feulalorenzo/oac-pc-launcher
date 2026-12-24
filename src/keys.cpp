@@ -117,7 +117,7 @@ static u64 win(int off) { u64 u = ui(); return u ? *(u64*)(u + off) : 0; }
 static bool vis(int off) { u64 w = win(off); return w && (call_guest(*(u64*)(*(u64*)w + 0xa8), {w}) & 1); }
 static void show(int off, bool on) { u64 w = win(off); if (w) call_guest(*(u64*)(*(u64*)w + 0x90), {w, on, 1}); }
 static u64 hero() { u64 world = at(0x1644638); return world && ui() ? call_guest(fn(0x2c3100), {world}) : 0; }
-enum { W_HUD = 0x200, W_WHEEL = 0x218, W_CHAT = 0x258, W_BAR = 0x270, W_BASE = 0x290, W_MENU = 0x2d0, W_MAP = 0x338 };
+enum { W_HUD = 0x200, W_WHEEL = 0x218, W_CHAT = 0x258, W_BAR = 0x270, W_BASE = 0x290, W_LOOT = 0x298, W_MENU = 0x2d0, W_MAP = 0x338 };
 static bool in_world() { return ui() && hero() && vis(W_HUD); }
 static int menu_tab() { u64 m = win(W_MENU); return m && (*(u8*)(m + 0x438) & 1) ? *(int*)(m + 0x430) : -1; }
 // a window over the whole screen (the main menu leaves the right side free and does not count)
@@ -258,7 +258,10 @@ bool keys_press(int key, bool shift) {
     }
     return false;
 }
+static int g_test_hold[HOLD_JUMP + 1];
+void keys_test_hold(char key, int frames) { for (int i = 0; i <= HOLD_JUMP; i++) if ("wsad "[i] == key) g_test_hold[i] = frames; }
 static bool hold_down(KeyHold what) {
+    if (g_test_hold[what] > 0) return true;
     if (g_open || platform_kb_active() || (SDL_GetModState() & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) return false;
     const Uint8* k = SDL_GetKeyboardState(nullptr);
     static const int arrows[] = {SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT};
@@ -268,7 +271,13 @@ static bool hold_down(KeyHold what) {
     return false;
 }
 // Movement is a finger on the lower corners of the screen: under a window it would press the buttons of the window.
-bool keys_held(KeyHold what) { return g_game && hold_down(what) && in_world() && !covered() && menu_tab() < 0; }
+// The loot window keeps the hero still: walking away closes it.
+static bool g_leave_loot = false;
+bool keys_held(KeyHold what) {
+    if (!g_game || !hold_down(what) || !in_world() || menu_tab() >= 0) return false;
+    if (what != HOLD_JUMP && vis(W_LOOT) && !vis(W_CHAT)) { g_leave_loot = true; return false; }
+    return !covered();
+}
 bool keys_jump_at(int& x, int& y) {
     u64 b = g_game && in_world() && bar_open() ? win(W_BAR) : 0, button = b ? *(u64*)(b + 0x6d0) : 0;
     if (!button) return false;
@@ -285,8 +294,10 @@ bool keys_tap(int& x, int& y) {
 
 void keys_update(LoadedModule& game) {
     g_game = &game;
+    for (int& n : g_test_hold) if (n > 0) n--;
     std::vector<int> now; now.swap(g_pressed);
     bool esc = g_back; g_back = false;
+    if (g_leave_loot) { g_leave_loot = false; if (in_world() && vis(W_LOOT)) back(); }
     if (g_talk && now.empty() && !esc) { if (in_world()) talk_on_arrival(); else g_talk = 0; }
     if (!esc && now.empty() && g_wait < 0) return;
     if (!in_world()) { g_talk = 0; g_wait = -1; if (esc && ui()) back(); return; }

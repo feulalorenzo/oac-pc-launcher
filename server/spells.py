@@ -32,7 +32,9 @@ the cooldown (col 17, talents.COOLDOWN) and refuses a cast that comes too early.
 import random
 import time
 
+import castfx
 import equipment
+import skills
 import stats
 import talents
 from common import log
@@ -233,20 +235,32 @@ def spell_range(spell):
 
 
 class Cooldowns:
-    """Server side cooldowns (the client shows them; the server refuses casts that come too early)."""
+    """The server refuses the casts that come too early and tells the client what to show on the buttons."""
 
-    def __init__(self):
-        self.until = {}
-        self.gcd = 0.0
+    def __init__(self, s=None):
+        self.s = s
+        self.until = {}          # spell, or -group (the ranks of a spell) -> end
+        self.gcd = 0.0           # end of the global cooldown
 
     def key(self, spell):
         r = SPELLS.get(spell)
-        return (r[29] or spell) if r else spell
+        return (-r[29] or spell) if r else spell
+
+    def left(self, spell):
+        """Seconds before the spell can be cast again."""
+        r = SPELLS.get(spell)
+        now = time.monotonic()
+        return max(0.0, self.until.get(self.key(spell), 0) - now, self.gcd - now if r and r[28] else 0)
 
     def ready(self, c, spell):
-        now = time.monotonic()
-        left = self.until.get(self.key(spell), 0) - now
+        left = self.left(spell)
         return left <= LATENCY_S, left
+
+    def start_global(self, spell):
+        r = SPELLS.get(spell)
+        if r is not None and r[28]:
+            self.gcd = time.monotonic() + r[28] / 1000
+            castfx.global_cooldown(self.s, r[28])
 
     def start(self, c, spell):
         r = SPELLS.get(spell)
@@ -255,3 +269,22 @@ class Cooldowns:
         cd = talents.modify(c, spell, talents.COOLDOWN, int(r[17] or 0))
         if cd > 0:
             self.until[self.key(spell)] = time.monotonic() + cd / 1000
+            castfx.cooldown(self.s, spell, cd, r[29])
+
+    def show(self):
+        """The cooldowns still running, for a client that has just loaded a map."""
+        now = time.monotonic()
+        for k, end in list(self.until.items()):
+            if end <= now:
+                del self.until[k]
+                continue
+            sp = k if k > 0 else next((x for x in skills.known(self.s.hero) if self.key(x) == k), None)
+            if sp:
+                castfx.cooldown(self.s, sp, int((end - now) * 1000), -k if k < 0 else 0)
+
+    def clear(self):
+        """All of them end now (arena, battlefield)."""
+        for k in self.until:
+            castfx.ready(self.s, k, -k if k < 0 else 0)
+        self.until.clear()
+        self.gcd = 0.0

@@ -17,6 +17,8 @@ from common import log
 ITEM_TYPE = 4
 BAG_FIRST = 0x15   # 0..20 equipment, bag from 21 (libGame 0x2d84b8; container starts at 0x115f668)
 BAG_START = 12
+BOX_FIRST = 142    # storage box (same table, storage.py)
+BOX_START = 24
 
 ITEMS = {r[0]: r for r in tables.load("items")[1]}
 NAMES = {r[0]: r[-1] for r in tables.load("String_Item_en")[1]}
@@ -75,6 +77,19 @@ def bag_slots(c):
 
 def bag_range(c):
     return range(BAG_FIRST, BAG_FIRST + bag_slots(c))
+
+
+def box_slots(c):
+    return c.get("box_slots", BOX_START)
+
+
+def box_range(c):
+    return range(BOX_FIRST, BOX_FIRST + box_slots(c))
+
+
+def carried(c):
+    """Bag and worn items: what is in the storage box can only be moved."""
+    return [it for it in bag(c) if it["slot"] < BOX_FIRST]
 
 
 def save(c):
@@ -223,8 +238,8 @@ def bag_block(c):
 
 def send_bag(s, c):
     """Each item is its own object: S->C 0x94 with an item guid (type 4) + item data puts it in the
-    hero's bag (0x5546d0 -> 0x2ddb78 -> 0x2dd7dc)."""
-    for it in bag(c):
+    hero's bag (0x5546d0 -> 0x2ddb78 -> 0x2dd7dc). Those of the storage box go when it is opened."""
+    for it in carried(c):
         s.send(0x94, struct.pack("<Q", guid(it)) + data(it, True))
 
 

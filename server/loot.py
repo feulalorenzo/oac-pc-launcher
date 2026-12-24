@@ -1,8 +1,8 @@
 """Loot of killed creatures and money (4.2.5 client). Same rules as the 1.3 server (legacy13/loot.py).
 
 Packets (libGame 4.2.5; 1.3 numbers in brackets):
-  S->C 0x305 LOOT_STATE     u64 corpse, u8 1 = has loot: the corpse sparkles (0x55ebe4 -> 0x2fe2bc) (0x305)
-  C->S 0x30d LOOT           u64 corpse: tap on a sparkling corpse (0x300)
+  S->C 0x305 LOOT_STATE     u64 corpse, u8 1 = has loot (0x305). In this client it only opens and closes ground
+                            objects (0x55ebe4 -> 0x2fe2bc): nothing shines on the corpses, see SHINE
   S->C 0x304 LOOT_RESPONSE  u64 corpse, u32 money, u8 n, n x (u64 item id, item data, u32 position)
                             (0x558680: same layout as 1.3 0x301, item data as in items.data)
   C->S 0x301 LOOT_ITEM      u64 corpse, u32 position (0xffffffff = money / take all) (0x303)
@@ -37,6 +37,12 @@ MONEY = 59           # hero field with the copper (top bar of the menu: verified
 CORPSE_LOOT_S = 60  # a corpse with loot stays this long
 DICE_S = 60.0       # the client's dice window answers "no" by itself after 60 s (0x42bb98)
 ASSIGN_S = 60.0     # leader allotment: then "Leader allotment timed out." and the dice
+
+# The gold sparkles on a corpse with loot: 4.2.5 has nothing for corpses, but it has an empty ground object
+# that is only that effect (staticobject_proto 740: empty_obj01.bdae with Effects/scene/nature/ore_shine.beff).
+# One is put on the corpse, only for who can loot it.
+SHINE_PROTO, SHINE_UP = 740, 0.3
+SHINE_ID = 0x7000000         # object ids of the sparkles: this + number of the creature
 
 ITEMS = items.ITEMS
 _names = items.NAMES
@@ -157,7 +163,7 @@ def on_kill(who, cr, test=False):
                 log(f"GS given on kill: {items.name(e)}")
     if not m and not items_:
         return 0
-    lt = {"corpse": cr.guid, "money": m, "items": items_, "who": list(who)}
+    lt = {"corpse": cr.guid, "money": m, "items": items_, "who": list(who), "map": cr.map, "pos": tuple(cr.pos)}
     for x in who:
         of(x).corpses[cr.guid] = lt
     log(f"GS loot on {cr.guid:#x}: {m} copper, {[items.name(i['entry']) for i in items_]}")
@@ -192,10 +198,18 @@ def viewers(lt):
             and of(x).corpses.get(lt["corpse"]) is lt]
 
 
+def sparkle(lt):
+    import objects
+    x, y, z = lt["pos"]
+    return objects.StaticObject([SHINE_ID + (lt["corpse"] & 0xffffff), SHINE_PROTO, lt["map"], x, y + SHINE_UP, z] + [0] * 8)
+
+
 def show_state(lt):
     """The corpse sparkles for those who have something to take."""
     for x in viewers(lt):
-        x.send(0x305, struct.pack("<QB", lt["corpse"], bool(lt["money"] or visible(lt, x))))
+        has = bool(lt["money"] or visible(lt, x))
+        x.send(0x305, struct.pack("<QB", lt["corpse"], has))
+        of(x).shine(lt, has)
 
 
 def tell(lt, payload, but=None):
@@ -329,9 +343,30 @@ class Loot:
     def __init__(self, s):
         self.s = s
         self.corpses = {}     # guid -> {"money", "items": [ {entry, count...} | None ], "who"}, shared
+        self.shining = {}     # corpse -> object of its sparkles
 
     def forget(self, guid):
         self.corpses.pop(guid, None)
+        self.dull(guid)
+
+    def shine(self, lt, on):
+        """Sparkles on the corpse, or none any more."""
+        guid = lt["corpse"]
+        if not on:
+            self.dull(guid)
+        elif guid not in self.shining:
+            o = sparkle(lt)
+            self.shining[guid] = o.guid
+            self.s.send(0x94, struct.pack("<Q", o.guid) + o.data(), quiet=True, relay=False)
+
+    def dull(self, guid):
+        o = self.shining.pop(guid, None)
+        if o is not None:
+            self.s.send(0x9c, struct.pack("<Q", o), quiet=True, relay=False)
+
+    def corpse_of(self, shine):
+        """The corpse under these sparkles."""
+        return next((g for g, o in self.shining.items() if o == shine), None)
 
     def response(self, corpse):
         lt = self.corpses.get(corpse)

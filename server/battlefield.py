@@ -253,7 +253,7 @@ class Battle(arena.Match):
             return
         fight = arena._fight(s)
         fight.auras.clear(arena.LONG_BUFF_S)
-        fight.cooldowns.until.clear()
+        fight.cooldowns.clear()
         fight.controls = (0.0, 0)
         if fight.dead:
             fight.revive(1.0)

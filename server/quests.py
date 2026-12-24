@@ -44,7 +44,7 @@ STATUS_DAILY, STATUS_DAILY_DONE = 5, 9          # the "special" icons
 STATUS_NONE, STATUS_LOW_LEVEL, STATUS_INCOMPLETE, STATUS_AVAILABLE, STATUS_FINISHED = 0, 1, 4, 7, 11
 DIALOG_INCOMPLETE, DIALOG_OFFER, DIALOG_REWARD = 4, 7, 11
 
-C_MIN_LEVEL, C_LEVEL, C_CLASSES, C_NEXT, C_PREV = 4, 5, 8, 16, 122
+C_MIN_LEVEL, C_LEVEL, C_RACES, C_CLASSES, C_NEXT, C_PREV = 4, 5, 7, 8, 16, 122
 C_TITLE, C_OFFER, C_OBJECTIVE, C_LOG, C_DONE_TEXT, C_INCOMPLETE_TEXT = 24, 25, 26, 27, 28, 29
 C_ZONE = 19
 C_OBJ_NAMES = 31
@@ -75,6 +75,12 @@ for _q in QUESTS.values():
 for _q in QUESTS.values():
     if len(_q) > C_PREV and _q[C_PREV] in QUESTS:
         PREREQ[_q[0]] = _q[C_PREV]
+# "The Beastmaster's Problem" comes after the first lesson, which is a different quest for each class
+LESSONS = {}
+for _q in QUESTS.values():
+    if _q[C_CLASSES] and _q[C_NEXT] in QUESTS:
+        LESSONS.setdefault(_q[C_NEXT], set()).add(_q[0])
+FLAME_KNIGHT, WARRIOR = 5, 1
 
 ZONES = {r[0]: r for r in tables.load("quests_zones")[1]}
 _TITLES = {r[0]: r[-1].rstrip("\x00") for r in tables.load("String_Quest_en")[1]}
@@ -201,10 +207,19 @@ class Quests:
         mask = QUESTS[q][C_CLASSES]
         if mask and not mask & (1 << self.hero.get("kind", 1)):
             return None
+        races = QUESTS[q][C_RACES]
+        if races and not races & (1 << self.hero.get("race", 0)):
+            return None
         p = PREREQ.get(q)
-        if p and p not in self.done():
+        if p and p not in self.done() and not LESSONS.get(q, set()).intersection(self.done()) and not self.no_lesson(p):
             return None
         return self.hero.get("level", 1) >= QUESTS[q][C_MIN_LEVEL]
+
+    def no_lesson(self, q):
+        """The Flame Knight has no first lesson in the tables (it was a class for who already had a hero of
+        level 70): it goes on from where the Warrior's ends."""
+        return self.hero.get("kind", 1) == FLAME_KNIGHT and QUESTS[q][C_LEVEL] <= 1 \
+            and bool(QUESTS[q][C_CLASSES] & (1 << WARRIOR))
 
     # --- icons over the heads --------------------------------------------------------------------
     def status(self, entry):
@@ -483,13 +498,13 @@ class Quests:
 
     def extra_loot(self, cr):
         """Quest items the killed monster leaves: if it is one of the item's sources, or (no source
-        known) if it died in the objective's zone. Never items that come from ground objects."""
+        known) if its place is in the objective's zone. Never items that come from ground objects."""
         out = []
         for e, (q, o) in self.wanted().items():
             if (q, e) in FROM_OBJECTS:
                 continue
             src = drop_sources(o)
-            ok = cr.entry in src if src else in_zone(q, cr.map, cr.pos)
+            ok = cr.entry in src if src else in_zone(q, cr.map, cr.home)
             if ok and random.random() < DROP_CHANCE:
                 out.append((e, 1))
         return out

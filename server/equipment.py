@@ -17,6 +17,7 @@ items.tbl: 1 class (2 weapon, 4 armour), 11 slot type, 13 classes allowed (bit 1
 import struct
 
 import items
+import storage
 from common import log
 
 EQUIP_SLOTS = range(0, items.BAG_FIRST)
@@ -134,7 +135,7 @@ class Equipment:
 
     def on_equip(self, src, item_id, flag, target):
         c = self.hero
-        it = next((x for x in items.bag(c) if items.guid(x) == item_id), None)
+        it = next((x for x in items.carried(c) if items.guid(x) == item_id), None)
         if it is None:
             log(f"GS equip: item {item_id:#x} not found")
             return
@@ -161,6 +162,9 @@ class Equipment:
         if it is None or it["slot"] != src:
             log(f"GS move: item {item_id:#x} not at {src}")
             return
+        if src >= items.BOX_FIRST and not storage.at_box(self.s):
+            log("GS move: the storage box is far")
+            return
         if dst == ANY_BAG_SLOT:
             dst = free if free != ANY_BAG_SLOT else items.free_slot(c)
             if dst is None or dst == ANY_BAG_SLOT:
@@ -171,7 +175,7 @@ class Equipment:
             if err:
                 log(f"GS equip {items.name(it['entry'])}: {err}")
                 return
-        elif dst not in items.bag_range(c):
+        elif dst not in items.bag_range(c) and not (dst in items.box_range(c) and storage.at_box(self.s)):
             log(f"GS move {items.name(it['entry'])}: bad position {dst}")
             return
         other = at(c, dst)

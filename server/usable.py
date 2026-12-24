@@ -103,7 +103,7 @@ class Usable:
     # ------------------------------------------------------------------ use
     def on_use(self, fight, pos, item_id, target):
         s, c = self.s, self.s.hero
-        it = next((x for x in items.bag(c) if items.guid(x) == item_id), None)
+        it = next((x for x in items.carried(c) if items.guid(x) == item_id), None)
         if it is None or it["slot"] != pos:
             log(f"GS use: item {item_id:#x} not at {pos}")
             return
@@ -262,7 +262,7 @@ class Usable:
         if not materials:
             items.take(s, it, 1)         # first, so that its cell is free
         for e, n in materials:
-            for x in sorted((x for x in items.bag(c) if x["entry"] == e), key=lambda x: x.get("count", 1)):
+            for x in sorted((x for x in items.carried(c) if x["entry"] == e), key=lambda x: x.get("count", 1)):
                 k = min(n, x.get("count", 1))
                 items.take(s, x, k)
                 n -= k

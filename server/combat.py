@@ -27,11 +27,13 @@ import time
 import characters
 import auras
 import castfx
+import chase
 import equipment
 import lostbosses
 import power
 import procs
 import pvp
+import skills
 import spells
 import stats
 import talents
@@ -46,6 +48,7 @@ TEST_DMG = float(os.environ.get("OAC_TEST_DMG", "1"))   # tests: damage multipli
 MOB_TEST_DMG = float(os.environ.get("OAC_TEST_MOB_DMG", "1"))   # tests: damage multiplier of monsters
 TEST_AURA = int(os.environ.get("OAC_TEST_AURA", "0"))   # tests: every cast also applies this spell's auras
 TEST_STUN = int(os.environ.get("OAC_TEST_STUN", "0"))   # tests: every monster hit stuns the hero with this spell
+CAST_MOVE = 0.5     # a step this long (m) stops the spell being cast
 TARGET_ALLY = 4                                             # spell_new col 30: an ally (the hero, solo)
 FREE_CAST = os.environ.get("OAC_TEST_FREE_CAST") == "1"   # tests: spells cost no rage/mana/energy
 if os.environ.get("OAC_TEST_PROC"):                         # tests: chance in % of every talent proc
@@ -122,7 +125,7 @@ def death_cost(level):
 
 REGEN_S, REGEN_PCT, PEACE_S = 3.0, 0.05, 6.0   # out of combat for PEACE_S: +5% life every 3 s
 PACK_RANGE = 10.0                                 # mates of a pack this near fight together (our guess)
-AGGRO_RANGE = MELEE_RANGE + 1.5                   # monsters do not walk yet: they hit when close
+REACH = MELEE_RANGE                               # a monster hits from here, otherwise it comes nearer (chase.py)
 UNIT_REVIVE = 0x92   # S->C u64 unit -> unit vfunc +0x298 (next to status +0x2c0): guess for 1.3 0x105
 
 
@@ -168,12 +171,14 @@ class Combat:
         self.last_hit = 0.0      # when a monster last hit the hero
         self.stunned_until = 0.0  # the hero cannot attack or cast (bosses.py "stun")
         self.regen_task = asyncio.ensure_future(self.regen_loop())
+        self.watch_task = asyncio.ensure_future(chase.watch(self))
         self.auras = auras.Auras(s)
-        self.cooldowns = spells.Cooldowns()
+        self.cooldowns = spells.Cooldowns(s)
+        self.casting = None      # (task, spell, where the hero was) of a spell with a casting time
         self.power = power.Power(s, lambda: bool(self.aggro) or (self.task is not None and not self.task.done()))
 
     def close(self):
-        for t in [self.task, self.regen_task, *self.aggro.values()]:
+        for t in [self.task, self.regen_task, self.watch_task, self.casting and self.casting[0], *self.aggro.values()]:
             if t is not None and not t.done():
                 t.cancel()
         self.auras.stop()
@@ -238,8 +243,10 @@ class Combat:
             return
 
     def provoke(self, cr, pack=True):
-        """cr fights back until it or the hero dies (or the hero gets away), and its pack with it."""
-        if cr.friendly or cr.guid in self.aggro or isinstance(cr, pvp.Rival):
+        """cr runs to the hero and fights until one of them dies (or the hero gets away), and its pack with it."""
+        if isinstance(cr, pvp.Rival):
+            return
+        if cr.friendly or cr.returning or cr.guid in self.aggro or self.dead:
             return
         foe = getattr(cr, "foe", None)
         if foe is not None and foe is not self and cr.guid in foe.aggro and not foe.dead:
@@ -257,25 +264,24 @@ class Combat:
         boss = None
         try:
             self.s.send(0x13a, struct.pack("<QQ", cr.guid, self.hero_guid()))
+            swing = time.monotonic() + max(cr.attack_ms, 800) / 1000
             if bosses.is_boss(cr):
                 boss = self.bosses[cr.guid] = bosses.Fight(self, cr)
                 boss.start()
-            away = 0
             while not cr.dead and cr.hp > 0 and not self.dead:
-                await asyncio.sleep(max(cr.attack_ms, 800) / 1000)
-                if cr.dead or cr.hp <= 0 or self.dead:
-                    break
-                if getattr(cr, "disabled_until", 0) > time.monotonic():
-                    continue          # stunned / asleep / feared (auras.py)
-                if self.in_range(cr, AGGRO_RANGE):
-                    away = 0
-                    if boss is None or not await boss.turn():
-                        if self.in_range(cr, AGGRO_RANGE) and not self.dead and cr.hp > 0:
-                            self.monster_hit(cr)
-                else:
-                    away += 1
-                    if away >= 5:      # the hero ran away
+                now = time.monotonic()
+                if getattr(cr, "disabled_until", 0) > now:       # stunned / asleep / feared (auras.py)
+                    await asyncio.sleep(0.2)
+                elif not self.in_range(cr, REACH):
+                    if not await chase.step(self, cr):
                         break
+                elif now < swing:
+                    await asyncio.sleep(min(0.2, swing - now))
+                else:
+                    if boss is None or not await boss.turn():
+                        if self.in_range(cr, REACH) and not self.dead and cr.hp > 0:
+                            self.monster_hit(cr)
+                    swing = time.monotonic() + max(cr.attack_ms, 800) / 1000
             if not cr.dead:
                 self.s.send(0x13d, struct.pack("<Q", cr.guid))
         except asyncio.CancelledError:
@@ -292,6 +298,8 @@ class Combat:
                     boss.reset()
             if heir is not None:
                 heir.provoke(cr, pack=False)
+            else:
+                chase.go_home(cr)
 
     def next_foe(self, cr):
         """The monster's hero died or left: another player who hit it and is still near, or None."""
@@ -346,6 +354,7 @@ class Combat:
         if end <= self.stunned_until:
             return
         self.stunned_until = end
+        self.interrupt("stunned")
         self.stun_icon = (by.guid, spell)
         g = self.hero_guid()
         self.s.send(auras.AURA_ADD, struct.pack("<QQIIIIBII", g, by.guid, spell, 0, int(secs * 1000), 0, 0, 1, 0))
@@ -367,6 +376,7 @@ class Combat:
 
     def fall(self):
         """The hero is on the ground: its attack and the monsters' ones stop."""
+        self.interrupt("the hero is dead")
         self.stop_auto()
         if getattr(self.s, "mounts", None):
             self.s.mounts.dismount("dead")
@@ -447,7 +457,7 @@ class Combat:
                 cr = self.creature(self.target)
                 if cr is None or cr.hp <= 0:
                     break
-                if self.in_range(cr) and not self.stunned:
+                if self.in_range(cr) and not self.stunned and self.casting is None:
                     if isinstance(cr, pvp.Rival) and random.random() < cr.f.dodge_chance():
                         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=HIT_DODGE), quiet=True)
                         await asyncio.sleep(self.swing())
@@ -464,6 +474,8 @@ class Combat:
         if isinstance(cr, pvp.Rival):
             pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic)
             return
+        if cr.returning:
+            return                      # it is going back to its place: nobody can hurt it
         dmg = min(int(dmg * TEST_DMG), cr.hp)
         cr.hp -= dmg
         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
@@ -572,28 +584,117 @@ class Combat:
                 return f
         return None
 
+    def refuse(self, spell, reason, why):
+        """The cast does not start: the client shows the reason."""
+        castfx.failed(self.s, spell, reason)
+        log(f"GS {spell}: {why}")
+
     def cast(self, spell, guid):
         if self.dead:
             return
+        if spell == skills.AUTO_ATTACK:
+            cr = self.enemy_for(talents.SPELLS.get(spell), guid)
+            if cr is not None:
+                self.start_auto(cr.guid)
+            return
         import guildspells
         if self.stunned and spell not in guildspells.SPELLS[7]:       # Saintly Purification ends the stun
-            log(f"GS {spell}: the hero is stunned")
+            self.refuse(spell, castfx.CANNOT_USE, "the hero is stunned")
             return
+        if self.casting is not None:
+            self.refuse(spell, castfx.NOT_READY, "another spell is being cast")
+            return
+        row = talents.SPELLS.get(spell)
+        if row is not None and not equipment.meets(self.hero, row):
+            self.refuse(spell, castfx.WRONG_WEAPON, "needs an item that is not worn")
+            return
+        ready, left = self.cooldowns.ready(self.hero, spell)
+        if not ready and not FREE_CAST:
+            self.refuse(spell, castfx.NOT_READY, f"cooldown, {left:.1f} s left")
+            return
+        if not self.can_pay(spell):
+            return
+        cr = self.enemy_for(row, guid)
+        if row is not None and row[30] == spells.TARGET_ENEMY and not self.in_reach(spell, cr):
+            return
+        ms = talents.modify(self.hero, spell, talents.CAST_TIME, int(row[16] or 0)) if row is not None else 0
+        self.cooldowns.start_global(spell)
+        if ms <= 0:
+            self.launch(spell, guid)
+            return
+        on = target_struct(cr.guid, cr.pos) if cr else target_struct(self.hero_guid(), tuple(self.hero["pos"]))
+        castfx.start(self.s, self.hero_guid(), spell, ms, on)
+        self.casting = (asyncio.ensure_future(self.cast_later(spell, cr.guid if cr else guid, ms)), spell,
+                        tuple(self.hero["pos"]))
+        log(f"GS {spell}: casting for {ms / 1000:.1f} s")
+
+    async def cast_later(self, spell, guid, ms):
+        """The end of the cast bar: the spell leaves, if the hero can still pay it and reach the target."""
+        try:
+            await asyncio.sleep(ms / 1000)
+        except asyncio.CancelledError:
+            return
+        self.casting = None
+        if self.dead or not self.can_pay(spell):
+            return
+        row = talents.SPELLS[spell]
+        if row[30] == spells.TARGET_ENEMY and not self.in_reach(spell, self.enemy_for(row, guid), slack=5.0):
+            castfx.stop(self.s, self.hero_guid(), spell)
+            return
+        self.launch(spell, guid, slack=5.0)
+
+    def in_reach(self, spell, cr, slack=0.0):
+        """An attack needs a target near enough: if not, the client says why and it is False. slack: the
+        monster may have walked a little during the cast."""
+        if cr is None:
+            self.refuse(spell, castfx.NEED_TARGET, "no target")
+        elif not self.in_range(cr, spells.spell_range(spell) + 1.5 + slack):
+            self.refuse(spell, castfx.TOO_FAR, f"target out of range ({spells.spell_range(spell):.0f} m)")
+        else:
+            return True
+        return False
+
+    def enemy_for(self, row, guid):
+        """The monster (or rival) an attack spell is for, None for the spells on allies or without a target."""
+        if row is None or row[30] == TARGET_ALLY or auras.self_buff(row[0]):
+            return None
+        cr = self.creature(guid or self.target)
+        if (cr is None or cr.dead) and row[30] == spells.TARGET_ENEMY:
+            cr = self.nearest_enemy(spells.spell_range(row[0])) if not guid else None
+        return cr if cr is not None and not cr.dead and not getattr(cr, "friendly", False) else None
+
+    def can_pay(self, spell):
+        if FREE_CAST or self.power.can_pay(spell, self.hero):
+            return True
+        kind, amount = power.cost(spell, self.hero)
+        why = {power.MANA: castfx.NO_MANA, power.RAGE: castfx.NO_MORALE, power.ENERGY: castfx.NO_VIGOR}.get(kind, castfx.NO_POWER)
+        castfx.stop(self.s, self.hero_guid(), spell)
+        self.refuse(spell, why, f"not enough {power.NAMES.get(kind)} ({self.power.cur}/{amount})")
+        return False
+
+    def interrupt(self, why):
+        """The spell being cast stops: the hero moved, fell, was stunned."""
+        if self.casting is None:
+            return
+        task, spell, _ = self.casting
+        self.casting = None
+        task.cancel()
+        castfx.stop(self.s, self.hero_guid(), spell)
+        self.refuse(spell, castfx.INTERRUPTED, f"cast interrupted ({why})")
+
+    def on_move(self):
+        if self.casting is not None:
+            (x, _, z), (a, _, b) = self.hero["pos"], self.casting[2]
+            if (x - a) ** 2 + (z - b) ** 2 > CAST_MOVE ** 2:
+                self.interrupt("the hero moved")
+
+    def launch(self, spell, guid, slack=0.0):
+        """The spell takes effect."""
+        import guildspells
         cr = self.creature(guid or self.target)
         if cr is None or cr.dead:
             cr = self.nearest_enemy()     # no target: the nearest monster (as the client's auto target)
         row = talents.SPELLS.get(spell)
-        if row is not None and not equipment.meets(self.hero, row):
-            log(f"GS {spell}: needs an item that is not worn")
-            return
-        ready, left = self.cooldowns.ready(self.hero, spell)
-        if not ready and not FREE_CAST:
-            log(f"GS {spell}: cooldown, {left:.1f} s left")
-            return
-        if not FREE_CAST and not self.power.can_pay(spell, self.hero):
-            kind, amount = power.cost(spell, self.hero)
-            log(f"GS {spell}: not enough {power.NAMES.get(kind)} ({self.power.cur}/{amount})")
-            return
         if not FREE_CAST:
             self.power.pay(spell, self.hero)
         self.cooldowns.start(self.hero, spell)
@@ -618,7 +719,7 @@ class Combat:
             procs.fire(self, procs.SPELL_CAST, None, spell)
             return
         tgt = target_struct(cr.guid, cr.pos) if cr else target_struct(self.hero_guid(), tuple(self.hero["pos"]))
-        reached = cr is not None and cr.hp > 0 and self.in_range(cr, spells.spell_range(spell) + 1.5)
+        reached = cr is not None and cr.hp > 0 and self.in_range(cr, spells.spell_range(spell) + 1.5 + slack)
         castfx.go(self.s, self.hero_guid(), spell, tgt, [cr.guid] if reached else [])
         spell = TEST_AURA or spell
         if row is None:

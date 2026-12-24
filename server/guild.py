@@ -176,7 +176,7 @@ def on_create(s, p):
     name = " ".join(name.split())
     stone = struct.unpack_from("<Q", p, o)[0]
     c = s.hero
-    it = next((x for x in items.bag(c) if items.guid(x) == stone and x["entry"] == STONE), None)
+    it = next((x for x in items.carried(c) if items.guid(x) == stone and x["entry"] == STONE), None)
     result = 1
     if c.get("level", 1) < LEVEL:
         result = -4

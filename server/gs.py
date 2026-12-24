@@ -51,6 +51,7 @@ import revive
 import mounts
 import pets
 import players
+import starter
 import stats
 import storage
 import wildmounts
@@ -424,7 +425,8 @@ def on_create(s, p):
         log("GS name already used")
         s.send(0x48, struct.pack("<I", 0x5004))
         return
-    c = characters.create(s.uid, name, kind=kind, sex=sex, race=race, looks=looks)
+    c = characters.create(s.uid, name, kind=kind, sex=sex, race=race, looks=looks, **starter.place(race),
+                          **starter.outfit(kind))
     log(f"GS created character {name!r} id={c['id']}")
     s.send(0x48, struct.pack("<I", CREATE_OK))
 
@@ -445,7 +447,8 @@ def on_char_login(s, p):
         c = next(c for c in characters.of_account(s.uid) if c["id"] == cid)      # as just saved
     s.left_world = False
     s.hero = c
-    c.setdefault("pos", [0.0, 0.0, 0.0])       # a new character that has not moved yet
+    if "pos" not in c:                         # made before the starting places (starter.py) and never moved
+        c.update(starter.place(c.get("race", 0)))
     arena.go_back(c)               # the server stopped during a match
     s.hero_guid = guid(c)
     m, (x, y, z) = c.get("map", 1), c.get("pos", (0.0, 0.0, 0.0))
@@ -493,10 +496,12 @@ def on_load_map_finish(s, p):
         players.update(s)
         return
     log(f"GS map loaded, sending the hero {c['name']!r}")
+    s.landed = time.monotonic()
     # 0x94 (libGame 0x5546d0): u64 id + object data; for the hero the client uses the object created with 0x44
     s.send(0x94, struct.pack("<Q", guid(c)) + hero_data(c))
     items.send_bag(s, c)
     s.send(0x246, skills.spell_init(c))
+    fight(s).cooldowns.show()          # also starts the monsters' watch (chase.py)
     log(f"GS abilities: {[skills.name(x) for x in skills.bar(c)]}")
     # again when the game interface is ready (the first one may arrive before the HUD)
     asyncio.get_running_loop().call_later(6, lambda: s.send(0x246, skills.spell_init(c)))
@@ -578,25 +583,28 @@ def test_talk(s, entry):
         asyncio.get_running_loop().call_later(25, finish)
 
 
-VIEW_RADIUS = 40.0
-
-
 def refresh_view(s):
-    """Sends (0x94) the creatures that came within the hero's sight."""
+    """Sends (0x94) the creatures that came within the hero's sight; the ones left far behind go (0x9c)."""
     c = getattr(s, "hero", None)
     if c is None or not hasattr(s, "creatures"):
         return
-    new = [cr for cr in world.creatures_near(c.get("map", 1), tuple(c.get("pos", (0, 0, 0))), VIEW_RADIUS,
+    new = [cr for cr in world.creatures_near(c.get("map", 1), tuple(c.get("pos", (0, 0, 0))), players.SEE,
                                              dungeon.legend_here(c))
            if cr.guid not in s.creatures and not cr.dead]
     for cr in new:
         s.creatures[cr.guid] = cr
         s.send(0x94, struct.pack("<Q", cr.guid) + cr.data(), quiet=True)
+    x, _, z = c.get("pos", (0, 0, 0))
+    far = [cr for cr in s.creatures.values() if (cr.pos[0] - x) ** 2 + (cr.pos[2] - z) ** 2 > players.LOSE ** 2
+           and not cr.dead and not getattr(cr, "wild", False)]
+    for cr in far:
+        del s.creatures[cr.guid]
+        s.send(players.OUT_OF_SIGHT, struct.pack("<Q", cr.guid), quiet=True, relay=False)
     if new:
         log(f"GS creatures sent: {len(new)} (total {len(s.creatures)})")
     if not hasattr(s, "objects"):
         s.objects = set()
-    objs = [o for o in objects.near(c.get("map", 1), tuple(c.get("pos", (0, 0, 0))), VIEW_RADIUS)
+    objs = [o for o in objects.near(c.get("map", 1), tuple(c.get("pos", (0, 0, 0))), players.SEE)
             if o.guid not in s.objects]
     for o in objs:
         s.objects.add(o.guid)
@@ -625,6 +633,8 @@ def on_move(s, p, moving, op=0x223):
             s.crafting.on_move()
         if getattr(s, "usable", None):
             s.usable.on_move()
+        if getattr(s, "combat", None):
+            s.combat.on_move()
         teleport.on_move(s)
         if battlefield.battle_of(s) is not None:
             battlefield.battle_of(s).on_move(s)
@@ -911,11 +921,10 @@ def on_tutorial_step(s, p):
 
 
 @handler(0x30d)
-def on_loot(s, p):
-    """C->S 0x30d: u64 corpse (tap on a sparkling corpse) -> loot window 0x304."""
-    if getattr(s, "hero", None) is None or len(p) < 8:
-        return
-    loot.of(s).open(struct.unpack_from("<Q", p)[0])
+def on_storage_box(s, p):
+    """C->S 0x30d: u64 storage box (object of kind 9), opened with a tap."""
+    if getattr(s, "hero", None) is not None and len(p) >= 8:
+        storage.open_box(s, struct.unpack_from("<Q", p)[0])
 
 
 @handler(0x301)
@@ -1122,6 +1131,10 @@ def on_item_use(s, p):
         return
     pos, item, target = usable.parse(p)
     if target >> 32 == quests.OBJECT_TYPE:          # as in 1.3: "use" on a ground object
+        corpse = loot.of(s).corpse_of(target)
+        if corpse is not None:
+            loot.of(s).open(corpse)
+            return
         if battlefield.battle_of(s) is not None:
             battlefield.battle_of(s).on_use(s, target)
             return
