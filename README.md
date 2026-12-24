@@ -79,6 +79,7 @@ or set `OAC_NO_SERVER=1`.
 | `OAC_NETTRACE=1` | trace DNS resolution |
 | `OAC_NO_SERVER=1` | do not start the bundled server |
 | `OAC_TAPS` / `OAC_KEYS` | scripted taps (`frame:x,y;...`) and typing (`frame:text;...`) for tests |
+| `OAC_LIVE` | file with commands for a running game (tests): `t n:x,y` tap, `k n:text` typing, `s n` picture, n frames from now |
 | `OAC_WASD` | scripted movement keys for tests (`frame:wa@frames;...`) |
 | `OAC_JUMP` / `OAC_JUMP_AT` | scripted jump key for tests (`frame@frames;...`) / jump button position (`x,y`, game coordinates) |
 | `OAC_FDLOG=1` | log `socket()`/`close()` |

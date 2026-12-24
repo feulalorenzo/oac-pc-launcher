@@ -1,6 +1,7 @@
 // SDL2 window / GLES2 context / input, and the Android lifecycle sequence
 // that the Java side normally drives.
 #include "platform.h"
+#include <algorithm>
 #include <atomic>
 #ifndef _WIN32
 #include <sys/mman.h>
@@ -195,8 +196,25 @@ int platform_run(LoadedModule& game) {
                 jni_call_native(N("MainActivity", "nativeTouchReleased"), activity, {(u64)tx, (u64)ty, 0});
             }
         }
+        // OAC_LIVE=file: commands for a running game (tests). The file is read and deleted when it appears;
+        // one per line, n = frames from now: "t n:x,y" tap (as OAC_TAPS), "k n:text" keys, "s n" picture.
+        static std::string live_taps, live_keys; static std::vector<unsigned long long> live_shots;
+        if (const char* lf = getenv("OAC_LIVE"); lf && frame % 10 == 0) {
+            if (FILE* f = fopen(lf, "r")) {
+                char ln[256];
+                while (fgets(ln, sizeof ln, f)) {
+                    unsigned long long d; int n = 0; char what;
+                    if (sscanf(ln, "%c %llu%n", &what, &d, &n) != 2) continue;
+                    std::string rest(ln + n); while (!rest.empty() && (rest.back() == '\n' || rest.back() == '\r')) rest.pop_back();
+                    std::string cmd = std::to_string(frame + 1 + d) + rest + ";";
+                    if (what == 't') live_taps += cmd; else if (what == 'k') live_keys += cmd; else live_shots.push_back(frame + 1 + d);
+                }
+                fclose(f); remove(lf);
+            }
+        }
         // OAC_TAPS="frame:x,y;frame:x,y;..." taps at given frames (scripted tests)
-        if (const char* taps = getenv("OAC_TAPS")) {
+        for (const char* taps : {(const char*)getenv("OAC_TAPS"), live_taps.c_str()}) {
+            if (!taps) continue;
             for (const char* p = taps; *p;) {
                 unsigned long long f; int tx, ty, n = 0;
                 if (sscanf(p, "%llu:%d,%d%n", &f, &tx, &ty, &n) != 3) break;
@@ -256,7 +274,8 @@ int platform_run(LoadedModule& game) {
             }
         }
         // OAC_KEYS="frame:text;..." types text into the open text field and presses Enter (scripted tests)
-        if (const char* keys = getenv("OAC_KEYS")) {
+        for (const char* keys : {(const char*)getenv("OAC_KEYS"), live_keys.c_str()}) {
+            if (!keys) continue;
             for (const char* p = keys; *p;) {
                 unsigned long long f; int n = 0;
                 if (sscanf(p, "%llu:%n", &f, &n) != 1 || !n) break;
@@ -350,8 +369,9 @@ int platform_run(LoadedModule& game) {
         auto t0 = std::chrono::steady_clock::now();
         glClear_(0x4000);
         jni_call_native(N("GameRenderer", "nativeRender"), cls_rend);
-        if (const char* shot = getenv("OAC_SHOT_EVERY")) {
-            if (frame % atoi(shot) == 0) {
+        {
+            const char* shot = getenv("OAC_SHOT_EVERY");
+            if ((shot && frame % atoi(shot) == 0) || std::count(live_shots.begin(), live_shots.end(), frame)) {
                 auto rp = (void (*)(int, int, int, int, unsigned, unsigned, void*))SDL_GL_GetProcAddress("glReadPixels");
                 std::vector<u8> px(g_w * g_h * 4);
                 rp(0, 0, g_w, g_h, 0x1908, 0x1401, px.data());

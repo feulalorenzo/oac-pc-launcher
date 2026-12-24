@@ -27,6 +27,8 @@ import quests
 import items
 import loot
 import equipment
+import friends
+import group
 import usable
 import merchants
 import mail
@@ -161,8 +163,13 @@ def leave_world(s):
         cb.close()
     mounts.of(s).cancel_cast("left", tell=False)
     pets.of(s).close()
-    chat.leave(s)
     c = getattr(s, "hero", None)
+    was_online = c is not None and chat.ONLINE.get(c["id"]) is s
+    loot.left(s)
+    chat.leave(s)
+    if was_online:
+        group.on_leave(s)
+        friends.tell_friends(s)
     if c is not None and "pos" in c:
         characters.update(c["id"], pos=c["pos"], facing=c.get("facing", 0.0))
     if c is not None:
@@ -450,14 +457,20 @@ def on_load_map_finish(s, p):
     s.creatures = {}
     s.objects = set()
     refresh_view(s)
+    first = chat.ONLINE.get(c["id"]) is not s
     chat.join(s)
     players.enter(s)
+    group.on_enter(s)
+    friends.send_lists(s)
+    if first:
+        friends.tell_friends(s)
     wildmounts.start(s)
     dungeon.on_loaded(s)
     if mail.mailbox(c["id"]):    # the head mail icon: lit while a letter is unread
         asyncio.get_running_loop().call_later(7, lambda: mail.of(s).send_list(8))
     teleport.on_loaded(s)      # after a teleport to another map
-    asyncio.get_running_loop().call_later(7, lambda: quests.of(s).sync_objects(reset=True))
+    asyncio.get_running_loop().call_later(
+        7, lambda: getattr(s, "hero", None) and quests.of(s).sync_objects(reset=True))
     if usable.saved_buffs(c):     # scrolls and blessings still running (icons once the HUD is up)
         asyncio.get_running_loop().call_later(7, lambda: usable.restore(s, fight(s)))
     cf = crafting.fields(c)       # the profession page reads them only from updates
@@ -915,6 +928,20 @@ def on_sort_bag(s, p):
 @handler(0x420)
 def on_chat(s, p):
     chat.on_chat(s, p)
+
+
+def in_world(fn, least=0):
+    def run(s, p):
+        if getattr(s, "hero", None) is not None and len(p) >= least:
+            fn(s, p)
+    return run
+
+
+for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4), (0x406, group.on_invite, 6),
+                         (0x408, group.on_answer, 1), (0x40a, group.on_quit, 0), (0x40d, group.on_kick, 8),
+                         (0x40e, group.on_leader, 8), (0x51b, friends.on_open, 0), (0x51f, friends.on_add, 6),
+                         (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13)):
+    handler(_op)(in_world(_fn, _least))
 
 
 @handler(0x516)

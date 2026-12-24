@@ -71,11 +71,33 @@ def weapon_at(c, slot):
     return None
 
 
+def friends_hit(f, e, ally=None):
+    """The fights (combat.Combat) a helpful effect reaches: the ally it was cast on, or the hero; with
+    a radius also the group members around (spell_effect col 4: 11 around the caster, 9 and 10 around
+    the ally)."""
+    import group
+    import gs
+    radius = (e[5] or 0) / 100
+    if e[4] not in (9, 10, 11) or radius <= 0:
+        return [ally or f]
+    mid = f if e[4] == 11 or ally is None else ally
+    x, _, z = mid.hero.get("pos", (0, 0, 0))
+    out = [mid]
+    for s in group.mates(f.s):
+        o = gs.fight(s)
+        p = s.hero.get("pos", (0, 0, 0))
+        if o is not mid and not o.dead and getattr(s, "visible", False) \
+                and s.hero.get("map", 1) == mid.hero.get("map", 1) \
+                and (p[0] - x) ** 2 + (p[2] - z) ** 2 <= radius * radius:
+            out.append(o)
+    return out
+
+
 class Cast:
     """One cast of a spell by the hero (fight = combat.Combat)."""
 
-    def __init__(self, fight, spell):
-        self.f, self.spell = fight, spell
+    def __init__(self, fight, spell, ally=None):
+        self.f, self.spell, self.ally = fight, spell, ally       # ally: the group member it is cast on
         self.c = fight.hero
         self.m = fight.mods()
         self.row = SPELLS[spell]
@@ -169,8 +191,9 @@ class Cast:
                 continue
             if n < 0:
                 heal = talents.apply(-n, self.m, "healing")
-                self.f.heal(heal)
-                log(f"GS   {self.row[3]}: heals {heal}")
+                for f in friends_hit(self.f, e, self.ally):
+                    f.heal(heal)
+                    log(f"GS   {self.row[3]}: heals {f.hero['name']} {heal}")
                 continue
             for victim in self.targets(e, cr):
                 if victim.dead or victim.hp <= 0:

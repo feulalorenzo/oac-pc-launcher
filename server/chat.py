@@ -5,8 +5,8 @@
   S->C 0x421 (0x55bf30)  u64 sender, [str name if the sender is a player (0x20a); u32 entry if a
              creature (0x40a)], u64 addressee, [same], u32 channel (0..15), str message,
              channels 5 and 12: str + u32; channel 6: u32.
-Our rules: Say to players within 40 m, Yell and Local to the whole map, Global to everybody, Team and
-Guild (not done) only to oneself.
+Our rules: Say to players within 40 m, Yell and Local to the whole map, Global to everybody, Team to the
+group, Guild (not done) only to oneself. Nothing reaches those who ignore the sender.
 """
 import struct
 
@@ -64,13 +64,19 @@ def system(s, text):
 
 
 def listeners(s, channel):
+    import group
     me = s.hero
     out = []
     for x in list(ONLINE.values()):
         c = x.hero
+        if x is not s and me["id"] in (c.get("ignored") or []):
+            continue
         if channel == GLOBAL or x is s:
             out.append(x)
-        elif channel in (TEAM, GUILD) or c.get("map", 1) != me.get("map", 1):
+        elif channel == TEAM:
+            if group.same_group(s, x):
+                out.append(x)
+        elif channel == GUILD or c.get("map", 1) != me.get("map", 1):
             continue
         elif channel == SAY:
             a, b = c.get("pos", [0, 0, 0]), me.get("pos", [0, 0, 0])
@@ -94,7 +100,8 @@ def on_chat(s, p):
             system(s, f"{to} is not online.")
             return
         pkt = message(s, channel, text, other)
-        other.send(MESSAGE, pkt)
+        if s.hero["id"] not in (other.hero.get("ignored") or []):
+            other.send(MESSAGE, pkt)
         if other is not s:
             s.send(MESSAGE, pkt)
         return

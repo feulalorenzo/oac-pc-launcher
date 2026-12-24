@@ -37,6 +37,17 @@ def name_taken(name):
     return any(c["name"].lower() == name.lower() for c in _load())
 
 
+def by_ids(ids):
+    """The characters with these ids, in this order."""
+    have = {c["id"]: c for c in _load()}
+    return [have[i] for i in ids if i in have]
+
+
+def by_name(name):
+    name = name.strip().lower()
+    return next((c for c in _load() if c["name"].lower() == name), None)
+
+
 def create(uid, name, **fields):
     with _lock:
         chars = _load()

@@ -7,7 +7,18 @@ Packets (libGame 4.2.5; 1.3 numbers in brackets):
                             (0x558680: same layout as 1.3 0x301, item data as in items.data)
   C->S 0x301 LOOT_ITEM      u64 corpse, u32 position (0xffffffff = money / take all) (0x303)
   S->C 0x30b LOOT_REMOVED   u64 corpse, u32 position (0x558cc4 -> loot window 0x42874c) (0x304)
+In a group (group.py has the rules):
+  S->C 0x309 DICE           u64 corpse, u32 position, u64 item id, item data (0x55be68, DlgLootDice)
+  C->S 0x30a DICE_ANSWER    u64 corpse, u32 item data's slot (= position), u8 1 wants it / 0 no
+  S->C 0x306 GIVE_TO        u64 corpse, u32 position, u8 n, n x (u64 player, str name) (0x5589c0)
+  C->S 0x307 GIVE           u64 corpse, u32 position, u64 player (0x591d60)
+  S->C 0x308 BAG_FULL       str name: "%s's bag is full"
+  S->C 0x30c LOOT_LINE      u32 kind (0x558d54); item = u32 entry, u32 prefix, u32 count
+       0 picked up: u64 player, item          1 money: u64 player, u32 copper
+       2 passes / 3 wants it: str name, item  4 dice: u32 n, n x (str name, u32 points), str winner, item
+       5 nobody wants it: item                6 leader too late: u8 n, n x item
 """
+import asyncio
 import os
 import random
 import struct
@@ -17,11 +28,14 @@ import creaturedb
 import items
 import pets
 import tables
+from chat import pstr
 from common import log
 
 ALL = 0xffffffff
 MONEY = 59           # hero field with the copper (top bar of the menu: verified in game)
 CORPSE_LOOT_S = 60  # a corpse with loot stays this long
+DICE_S = 60.0       # the client's dice window answers "no" by itself after 60 s (0x42bb98)
+ASSIGN_S = 60.0     # leader allotment: then "Leader allotment timed out." and the dice
 
 ITEMS = items.ITEMS
 _names = items.NAMES
@@ -119,32 +133,189 @@ def give_money(s, amount):
     characters.update(c["id"], money=c["money"])
 
 
+def on_kill(who, cr, test=False):
+    """Loot of a dead creature for the sessions `who` (the killer first, then its group): how long the
+    corpse must stay, 0 without loot."""
+    import group
+    import quests
+    m, its = roll(cr.level, test, getattr(cr, "entry", None))
+    its = [(e, n) for e, n in its if e not in quests.QUEST_ITEMS]   # only while a quest needs them
+    pet = pets.drop(who[0], cr)
+    if pet:
+        its.append((pet, 1))
+    items_ = [{"entry": e, "count": n} for e, n in its]
+    d = DB.get(getattr(cr, "entry", None))
+    for x in who:
+        for e, n in quests.of(x).extra_loot(cr):         # each one finds the quest items it needs
+            items_.append({"entry": e, "count": n, "for": x.hero["id"]})
+        for e in (d["given"] if d else []):
+            if e in ITEMS and items.give(x, e, 1):        # "Given on kill": straight into the bag
+                log(f"GS given on kill: {items.name(e)}")
+    if not m and not items_:
+        return 0
+    lt = {"corpse": cr.guid, "money": m, "items": items_, "who": list(who)}
+    for x in who:
+        of(x).corpses[cr.guid] = lt
+    log(f"GS loot on {cr.guid:#x}: {m} copper, {[items.name(i['entry']) for i in items_]}")
+    stay = CORPSE_LOOT_S
+    g = group.of(who[0])
+    if g is not None and len(who) > 1 and g.rule != group.FREE:
+        shared = [i for i, it in enumerate(items_)
+                  if "for" not in it and ITEMS[it["entry"]][5] >= g.quality]
+        boss = next((x for x in who if x.hero["id"] == g.leader), None)
+        if shared and g.rule == group.LEADER and boss is not None:
+            for i in shared:
+                items_[i]["leader"] = g.leader
+            asyncio.get_running_loop().call_later(ASSIGN_S, leader_late, lt)
+            stay = ASSIGN_S + DICE_S + CORPSE_LOOT_S
+        elif shared:
+            for i in shared:
+                Dice(lt, i)
+            stay = DICE_S + CORPSE_LOOT_S
+    show_state(lt)
+    return stay
+
+
+def visible(lt, s):
+    """[(position, item)] that `s` finds in the window: not other people's quest items, not what is
+    being rolled for."""
+    return [(i, it) for i, it in enumerate(lt["items"])
+            if it and not it.get("dice") and it.get("for", s.hero["id"]) == s.hero["id"]]
+
+
+def viewers(lt):
+    return [x for x in lt["who"] if getattr(x, "hero", None) is not None
+            and of(x).corpses.get(lt["corpse"]) is lt]
+
+
+def show_state(lt):
+    """The corpse sparkles for those who have something to take."""
+    for x in viewers(lt):
+        x.send(0x305, struct.pack("<QB", lt["corpse"], bool(lt["money"] or visible(lt, x))))
+
+
+def tell(lt, payload, but=None):
+    """A loot line (S->C 0x30c) to everybody who shares the corpse."""
+    if len(lt["who"]) > 1:
+        for x in viewers(lt):
+            if x is not but:
+                x.send(0x30c, payload)
+
+
+def line(kind, name, it):
+    return struct.pack("<I", kind) + pstr(name) + struct.pack("<III", it["entry"], 0, it["count"])
+
+
+# ---------------------------------------------------------------------- the rules of a group
+DICE = {}                # (corpse, position) -> Dice
+
+
+class Dice:
+    """Team allotment: everybody says whether it wants the item, the highest number gets it."""
+
+    def __init__(self, lt, i):
+        self.lt, self.i, self.it = lt, i, lt["items"][i]
+        self.it["dice"] = True
+        self.points = {x.hero["id"]: None for x in viewers(lt)}       # None: no answer yet, 0: no
+        self.names = {x.hero["id"]: x.hero["name"] for x in viewers(lt)}
+        DICE[lt["corpse"], i] = self
+        fake = {"id": 0x8000 + i, "entry": self.it["entry"], "count": self.it["count"], "slot": i}
+        for x in viewers(lt):
+            x.send(0x309, struct.pack("<QIQ", lt["corpse"], i, items.guid(fake)) + items.data(fake))
+        self.timer = asyncio.get_running_loop().call_later(DICE_S + 2, self.end)
+
+    def answer(self, s, wants):
+        cid = s.hero["id"]
+        if self.points.get(cid, 0) is not None:
+            return
+        self.points[cid] = random.randint(1, 100) if wants else 0
+        tell(self.lt, line(3 if wants else 2, s.hero["name"], self.it))
+        if None not in self.points.values():
+            self.end()
+
+    def end(self):
+        if DICE.pop((self.lt["corpse"], self.i), None) is None:
+            return
+        self.timer.cancel()
+        del self.it["dice"]
+        rolled = {c: n for c, n in self.points.items() if n}
+        lt, it = self.lt, self.it
+        best = [c for c, n in rolled.items() if n == max(rolled.values())]
+        win = random.choice(best) if best else None
+        x = next((x for x in lt["who"] if getattr(x, "hero", None) and x.hero["id"] == win), None)
+        if x is None:
+            tell(lt, struct.pack("<IIII", 5, it["entry"], 0, it["count"]))       # nobody: free for all
+        else:
+            tell(lt, struct.pack("<II", 4, len(rolled))
+                 + b"".join(pstr(self.names[c]) + struct.pack("<I", n) for c, n in rolled.items())
+                 + line(4, self.names[win], it)[4:])
+            hand_over(lt, self.i, x)
+        log(f"GS dice for {items.name(it['entry'])}: {rolled} -> {self.names.get(win)}")
+        show_state(lt)
+
+
+def hand_over(lt, i, x):
+    """The item goes to `x`, or stays on the corpse for everybody if its bag is full."""
+    it = lt["items"][i]
+    it.pop("leader", None)
+    if items.give(x, it["entry"], it["count"]):
+        lt["items"][i] = None
+        for y in viewers(lt):
+            y.send(0x30b, struct.pack("<QIQ", lt["corpse"], i, x.hero_guid))
+        return True
+    for y in viewers(lt):
+        y.send(0x308, pstr(x.hero["name"]))
+    return False
+
+
+def leader_late(lt):
+    """The leader has not given the items in time: the dice decide."""
+    left = [i for i, it in enumerate(lt["items"]) if it and it.get("leader")]
+    if not left or not viewers(lt):
+        return
+    tell(lt, struct.pack("<IB", 6, len(left))
+         + b"".join(struct.pack("<III", lt["items"][i]["entry"], 0, lt["items"][i]["count"]) for i in left))
+    for i in left:
+        del lt["items"][i]["leader"]
+        Dice(lt, i)
+    show_state(lt)
+
+
+def on_dice(s, p):
+    corpse, i, wants = struct.unpack_from("<QIB", p)
+    d = DICE.get((corpse, i))
+    if d is not None:
+        d.answer(s, wants)
+
+
+def on_assign(s, p):
+    """The leader gives an item: u64 corpse, u32 position, u64 player."""
+    corpse, i, to = struct.unpack_from("<QIQ", p)
+    lt = of(s).corpses.get(corpse)
+    it = lt["items"][i] if lt and i < len(lt["items"]) else None
+    x = next((x for x in viewers(lt) if x.hero_guid == to), None) if lt else None
+    if not it or it.get("leader") != s.hero["id"] or x is None:
+        return
+    if hand_over(lt, i, x):
+        tell(lt, struct.pack("<IQIII", 0, to, it["entry"], 0, it["count"]))
+        log(f"GS {s.hero['name']} gives {items.name(it['entry'])} to {x.hero['name']}")
+    show_state(lt)
+    of(s).open(corpse)
+
+
+def left(s):
+    """`s` leaves the group or the world: no answer to the dice it had."""
+    if getattr(s, "hero", None) is None:
+        return
+    for d in list(DICE.values()):
+        if s.hero["id"] in d.points:
+            d.answer(s, False)
+
+
 class Loot:
     def __init__(self, s):
         self.s = s
-        self.corpses = {}     # guid -> {"money": n, "items": [ {entry, count} | None ]}
-        self.next_id = 1
-
-    def on_kill(self, cr, test=False):
-        m, its = roll(cr.level, test, getattr(cr, "entry", None))
-        import quests
-        its = [(e, n) for e, n in its if e not in quests.QUEST_ITEMS]   # only while a quest needs them
-        its += quests.of(self.s).extra_loot(cr)
-        pet = pets.drop(self.s, cr)
-        if pet:
-            its.append((pet, 1))
-        d = DB.get(getattr(cr, "entry", None))
-        for e in (d["given"] if d else []):
-            if e not in ITEMS:
-                continue          # "Given on kill": straight into the bag
-            if items.give(self.s, e, 1):
-                log(f"GS given on kill: {items.name(e)}")
-        if not m and not its:
-            return False
-        self.corpses[cr.guid] = {"money": m, "items": [{"entry": e, "count": n} for e, n in its]}
-        self.s.send(0x305, struct.pack("<QB", cr.guid, 1))
-        log(f"GS loot on {cr.guid:#x}: {m} copper, {[items.name(e) for e, _ in its]}")
-        return True
+        self.corpses = {}     # guid -> {"money", "items": [ {entry, count...} | None ], "who"}, shared
 
     def forget(self, guid):
         self.corpses.pop(guid, None)
@@ -153,7 +324,7 @@ class Loot:
         lt = self.corpses.get(corpse)
         if lt is None:
             return struct.pack("<QIB", corpse, 0, 0)
-        out = [(i, it) for i, it in enumerate(lt["items"]) if it]
+        out = visible(lt, self.s)
         d = struct.pack("<QIB", corpse, lt["money"], len(out))
         for i, it in out:
             fake = {"id": 0x8000 + i, "entry": it["entry"], "count": it["count"], "slot": i}
@@ -164,30 +335,57 @@ class Loot:
         log(f"GS loot window for {corpse:#x}")
         self.s.send(0x304, self.response(corpse))
 
+    def take_money(self, lt):
+        """The coins, in equal parts for those who share the corpse."""
+        who = viewers(lt)
+        part, rest = divmod(lt["money"], len(who))
+        for x in who:
+            n = part + (rest if x is self.s else 0)
+            if n:
+                give_money(x, n)
+                if len(who) > 1:
+                    x.send(0x30c, struct.pack("<IQI", 1, x.hero_guid, n))
+            x.send(0x30b, struct.pack("<QIQ", lt["corpse"], ALL, self.s.hero_guid))
+        log(f"GS money looted: {lt['money']} for {len(who)} (total {money(self.s.hero)})")
+        lt["money"] = 0
+
     def take(self, corpse, idx):
         lt = self.corpses.get(corpse)
         if lt is None:
             return
-        if idx == ALL:
-            if lt["money"]:
-                give_money(self.s, lt["money"])
-                log(f"GS money looted: {lt['money']} (total {money(self.s.hero)})")
-                lt["money"] = 0
-                self.s.send(0x30b, struct.pack("<QIQ", corpse, ALL, self.s.hero_guid))
-            take = range(len(lt["items"]))
-        else:
-            take = [idx]
-        for i in take:
-            if 0 <= i < len(lt["items"]) and lt["items"][i]:
-                it = lt["items"][i]
-                if items.give(self.s, it["entry"], it["count"]):
-                    lt["items"][i] = None
-                    self.s.send(0x30b, struct.pack("<QIQ", corpse, i, self.s.hero_guid))
+        if idx == ALL and lt["money"]:
+            self.take_money(lt)
+        for i, it in visible(lt, self.s):
+            if idx not in (ALL, i):
+                continue
+            if it.get("leader"):
+                self.ask_leader(lt, i, it, idx != ALL)
+            elif items.give(self.s, it["entry"], it["count"]):
+                lt["items"][i] = None
+                for x in viewers(lt):
+                    x.send(0x30b, struct.pack("<QIQ", corpse, i, self.s.hero_guid))
+                if "for" not in it:
+                    tell(lt, struct.pack("<IQIII", 0, self.s.hero_guid, it["entry"], 0, it["count"]), self.s)
+        if any(it and it.get("leader") for it in lt["items"]) and idx != ALL:
+            return                        # the window stays as it is under the leader's list
+        show_state(lt)
         if not lt["money"] and not any(lt["items"]):
-            self.s.send(0x305, struct.pack("<QB", corpse, 0))    # empty: stops sparkling
-            self.corpses.pop(corpse, None)
-        else:
+            for x in viewers(lt):
+                of(x).corpses.pop(corpse, None)
+        elif lt["money"] or visible(lt, self.s):
             self.open(corpse)        # 0x30b only greys the entry: send the remaining loot again
+
+    def ask_leader(self, lt, i, it, tapped):
+        """Leader allotment: S->C 0x306 opens the list of who can get the item."""
+        import group
+        if it["leader"] != self.s.hero["id"]:
+            if tapped:
+                group.error(self.s, group.NOT_LEADER)
+            return
+        if tapped:
+            who = viewers(lt)
+            self.s.send(0x306, struct.pack("<QIB", lt["corpse"], i, len(who))
+                        + b"".join(struct.pack("<Q", x.hero_guid) + pstr(x.hero["name"]) for x in who))
 
 
 def of(s):

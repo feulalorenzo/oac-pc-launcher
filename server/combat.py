@@ -438,17 +438,25 @@ class Combat:
         if self.target == cr.guid:
             self.stop_auto()
         import bosses
-        import dungeon
-        import loot
-        reward = not bosses.is_boss(cr) or dungeon.on_boss_killed(self.s, cr)
-        has_loot = reward and loot.of(self.s).on_kill(cr, LOOT_TEST)
-        asyncio.ensure_future(self.corpse(cr, loot.CORPSE_LOOT_S if has_loot else CORPSE_S))
-        xp = kill_xp(self.hero.get("level", 1), cr.level, getattr(cr, "rank", 0) >= 1)
-        self.give_xp(talents.apply(xp, talents.mods(self.hero, self.auras.active_buffs()), "kill_xp"))
-        import quests
-        quests.on_kill(self.s, cr)
         import currency
-        currency.on_kill(self.s)
+        import dungeon
+        import group
+        import gs
+        import loot
+        import quests
+        team = group.sharing(self.s, cr)         # the hero and the group members around
+        lucky = [x for x in team if not bosses.is_boss(cr) or dungeon.on_boss_killed(x, cr)]
+        stay = loot.on_kill(lucky, cr, LOOT_TEST) if lucky else 0
+        asyncio.ensure_future(self.corpse(cr, stay or CORPSE_S))
+        for x in team:
+            gs.fight(x).share_kill(cr, group.XP_PART[len(team)])
+            quests.on_kill(x, cr)
+            currency.on_kill(x)
+
+    def share_kill(self, cr, part=1.0):
+        xp = kill_xp(self.hero.get("level", 1), cr.level, getattr(cr, "rank", 0) >= 1)
+        xp = talents.apply(xp, talents.mods(self.hero, self.auras.active_buffs()), "kill_xp")
+        self.give_xp(round(xp * part))
 
     async def corpse(self, cr, stay=CORPSE_S):
         """Il cadavere resta stay secondi, poi sparisce; dopo RESPAWN_S il mostro ricompare."""
@@ -495,6 +503,21 @@ class Combat:
                 best, bd = cr, d
         return best
 
+    def ally(self, guid, spell):
+        """The fight of the living group member with this guid, if the spell reaches it."""
+        import group
+        import gs
+        for s in group.mates(self.s):
+            if s is self.s or s.hero_guid != guid or not getattr(s, "visible", False):
+                continue
+            p, q = s.hero["pos"], self.hero["pos"]
+            far = spells.spell_range(spell) + 1.5
+            f = gs.fight(s)
+            if not f.dead and s.hero.get("map", 1) == self.hero.get("map", 1) \
+                    and (p[0] - q[0]) ** 2 + (p[2] - q[2]) ** 2 <= far * far:
+                return f
+        return None
+
     def cast(self, spell, guid):
         if self.dead:
             return
@@ -521,12 +544,18 @@ class Combat:
         self.cooldowns.start(self.hero, spell)
         level = self.hero.get("level", 1)
         if auras.self_buff(spell) or (row is not None and row[30] == TARGET_ALLY):
-            # e.g. Battle Cry, Bottomless Void: on the hero, whatever the target
-            castfx.go(self.s, self.hero_guid(), spell, target_struct(self.hero_guid(), tuple(self.hero["pos"])),
-                      [self.hero_guid()])
+            # e.g. Battle Cry, Bottomless Void: on the hero, or on the group member it was cast on
+            ally = self.ally(guid or getattr(self.s, "target", 0), spell) if row is not None and row[30] == TARGET_ALLY else None
+            on = ally or self
+            castfx.go(self.s, self.hero_guid(), spell, target_struct(on.hero_guid(), tuple(on.hero["pos"])),
+                      [on.hero_guid()])
             if row is not None:
-                spells.Cast(self, spell).run(None)          # heals, resource
-            self.auras.apply(spell, None, level)
+                spells.Cast(self, spell, ally=ally).run(None)          # heals, resource
+            reached = [on]
+            for e in auras.aura_effects(spell):
+                reached += [f for f in spells.friends_hit(self, e, ally) if f not in reached]
+            for f in reached:
+                f.auras.apply(spell, None, level)
             procs.fire(self, procs.SPELL_CAST, None, spell)
             return
         tgt = target_struct(cr.guid, cr.pos) if cr else target_struct(self.hero_guid(), tuple(self.hero["pos"]))
