@@ -6,7 +6,7 @@
              creature (0x40a)], u64 addressee, [same], u32 channel (0..15), str message,
              channels 5 and 12: str + u32; channel 6: u32.
 Our rules: Say to players within 40 m, Yell and Local to the whole map, Global to everybody, Team to the
-group, Guild (not done) only to oneself. Nothing reaches those who ignore the sender.
+group, Guild to its members. Nothing reaches those who ignore the sender.
 """
 import struct
 
@@ -65,6 +65,7 @@ def system(s, text):
 
 def listeners(s, channel):
     import group
+    import guild
     me = s.hero
     out = []
     for x in list(ONLINE.values()):
@@ -76,7 +77,11 @@ def listeners(s, channel):
         elif channel == TEAM:
             if group.same_group(s, x):
                 out.append(x)
-        elif channel == GUILD or c.get("map", 1) != me.get("map", 1):
+        elif channel == GUILD:
+            g = guild.of(s)
+            if g is not None and g is guild.of(x):
+                out.append(x)
+        elif c.get("map", 1) != me.get("map", 1):
             continue
         elif channel == SAY:
             a, b = c.get("pos", [0, 0, 0]), me.get("pos", [0, 0, 0])

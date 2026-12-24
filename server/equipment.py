@@ -185,4 +185,8 @@ class Equipment:
             + (f", {items.name(other['entry'])} -> {src}" if other else ""))
         items.save(c)
         if src in EQUIP_SLOTS or dst in EQUIP_SLOTS:
+            for x in (it, other):
+                if x is not None:
+                    items.bind(self.s, x)
+            items.save(c)
             self.on_change()

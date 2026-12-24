@@ -74,6 +74,8 @@ def give(s, cur, amount, why=""):
 def on_quest_done(s):
     if EMBLEMS_PER_QUEST:
         give(s, EMBLEMS, EMBLEMS_PER_QUEST, "quest done")
+    import guild
+    guild.lively(s, "quest")
 
 
 def on_kill(s):

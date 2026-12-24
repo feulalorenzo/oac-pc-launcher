@@ -29,6 +29,7 @@ import loot
 import equipment
 import friends
 import group
+import guild
 import usable
 import merchants
 import mail
@@ -44,6 +45,7 @@ import objects
 import chat
 import talents
 import teleport
+import trade
 from common import CERT, KEY, LISTEN, hexdump, log
 
 GS_PORT = 9001
@@ -166,6 +168,7 @@ def leave_world(s):
     c = getattr(s, "hero", None)
     was_online = c is not None and chat.ONLINE.get(c["id"]) is s
     loot.left(s)
+    trade.leave(s)
     chat.leave(s)
     if was_online:
         group.on_leave(s)
@@ -302,7 +305,7 @@ def unit_block(c, f, own_look):
     d = struct.pack("<IQ6fI", c.get("map", 1), 0, x, y, z, math.sin(o), 0.0, -math.cos(o), 0)
     d += struct.pack("<31I", *f[1:32])
     d += bytes(3) + struct.pack("<II", 0, 0)
-    d += pstr(c["name"]) + pstr("") + struct.pack("<I", 0)      # name, guild ("- guild -" under the name)
+    d += pstr(c["name"]) + guild.tag(c)
     d += struct.pack("<61I", *f[32:93])
     d += struct.pack("<23I", *(f[i] for i in HERO_EXTRA))
     return d + struct.pack("<II", 0, own_look)
@@ -940,7 +943,8 @@ def in_world(fn, least=0):
 for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4), (0x406, group.on_invite, 6),
                          (0x408, group.on_answer, 1), (0x40a, group.on_quit, 0), (0x40d, group.on_kick, 8),
                          (0x40e, group.on_leader, 8), (0x51b, friends.on_open, 0), (0x51f, friends.on_add, 6),
-                         (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13)):
+                         (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13),
+                         (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS):
     handler(_op)(in_world(_fn, _least))
 
 

@@ -23,6 +23,7 @@ NAMES = {r[0]: r[-1] for r in tables.load("String_Item_en")[1]}
 # items.tbl columns (same as 1.3 up to 112): 1 class (0 consumable, 2 weapon, 4 armour, 6 material),
 # 3 name text, 5 quality, 8/9 buy/sell price, 11 slot type, 16 required level, 25 max stack
 C_CLASS, C_NAME, C_QUALITY, C_BUY, C_SELL, C_SLOT, C_LEVEL, C_STACK = 1, 3, 5, 8, 9, 11, 16, 25
+C_BIND = 70             # 1 when picked up, 2 when equipped, 3 when used, 4 quest item, 5 to the account
 C_DURATION = 86         # seconds the item lasts (0 = for ever)
 PASS = 11               # class of the Teleport Passes
 STARTER_WEAPON = 3907   # one-handed weapon, required level (col 15) 1
@@ -32,11 +33,23 @@ def guid(it):
     return (ITEM_TYPE << 32) | it["id"]
 
 
-def data(it):
+def bound(it):
+    """It cannot go to another player."""
+    return ITEMS[it["entry"]][C_BIND] in (1, 4, 5) or bool(it.get("bound"))
+
+
+def bind(s, it):
+    """An item that binds when equipped is worn: field 7 (0x5dbe28) says so to the client."""
+    if ITEMS[it["entry"]][C_BIND] == 2 and not it.get("bound"):
+        it["bound"] = 1
+        s.send(0x9e, struct.pack("<QII", guid(it), 8, 1 << 7) + struct.pack("<I", 1))
+
+
+def data(it, owned=False):
     r = ITEMS[it["entry"]]
     d = struct.pack("<III", it.get("slot", BAG_FIRST), r[3], 0)
     d += struct.pack("<5I", it["entry"], 0, r[C_CLASS], r[2], r[5])   # +0x3c class: 2..4 can be equipped
-    d += struct.pack("<5I", it.get("count", 1), 0, 0, 0, 0)
+    d += struct.pack("<5I", it.get("count", 1), 0, 0, 0, owned and bound(it))
     d += struct.pack("<II", 0, 0)                 # u32, no enchantments
     d += bytes(7 * 4) + struct.pack("<I", 0)      # 7 u32, field 11
     d += bytes(10 * 4) + struct.pack("<I", 0)     # 10 u32, expiry
@@ -73,8 +86,24 @@ def free_slot(c):
     return next((i for i in bag_range(c) if i not in used), None)
 
 
+def free_slots(c):
+    used = {it["slot"] for it in c.get("bag", [])}
+    return sum(i not in used for i in bag_range(c))
+
+
+def receive(s, it):
+    """An item of another player, as it is (stones, expiry...), in the first free cell."""
+    c = s.hero
+    it = {**it, "id": c.get("next_item", 2), "slot": free_slot(c)}
+    c["next_item"] = it["id"] + 1
+    c["bag"].append(it)
+    send_item(s, it)
+    save(c)
+    quest_hook(s, it["entry"])
+
+
 def send_item(s, it):
-    s.send(0x94, struct.pack("<Q", guid(it)) + data(it))
+    s.send(0x94, struct.pack("<Q", guid(it)) + data(it, True))
 
 
 def send_count(s, it):
@@ -188,7 +217,7 @@ def send_bag(s, c):
     """Each item is its own object: S->C 0x94 with an item guid (type 4) + item data puts it in the
     hero's bag (0x5546d0 -> 0x2ddb78 -> 0x2dd7dc)."""
     for it in bag(c):
-        s.send(0x94, struct.pack("<Q", guid(it)) + data(it))
+        s.send(0x94, struct.pack("<Q", guid(it)) + data(it, True))
 
 
 def sort_key(it):

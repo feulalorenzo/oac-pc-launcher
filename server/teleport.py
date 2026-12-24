@@ -19,6 +19,7 @@ import struct
 
 import characters
 import tables
+import trade
 from common import log
 
 GRAVEYARDS = tables.load("map_graveyard")[1]
@@ -91,6 +92,7 @@ def go(s, map_id, pos, then=None):
     c = s.hero
     same = map_id == c.get("map", 1)
     if not same:
+        trade.leave(s)
         players.leave(s)             # back when the new map is loaded (gs.on_load_map_finish)
     c["map"], c["pos"] = map_id, [float(v) for v in pos]
     characters.update(c["id"], map=map_id, pos=c["pos"])

@@ -37,6 +37,7 @@ import time
 
 import characters
 import currency
+import guild
 import items
 import mail
 import tables
@@ -128,6 +129,7 @@ class Lottery:
         return 0
 
     def won(self, kind, prizes):
+        guild.lively(self.s, "lottery")
         self.d.setdefault("pending", []).extend([kind, e, n] for e, n in prizes)
         self.save()
         log(f"GS lottery {kind}: " + ", ".join(f"{items.name(e)} x{n}" for e, n in prizes))

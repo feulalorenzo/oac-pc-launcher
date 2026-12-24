@@ -212,6 +212,8 @@ class Mail:
             it = next((x for x in bag if x["slot"] == sl and sl in items.bag_range(c)), None)
             if it is None:
                 return self.fail(2, "Attachment not found in the bag.")
+            if items.bound(it) and target.get("account") != c.get("account"):
+                return self.fail(2, f"{items.name(it['entry'])} is bound to you.")
             picked.append(it)
         sent = [{"entry": it["entry"], "count": it.get("count", 1)} for it in picked]
         for it in picked:
