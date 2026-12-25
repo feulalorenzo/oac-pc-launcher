@@ -6,9 +6,9 @@ bool keys_press(int key, bool shift);                  // a key or mouse button 
 bool keys_mouse(int x, int y, bool down);              // left button, game coordinates; true = the keys window took it
 void keys_update(LoadedModule& game);                  // once a frame, before the game draws
 void keys_draw(LoadedModule& game);                    // once a frame, between overlay_begin and overlay_end
-enum KeyHold { HOLD_UP, HOLD_DOWN, HOLD_LEFT, HOLD_RIGHT, HOLD_JUMP };
-void keys_test_hold(char key, int frames);           // tests: w, a, s, d or space is down for some frames
-bool keys_held(KeyHold what);                          // a movement key is down
+enum KeyHold { HOLD_UP, HOLD_DOWN, HOLD_LEFT, HOLD_RIGHT, HOLD_JUMP, LOOK_LEFT, LOOK_RIGHT, LOOK_UP, LOOK_DOWN, HOLD_COUNT };
+void keys_test_hold(char key, int frames);           // tests: w, a, s, d, space or j, l, i, k (camera) is down for some frames
+bool keys_held(KeyHold what);                          // a movement or camera key is down (or the hero walks by itself)
 bool keys_jump_at(int& x, int& y);                     // the bar on the right is open: the jump button is there
 static const int kMouseKey = 1000;                     // key number of mouse button n = kMouseKey + n
 // Taps asked for by a key (the field of the chat); platform.cpp gives them to the game as a finger. False = none.

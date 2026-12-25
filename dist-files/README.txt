@@ -50,7 +50,9 @@ One person hosts the server; the others connect to that PC.
 CONTROLS
 Press F11 in the game to see all the keys and change them: click an action, or a
 place of the bar on the right, then press the new key (saved in gamedata/keys.txt).
-  WASD or arrows     move            Space  jump         R  walk by itself
+  WASD  move         Arrows  turn the camera             Space  jump
+  R  walk by itself, no key held (R, W or S stops): with a trackpad that does
+     not work while a key is down, turn with the arrows or walk with R
   C character   I bag   L quests   K spells   O social   H activities
   P team   F12 options   M map   G guild   U dungeons   J league   Y events
   N daily bonus   T shop   Enter chat   Esc closes the window on top

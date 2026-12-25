@@ -139,6 +139,24 @@ static void zoom_update(LoadedModule& game) {
     if (end) { g_zoom_to = -1; *(u8*)(base + 0x1646f51) = 1; }   // the game saves the distance ("cameraDist")
 }
 
+// Camera keys: they add to the two angles of the camera (yaw +0x94, pitch +0x98) with the functions that a finger dragged on
+// the screen ends up in (0x309778, 0x3096e0; the second one keeps its limits). Not every trackpad works while a key is down.
+static void look_update(LoadedModule& game) {
+    static float speed = 0;          // 0..1: slow at first, for small corrections
+    static Uint32 last = 0;
+    Uint32 now = SDL_GetTicks(); float dt = std::min(now - last, 100u) / 1000.f; last = now;
+    int x = keys_held(LOOK_RIGHT) - keys_held(LOOK_LEFT), y = keys_held(LOOK_UP) - keys_held(LOOK_DOWN);
+    if (!x && !y) { speed = 0; return; }
+    u64 base = (u64)game.base, view = *(u64*)(base + 0x1644620), hold = view ? *(u64*)(view + 0x190) : 0;
+    u64 cam = hold ? *(u64*)(hold + 0x30) : 0, world = *(u64*)(base + 0x1644638);
+    if (!cam || !world || *(u32*)(cam + 0x1dc) || !(*(u8*)(cam + 0x24c) & 1) || zoom_window_open(base)) return;   // as in zoom_update
+    speed = std::min(1.f, speed + dt * 3);
+    float step = dt * (0.3f + 0.7f * speed);
+    if (x) call_guest(base + 0x309778, {cam}, {-x * 130 * step});
+    if (y) call_guest(base + 0x3096e0, {cam}, {y * 45 * step});
+    if (u64 hero = call_guest(base + 0x2c3100, {world})) *(int*)(hero + 0x98b4) = 3000;   // ms before the camera goes back behind the hero, as after a finger (0x2d2244)
+}
+
 // Tests (OAC_LIVE): "u 0" logs the windows of the UI manager (class name, offset, open or not); "c 0:off a b ..." calls the
 // function at libGame.so+off; an argument is a number or a path "p0x1644628>0x270" as in OAC_PEEK (value found there).
 static void ui_dump(LoadedModule& game) {
@@ -502,6 +520,7 @@ int platform_run(LoadedModule& game) {
             }
         }
         zoom_update(game);
+        look_update(game);
         {
             std::string done; bool fin = false;
             { std::lock_guard<std::mutex> lk(g_kb_m); if (g_kb_finish) { g_kb_finish = false; fin = true; done = g_kb_text; } }

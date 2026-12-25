@@ -109,7 +109,8 @@ given to an action like keys.
 
 | Default keys | |
 |---|---|
-| WASD / arrows, Space, R | move, jump, walk by itself |
+| WASD, Space, R | move, jump, walk by itself (W, S or R again stops) |
+| Arrows | turn the camera, also while walking: for trackpads, which many systems switch off while a key is down |
 | C, I, L, K, O, H, P, F12 | character, bag, quests, spells, social, activities, team, options |
 | M, G, U, J, Y, N, T | map, guild, dungeons, league, events, daily bonus, shop |
 | Enter | chat: write at once, Enter sends |
@@ -156,7 +157,7 @@ or set `OAC_NO_SERVER=1`.
 | `OAC_ARENA_SIDE=N` | server: arena matches with N players a side (1 = two friends one against one) |
 | `OAC_ARENA_LEVEL=N` | server: level needed for the arena (75) |
 | `OAC_TAPS` / `OAC_KEYS` | scripted taps (`frame:x,y;...`) and typing (`frame:text;...`) for tests |
-| `OAC_LIVE` | file with commands for a running game (tests): `t n:x,y` tap, `k n:text` typing, `s n` picture, n frames from now; `x n:Shift+V` key, `i n:text` typing without Enter, `m n:x,y` click, `w n:notches` wheel (all at once), `u 0` logs the open windows, `c 0:off args` calls a function of the game |
+| `OAC_LIVE` | file with commands for a running game (tests): `t n:x,y` tap, `k n:text` typing, `s n` picture, n frames from now; `x n:Shift+V` key, `i n:text` typing without Enter, `m n:x,y` click, `w n:notches` wheel (all at once), `h n:keys` keys held for n frames (w a s d, space, j l i k = camera), `u 0` logs the open windows, `c 0:off args` calls a function of the game |
 | `OAC_WASD` | scripted movement keys for tests (`frame:wa@frames;...`) |
 | `OAC_JUMP` / `OAC_JUMP_AT` | scripted jump key for tests (`frame@frames;...`) / jump button position (`x,y`, game coordinates) |
 | `OAC_WHEEL` | scripted mouse wheel for tests (`frame:notches;...`, more than 0 = closer) |

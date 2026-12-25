@@ -12,7 +12,7 @@
 #include <set>
 #include <vector>
 
-enum Kind { TAB, TOP, MAP, CHAT, GUILD, CALL, ENEMY, INTERACT, BAR, PAGE, WHEEL, SLOT, HOLD, KEYS };
+enum Kind { AUTOWALK = -1, TAB, TOP, MAP, CHAT, GUILD, CALL, ENEMY, INTERACT, BAR, PAGE, WHEEL, SLOT, HOLD, KEYS };
 struct Action { const char* id; const char* label; Kind kind; int arg; const char* def; int key; };
 static const int SHIFT = 0x10000;
 struct Group { const char* title; int first, count; };
@@ -28,9 +28,11 @@ static std::vector<Action> g_a = {
     {"lotto", "Lotto", TOP, 0x290, ""}, {"arcade", "Arcade", TOP, 0x2a8, ""},
     {"forward", "Move forward", HOLD, HOLD_UP, "W"}, {"back", "Move back", HOLD, HOLD_DOWN, "S"}, {"left", "Move left", HOLD, HOLD_LEFT, "A"},
     {"right", "Move right", HOLD, HOLD_RIGHT, "D"}, {"jump", "Jump", HOLD, HOLD_JUMP, "Space"},
+    {"look_left", "Turn left", HOLD, LOOK_LEFT, "Left"}, {"look_right", "Turn right", HOLD, LOOK_RIGHT, "Right"},
+    {"look_up", "Look up", HOLD, LOOK_UP, "Up"}, {"look_down", "Look down", HOLD, LOOK_DOWN, "Down"},
     {"target", "Nearest enemy", ENEMY, 0, "Tab"}, {"target_friend", "Next friend", CALL, 0x2bba58, "Shift+Tab"},
     {"target_none", "Clear target", CALL, 0x2bc05c, "X"}, {"interact", "Talk / loot the target", INTERACT, 0, "E"},
-    {"autowalk", "Walk by itself", CALL, 0x2bc370, "R"}, {"spell_bar", "Open / close spell bar", BAR, 0, "V"},
+    {"autowalk", "Walk by itself", AUTOWALK, 0, "R"}, {"spell_bar", "Open / close spell bar", BAR, 0, "V"},
     {"spell_bar_page", "Other page of the bar", PAGE, 0, "Shift+V"}, {"keys", "This window", KEYS, 0, "F11"},
     {"spell1", "Wheel 1", WHEEL, 0, "1"}, {"spell2", "Wheel 2", WHEEL, 1, "2"}, {"spell3", "Wheel 3", WHEEL, 2, "3"},
     {"spell4", "Wheel 4", WHEEL, 3, "4"}, {"spell5", "Wheel 5", WHEEL, 4, "5"}, {"spell6", "Wheel 6", WHEEL, 5, "6"},
@@ -44,6 +46,9 @@ static int g_pick = -1;              // action that waits for its key
 static int g_first_slot = 0;
 static int g_wait = -1, g_wait_tries = 0, g_wait_frames = 0;   // action that waits for another window to close
 static bool hold_down(KeyHold what);
+// "Walk by itself": as if the forward key were down. Systems switch a trackpad off while a key is down (palm rejection), so
+// this is how the hero walks while the trackpad turns the camera. The game's own switch (0x2bc370) does nothing when still.
+static bool g_autowalk = false;
 static u64 g_talk = 0; static int g_talk_frames = 0;           // character to talk to on arrival
 static std::vector<int> g_pressed;   // actions to run this frame
 static bool g_back = false;          // Esc
@@ -89,19 +94,22 @@ void keys_init() {
         std::string id = "bar" + std::to_string(i + 1), label = "Bar " + std::to_string(i + 1);
         g_a.push_back({strdup(id.c_str()), strdup(label.c_str()), SLOT, i, slot_keys[i], 0});
     }
-    g_groups = {{"Windows", 0, 18}, {"Movement", 18, 5}, {"Actions", 23, 8}, {"Spells: wheel", 31, 6}, {"Spells: bar on the right", g_first_slot, kSlots}};
+    g_groups = {{"Windows", 0, 18}, {"Movement", 18, 5}, {"Camera", 23, 4}, {"Actions", 27, 8}, {"Spells: wheel", 35, 6}, {"Spells: bar on the right", g_first_slot, kSlots}};
     defaults();
     std::ifstream f(file()); std::string line;
     if (!f) { save(); return; }
+    std::set<const Action*> read;
     while (std::getline(f, line)) {
         size_t eq = line.find('='); if (line.empty() || line[0] == '#' || eq == std::string::npos) continue;
         auto trim = [](std::string s) { size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r"); return a == std::string::npos ? std::string() : s.substr(a, b - a + 1); };
         std::string id = trim(line.substr(0, eq)), key = trim(line.substr(eq + 1));
         for (auto& a : g_a) if (id == a.id) {
-            a.key = key_from_name(key);
+            a.key = key_from_name(key); read.insert(&a);
             if (!key.empty() && !a.key) logf("keys.txt: unknown key \"%s\" for %s", key.c_str(), a.id);
         }
     }
+    for (auto& a : g_a) if (a.key && !read.count(&a))      // an action newer than the file: its key may be taken there
+        for (auto& b : g_a) if (read.count(&b) && b.key == a.key) { a.key = 0; break; }
 }
 static void bind(int i, int key) {
     if (key) for (auto& a : g_a) if (a.key == key) a.key = 0;   // a key does one thing
@@ -212,7 +220,7 @@ static void nearest_enemy(u64 h) {
 
 static void run(int i, bool retry) {
     Action& a = g_a[i]; u64 h = hero();
-    bool window = a.kind <= GUILD;
+    bool window = a.kind >= TAB && a.kind <= GUILD;
     if (g_verbose) logf("keys: %s", a.id);
     if (window && !(a.kind == CHAT && vis(W_CHAT))) {
         if (!retry && toggled_off(a)) { if (a.kind == TAB) close_menu(); else back(); return; }
@@ -240,7 +248,8 @@ static void run(int i, bool retry) {
         if (!vis(W_CHAT)) { show(W_CHAT, true); g_tap_in = 12; } else g_tap_in = 0;
         g_tap_x = 125; g_tap_y = 342;
         break;
-    case INTERACT: call_guest(fn(0x2bbb24), {0, h}); g_talk = *(u64*)(h + 0x520); g_talk_frames = 0; break;
+    case AUTOWALK: g_autowalk = !g_autowalk && !covered() && menu_tab() < 0; break;
+    case INTERACT: g_autowalk = false; call_guest(fn(0x2bbb24), {0, h}); g_talk = *(u64*)(h + 0x520); g_talk_frames = 0; break;
     case CALL: call_guest(fn(a.arg), {0, h}); break;
     case ENEMY: if (!covered()) nearest_enemy(h); break;
     case BAR: toggle_bar(); break;
@@ -293,14 +302,14 @@ bool keys_press(int key, bool shift) {
     }
     return false;
 }
-static int g_test_hold[HOLD_JUMP + 1];
-void keys_test_hold(char key, int frames) { for (int i = 0; i <= HOLD_JUMP; i++) if ("wsad "[i] == key) g_test_hold[i] = frames; }
+static int g_test_hold[HOLD_COUNT];
+void keys_test_hold(char key, int frames) { for (int i = 0; i < HOLD_COUNT; i++) if ("wsad jlik"[i] == key) g_test_hold[i] = frames; }
 static bool hold_down(KeyHold what) {
     if (g_test_hold[what] > 0) return true;
     if (g_open || platform_kb_active() || (SDL_GetModState() & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) return false;
     const Uint8* k = SDL_GetKeyboardState(nullptr);
     static const int arrows[] = {SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT};
-    if (what != HOLD_JUMP && k[arrows[what]] && std::none_of(g_a.begin(), g_a.end(), [&](auto& a) { return a.key == arrows[what]; })) return true;
+    if (what < HOLD_JUMP && k[arrows[what]] && std::none_of(g_a.begin(), g_a.end(), [&](auto& a) { return a.key == arrows[what]; })) return true;
     for (auto& a : g_a) if (a.kind == HOLD && a.arg == what && a.key)
         return a.key >= kMouseKey ? SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(a.key - kMouseKey) : k[a.key];
     return false;
@@ -309,8 +318,8 @@ static bool hold_down(KeyHold what) {
 // The loot window keeps the hero still: walking away closes it.
 static bool g_leave_loot = false;
 bool keys_held(KeyHold what) {
-    if (!g_game || !hold_down(what) || !in_world() || menu_tab() >= 0) return false;
-    if (what != HOLD_JUMP && vis(W_LOOT) && !vis(W_CHAT)) { g_leave_loot = true; return false; }
+    if (!g_game || !(hold_down(what) || (what == HOLD_UP && g_autowalk)) || !in_world() || menu_tab() >= 0) return false;
+    if (what < HOLD_JUMP && vis(W_LOOT) && !vis(W_CHAT)) { g_leave_loot = true; return false; }
     return !covered();
 }
 bool keys_jump_at(int& x, int& y) {
@@ -332,6 +341,8 @@ void keys_update(LoadedModule& game) {
     for (int& n : g_test_hold) if (n > 0) n--;
     std::vector<int> now; now.swap(g_pressed);
     bool esc = g_back; g_back = false;
+    // a window, the loot or the forward / back key end the walk
+    if (g_autowalk && (hold_down(HOLD_UP) || hold_down(HOLD_DOWN) || !in_world() || menu_tab() >= 0 || vis(W_LOOT) || covered())) g_autowalk = false;
     if (g_leave_loot) { g_leave_loot = false; if (in_world() && vis(W_LOOT)) back(); }
     if (g_talk && now.empty() && !esc) { if (in_world()) talk_on_arrival(); else g_talk = 0; }
     if (!esc && now.empty() && g_wait < 0) return;
@@ -345,7 +356,7 @@ void keys_update(LoadedModule& game) {
 }
 
 // ---------------------------------------------------------------- picture
-static const float X0 = 16, Y0 = 12, PW = 1066, PH = 696, COL = 350, ROW = 25.5f;
+static const float X0 = 16, Y0 = 12, PW = 1066, PH = 696, COL = 350, ROW = 23.5f;
 struct Cell { float x, y, w, h; int action; };   // action < 0: buttons -1 defaults, -2 close
 static std::vector<Cell> g_cells;
 

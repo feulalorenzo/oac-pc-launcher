@@ -81,7 +81,9 @@ you use nowhere else: like the original, the game's connection is not encrypted.
 | Default keys | Effect |
 |---|---|
 | Mouse click / drag / wheel | tap / swipe, as with a finger; drag turns the camera; the wheel moves it closer or farther |
-| WASD or arrow keys, Space, R | move the hero (it closes the loot window), jump, walk by itself |
+| WASD, Space | move the hero (it closes the loot window), jump |
+| Arrow keys | turn the camera, also while you walk |
+| R | walk by itself, where the camera looks; R, W or S stops |
 | C, I, L, K, O, H, P, F12 | character, bag, quests, spells, social, activities, team, options |
 | M, G, U, J, Y, N, T | map, guild, dungeons, league, events, daily bonus, shop |
 | Tab, Shift+Tab, X, E | nearest enemy (again: the next one farther away), next friend, no target, talk to or loot the target |
@@ -92,6 +94,18 @@ you use nowhere else: like the original, the game's connection is not encrypted.
 | Esc | closes the window on top |
 
 Where the game asks for text a box shows what you write: Enter confirms, Esc cancels, Tab shows the password.
+
+### With a trackpad
+
+Many systems switch the trackpad off while a key is held down, so that the palm does not move the pointer. The game cannot
+change that: while you hold W the pointer may not move or click. There are three ways to turn while walking:
+
+- hold W and turn with the **arrow keys**;
+- press **R** once: the hero walks by itself with no key held, and the trackpad moves, clicks and drags as usual;
+- allow the trackpad in the system's settings. Windows: Settings > Bluetooth & devices > Touchpad > Taps > touchpad
+  sensitivity, "Most sensitive". Ubuntu: Settings > Mouse & Touchpad > Touchpad, "Disable Touchpad While Typing" off, where
+  it is shown, or in a terminal
+  `gsettings set org.gnome.desktop.peripherals.touchpad disable-while-typing false`.
 
 ## If something goes wrong
 
