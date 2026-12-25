@@ -131,7 +131,7 @@ static bool spawn(const std::wstring& cmd, const std::wstring& cwd) {
     STARTUPINFOW si{}; si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
     std::wstring c = cmd;
-    if (!CreateProcessW(nullptr, c.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, cwd.c_str(), &si, &pi))
+    if (!CreateProcessW(nullptr, c.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, cwd.c_str(), &si, &pi))
         return false;
     if (!g_job) {
         g_job = CreateJobObjectW(nullptr, nullptr);
@@ -140,7 +140,7 @@ static bool spawn(const std::wstring& cmd, const std::wstring& cwd) {
         SetInformationJobObject(g_job, JobObjectExtendedLimitInformation, &li, sizeof li);
     }
     AssignProcessToJobObject(g_job, pi.hProcess);
-    ResumeThread(pi.hThread); CloseHandle(pi.hThread);
+    CloseHandle(pi.hThread);
     // a missing interpreter (e.g. the Store "python" stub) exits at once: try the next one
     if (WaitForSingleObject(pi.hProcess, 700) == WAIT_OBJECT_0) {
         DWORD code = 0; GetExitCodeProcess(pi.hProcess, &code); CloseHandle(pi.hProcess);

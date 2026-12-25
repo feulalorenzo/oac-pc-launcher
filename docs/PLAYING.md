@@ -31,6 +31,12 @@ These are 0.x versions, still being tried.
 2. Choose your APK, your OBB and the folder to install in, then press **Install**. Copying takes some minutes.
 3. Press **Play**. From then on, start the game from the desktop or the Start menu.
 
+**If the antivirus removes the game:** the program is new and not signed, and it translates the game's ARM code while it
+runs, so an antivirus can mistake it for something harmful. Do not turn the antivirus off. Open Windows Security > Virus &
+threat protection > Protection history and send the name of the threat written there to whoever gave you the installer:
+with that name the mistake can be reported to Microsoft. When it is solved open the installer again, with APK and OBB
+empty if the game's data are still there: it puts back only the program.
+
 **Update:** close the game, open the new installer, leave APK and OBB empty, keep the same folder and press Install.
 
 **Remove:** Settings > Apps > "Order & Chaos Online for PC".

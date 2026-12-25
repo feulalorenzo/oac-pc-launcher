@@ -14,7 +14,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = "Order and Chaos.app/"
 COMMON = {"README.txt", "gamedata/hosts.txt.example", "gamedata/server.txt"}
 KINDS = {       # name -> (files allowed, files required)
-    "OaC-Setup-windows-x64.exe": (COMMON | {"oac.exe", "SDL2.dll"}, {"oac.exe", "SDL2.dll", "gamedata/server.txt"}),
+    "OaC-Setup-windows-x64.exe": (COMMON | {"oac.exe", "SDL2.dll", "uninstall.exe"},
+                                  {"oac.exe", "SDL2.dll", "uninstall.exe", "gamedata/server.txt"}),
     "OaC-Setup-linux-x64.tar.gz": (COMMON | {"oac"}, {"oac", "gamedata/server.txt"}),
     "OaC-Mac.zip": ({APP + "Contents/" + f for f in ("Info.plist", "PkgInfo", "MacOS/oac", "Resources/server.txt",
                                                     "_CodeSignature/CodeResources")},
@@ -106,6 +107,8 @@ def check(path, version, words):
                 continue
             d = z.read(i)
             look(f"{name}, {i.filename}", d, words, bad)
+            if i.filename in ("oac.exe", "uninstall.exe") and version.encode("utf-16-le") not in d:
+                bad.add(f"{name}: {i.filename} is not version {version}")
             if i.filename.endswith("server.txt"):
                 lines = [ln.strip() for ln in d.decode("utf-8", "replace").splitlines()]
                 lines = [ln for ln in lines if ln and not ln.startswith("#")]

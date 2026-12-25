@@ -9,7 +9,9 @@
 
 namespace fs = std::filesystem;
 
-#ifndef __APPLE__
+// the Windows uninstaller is this file too, without the launcher's files: it only knows their names
+#if !defined(__APPLE__) && !defined(OAC_UNINSTALLER)
+#define OAC_HAS_PAYLOAD
 // payload.S: the launcher's files, as a zip
 extern "C" const unsigned char oac_payload[], oac_payload_end[];
 #endif
@@ -39,7 +41,14 @@ struct ZipReader {
     ZipReader(const void* p, size_t n) { ok = mz_zip_reader_init_mem(&z, p, n, 0); }
     ~ZipReader() { if (ok) mz_zip_reader_end(&z); }
 };
-#ifndef __APPLE__
+#ifdef OAC_UNINSTALLER
+static bool payload_names(std::vector<std::string>& out) {
+    out = {
+#include OAC_NAMES
+    };
+    return true;
+}
+#elif defined(OAC_HAS_PAYLOAD)
 static bool payload_names(std::vector<std::string>& out) {
     ZipReader r(oac_payload, oac_payload_end - oac_payload);
     if (!r.ok) return false;
@@ -80,7 +89,8 @@ bool is_installed(const std::string& dir) {
     if (dir.empty()) return false;
     std::error_code ec;
     fs::path d = P(dir), g = d / "gamedata";
-    return fs::exists(d / kGameExe, ec) && size_of(g / "main.obb") == kObbSize && size_of(g / "lib" / "libGame.so") == kLibSize
+    // (the program itself may be missing, for example removed by an antivirus: installing again puts it back)
+    return size_of(g / "main.obb") == kObbSize && size_of(g / "lib" / "libGame.so") == kLibSize
         && fs::exists(g / "base.apk", ec);
 }
 
@@ -96,6 +106,12 @@ std::string target_dir(const std::string& chosen) {
 
 namespace {
 struct Failed { std::string why; };
+#ifdef _WIN32
+const char* const kBlocked = "The disk may be full, the folder protected, or the antivirus may have stopped it: see Windows Security > "
+                             "Virus & threat protection > Protection history, and tell the name written there to who gave you this installer.";
+#else
+[[maybe_unused]] const char* const kBlocked = "The disk may be full, or the folder protected.";
+#endif
 
 struct Installer {
     const InstallJob& job; const Progress& progress;
@@ -114,11 +130,11 @@ struct Installer {
         fs::rename(part, to, ec);
         if (ec) {
             std::error_code e2; fs::remove(part, e2);
-            throw Failed{"Could not write " + U(to) + ".\nIf the game is open, close it and try again."};
+            throw Failed{"Could not write " + U(to) + ".\nIf the game is open, close it and try again. " + kBlocked};
         }
     }
 
-#ifndef __APPLE__
+#ifdef OAC_HAS_PAYLOAD
     void payload() {
         ZipReader r(oac_payload, oac_payload_end - oac_payload);
         if (!r.ok) throw Failed{"The installer is damaged: download it again."};
@@ -126,18 +142,24 @@ struct Installer {
             mz_zip_archive_file_stat st;
             if (!mz_zip_reader_file_stat(&r.z, i, &st)) throw Failed{"The installer is damaged: download it again."};
             if (st.m_is_directory) continue;
-            step("Copying the program", 0.01);
+            step("Copying the program", 0.99);
             put(dir / fs::u8path(st.m_filename),
                 [&](const std::string& p) { return (bool)mz_zip_reader_extract_to_file(&r.z, i, p.c_str(), 0); },
-                "Could not write in " + job.dir + ".\nThe disk may be full, or the folder protected.");
+                "Could not write " + std::string(st.m_filename) + " in " + job.dir + ".\n" + kBlocked);
         }
 #ifndef _WIN32
         std::error_code ec;
         fs::permissions(dir / kGameExe, fs::perms(0755), ec);
 #endif
+#ifndef _WIN32                                              // (there the uninstaller is one of the files above)
         put(dir / kUninstaller, [&](const std::string& p) {
             std::error_code e; return fs::copy_file(P(job.self), P(p), fs::copy_options::overwrite_existing, e) && !e; },
             "Could not write the uninstaller in " + job.dir + ".");
+#endif
+        // an antivirus acts when the finished file is opened: never say "Done" without the program
+        FILE* f = open_file(dir / kGameExe, false);
+        if (!f) throw Failed{"The program " + std::string(kGameExe) + " was copied, but it cannot be opened.\n" + kBlocked};
+        fclose(f);
     }
 #else
     void payload() {}
@@ -223,9 +245,10 @@ struct Installer {
             // an OBB already there is replaced only when the new one is complete
             if (!ec && sp.available < kObbSize + (200u << 20)) throw Failed{"There is not enough space on this disk: 2.2 GB are needed."};
         }
-        payload();
+        // the game's data first: if the program is then blocked, the data stay and the next attempt takes a moment
         if (!job.apk.empty()) apk();
         if (!job.obb.empty()) obb();
+        payload();
         progress("Done", 1.0);
     }
 };
@@ -247,11 +270,11 @@ std::string install(const InstallJob& job, const Progress& progress) {
         Installer{job, progress, P(job.dir), P(job.dir) / "gamedata"}.run();
     } catch (const Failed& f) {
         std::string kept;
-        if (!there) uninstall(job.dir, kept);
+        if (!is_installed(job.dir)) uninstall(job.dir, kept);
         return f.why;
     } catch (const std::exception& e) {
         std::string kept;
-        if (!there) uninstall(job.dir, kept);
+        if (!is_installed(job.dir)) uninstall(job.dir, kept);
         return std::string("Unexpected error: ") + e.what();
     }
     return {};

@@ -1,0 +1,27 @@
+// Who this program is, in Properties > Details and for the antivirus programs. Filled in by CMake.
+1 24 "@RC_MANIFEST@"
+1 VERSIONINFO
+FILEVERSION @RC_NUMBERS@,0
+PRODUCTVERSION @RC_NUMBERS@,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "oac-pc-launcher (open source, not affiliated with Gameloft)"
+      VALUE "FileDescription", "@RC_DESCRIPTION@"
+      VALUE "FileVersion", "@OAC_VERSION@"
+      VALUE "InternalName", "@RC_FILE@"
+      VALUE "LegalCopyright", "GNU GPL v3, source: github.com/feulalorenzo/oac-pc-launcher"
+      VALUE "OriginalFilename", "@RC_FILE@"
+      VALUE "ProductName", "Order & Chaos Online for PC (unofficial launcher)"
+      VALUE "ProductVersion", "@OAC_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

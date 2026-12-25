@@ -1,4 +1,5 @@
-// Windows front end: one window with the two game files, the folder and the progress.
+// Windows front end: one window with the two game files, the folder and the progress. The uninstaller (uninstall.exe,
+// with OAC_UNINSTALLER) is this file too, with only the removal.
 #include "setup.h"
 #include <windows.h>
 #include <commctrl.h>
@@ -36,6 +37,7 @@ static std::wstring known_folder(REFKNOWNFOLDERID id) {
     if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_CREATE, nullptr, &p))) s = p;
     CoTaskMemFree(p); return s;
 }
+#ifndef OAC_UNINSTALLER
 static void shortcut(const std::wstring& at, const std::wstring& dir) {
     IShellLinkW* l = nullptr; IPersistFile* f = nullptr;
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void**)&l))) return;
@@ -46,18 +48,20 @@ static void shortcut(const std::wstring& at, const std::wstring& dir) {
     if (SUCCEEDED(l->QueryInterface(IID_IPersistFile, (void**)&f))) { f->Save(at.c_str(), TRUE); f->Release(); }
     l->Release();
 }
+#endif
 static std::vector<std::wstring> shortcuts() { return {known_folder(FOLDERID_Programs) + L"\\" + kShortcut, known_folder(FOLDERID_Desktop) + L"\\" + kShortcut}; }
 
 static std::wstring reg_dir() {
     wchar_t b[1024]; DWORD n = sizeof b;
     return RegGetValueW(HKEY_CURRENT_USER, kRegKey, L"InstallLocation", RRF_RT_REG_SZ, nullptr, b, &n) == ERROR_SUCCESS ? b : L"";
 }
+#ifndef OAC_UNINSTALLER
 static void register_app(const std::wstring& dir, bool desktop) {
     HKEY k;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, kRegKey, 0, nullptr, 0, KEY_WRITE, nullptr, &k, nullptr) == ERROR_SUCCESS) {
         auto str = [&](const wchar_t* n, const std::wstring& v) { RegSetValueExW(k, n, 0, REG_SZ, (const BYTE*)v.c_str(), (DWORD)((v.size() + 1) * 2)); };
         auto num = [&](const wchar_t* n, DWORD v) { RegSetValueExW(k, n, 0, REG_DWORD, (const BYTE*)&v, sizeof v); };
-        str(L"DisplayName", W(kTitle)); str(L"DisplayVersion", L"" OAC_VERSION); str(L"InstallLocation", dir);
+        str(L"DisplayName", W(kTitle)); str(L"DisplayVersion", L"" OAC_VERSION); str(L"Publisher", L"oac-pc-launcher (unofficial)"); str(L"InstallLocation", dir);
         str(L"DisplayIcon", dir + L"\\" + W(kIcon));
         str(L"UninstallString", L"\"" + dir + L"\\" + W(kUninstaller) + L"\" --uninstall");
         num(L"NoModify", 1); num(L"NoRepair", 1); num(L"EstimatedSize", 1980000);
@@ -221,6 +225,9 @@ static int window() {
     return g_done ? 0 : 1;
 }
 
+#endif
+
+#ifdef OAC_UNINSTALLER
 // ------------------------------------------------------------- removal
 // A running program cannot delete itself: a copy in the temporary folder does the work.
 static int remove_app(const Args& a) {
@@ -253,6 +260,8 @@ static int remove_app(const Args& a) {
     return 0;
 }
 
+#endif
+
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int n = 0; wchar_t** v = CommandLineToArgvW(GetCommandLineW(), &n);
@@ -260,7 +269,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     Args a = parse_args(argv);
     wchar_t self[2048]; GetModuleFileNameW(nullptr, self, 2048);
     a.job.self = g_job.self = U(self);
-    if (a.uninstall) return remove_app(a);
+#ifdef OAC_UNINSTALLER
+    return remove_app(a);
+#else
+    if (a.uninstall) return 1;                              // (uninstall.exe does it)
     if (!a.quiet) return window();
     if (a.job.dir.empty()) a.job.dir = U(known_folder(FOLDERID_LocalAppData) + L"\\Programs\\" + W(kFolder));
     a.job.dir = target_dir(U(fs::absolute(W(a.job.dir)).wstring()));
@@ -268,4 +280,5 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (!err.empty()) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
     register_app(W(a.job.dir), true);
     return 0;
+#endif
 }
