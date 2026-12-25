@@ -72,14 +72,14 @@ def most_points(c, prof):
 
 
 def bag_count(c, entry):
-    return sum(it.get("count", 1) for it in items.bag(c) if it["entry"] == entry and it["slot"] in items.bag_range(c))
+    return sum(it.get("count", 1) for it in items.bag(c) if it["entry"] == entry and items.in_bag(c, it["slot"]))
 
 
 def take_count(s, entry, n):
     for it in list(items.bag(s.hero)):
         if n <= 0:
             break
-        if it["entry"] == entry and it["slot"] in items.bag_range(s.hero):
+        if it["entry"] == entry and items.in_bag(s.hero, it["slot"]):
             k = min(n, it.get("count", 1))
             items.take(s, it, k)
             n -= k

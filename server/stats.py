@@ -21,6 +21,7 @@ import struct
 
 import combat
 import equipment
+import gems
 
 N = 72
 PROBE = os.environ.get("OAC_TEST_STATS") == "probe"   # tests: value 100 + position, to map the UI
@@ -192,8 +193,7 @@ def flat(m, stat):
 
 def attributes(c):
     out = base(c)
-    for it in equipment.equipped(c):
-        r = equipment.row(it)
+    for r in [equipment.row(it) for it in equipment.equipped(c)] + gems.rows(c):
         if r is None or not isinstance(r[27], int):
             continue
         for i in range(min(r[27], 10)):

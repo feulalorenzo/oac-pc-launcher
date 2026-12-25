@@ -136,7 +136,7 @@ class Mail:
         d += pstr(m["from_name"]) + pstr(m["title"]) + pstr(m["body"])
         d += struct.pack("<6I", len(m["items"]), left, 0, m["money"], 0, 0) + bytes(80)
         for i, it in enumerate(m["items"]):
-            fake = {"id": GUID_BASE + m["id"] * 8 + i, "entry": it["entry"], "count": it.get("count", 1)}
+            fake = {**it, "id": GUID_BASE + m["id"] * 8 + i}
             d += struct.pack("<IQ", 1, items.guid(fake)) + items.data(fake)
         self.s.send(OP_S, d)
 
@@ -211,7 +211,7 @@ class Mail:
         bag = items.bag(c)
         picked = []
         for sl in slots:
-            it = next((x for x in bag if x["slot"] == sl and sl in items.bag_range(c)), None)
+            it = next((x for x in bag if x["slot"] == sl and items.in_bag(c, sl)), None)
             if it is None:
                 return self.fail(2, "Attachment not found in the bag.")
             if items.bound(it) and target.get("account") != c.get("account"):
@@ -237,7 +237,7 @@ class Mail:
         it = m["items"][i]
         n = it.get("count", 1)
         plain = not set(it) - {"entry", "count"}
-        if not items.free_slots(self.s.hero) and not (plain and items.stack_room(self.s.hero, it["entry"]) >= n):
+        if not items.free_slots(self.s.hero, it["entry"]) and not (plain and items.stack_room(self.s.hero, it["entry"]) >= n):
             return self.s.send(OP_S, struct.pack("<II", 5, BAG_FULL))
         items.give(self.s, it["entry"], n) if plain else items.receive(self.s, it)
 

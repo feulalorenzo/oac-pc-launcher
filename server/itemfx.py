@@ -846,7 +846,7 @@ def play(fight, spell, on, depth=0):
     made = [(e, touched(fight, e, on)) for e in es if e[6] != 1 and e[7] == 20 and e[11] in items.ITEMS]
     for e, who in made:
         for f in who:
-            if items.free_slots(f.hero) * (items.ITEMS[e[11]][items.C_STACK] or 1) \
+            if items.free_slots(f.hero, e[11]) * (items.ITEMS[e[11]][items.C_STACK] or 1) \
                     + items.stack_room(f.hero, e[11]) < e[9]:
                 say(s, "Your bag is full." if f is fight else f"{f.hero['name']}'s bag is full.")
                 return False

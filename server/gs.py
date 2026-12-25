@@ -40,6 +40,7 @@ import loot
 import equipment
 import duel
 import friends
+import gems
 import guard
 import group
 import guild
@@ -505,6 +506,7 @@ def on_load_map_finish(s, p):
     log(f"GS map loaded, sending the hero {c['name']!r}")
     s.landed = time.monotonic()
     # 0x94 (libGame 0x5546d0): u64 id + object data; for the hero the client uses the object created with 0x44
+    items.settle(c)
     s.send(0x94, struct.pack("<Q", guid(c)) + hero_data(c))
     items.send_bag(s, c)
     s.send(0x246, skills.spell_init(c))
@@ -1032,7 +1034,7 @@ def on_discard(s, p):
         return
     item, slot, n = struct.unpack_from("<QII", p)
     it = next((x for x in items.bag(s.hero) if items.guid(x) == item and x["slot"] == slot), None)
-    if it is None or not n or slot not in items.bag_range(s.hero):
+    if it is None or not n or not items.in_bag(s.hero, slot):
         log(f"GS discard: no item {item:#x} at {slot}")
         return
     log(f"GS discarded: {items.name(it['entry'])} x{min(n, it.get('count', 1))}")
@@ -1066,7 +1068,7 @@ for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4)
                          (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS,
                          *arena.HANDLERS, *duel.HANDLERS, *battlefield.HANDLERS, *league.HANDLERS,
                          *tournament.HANDLERS, *daily.HANDLERS, *guildspells.HANDLERS, *guildrivals.HANDLERS,
-                         *achievements.HANDLERS, *report.HANDLERS):
+                         *achievements.HANDLERS, *report.HANDLERS, *gems.HANDLERS):
     handler(_op)(in_world(_fn, _least))
 
 

@@ -402,9 +402,7 @@ class Quests:
         if choices and (choice is None or not 0 <= choice < len(choices)):
             log(f"GS quest {q}: no reward chosen ({choice}), the first one")
             choice = 0
-        need = len(fixed_items(q)) + (1 if choices else 0)
-        free = sum(1 for i in items.bag_range(self.hero) if i not in {it["slot"] for it in items.bag(self.hero)})
-        if need > free:
+        if not items.fits(self.hero, [e for e, _ in fixed_items(q) + ([choices[choice]] if choices else [])]):
             log(f"GS quest {q}: bag full")
             return
         for o in objectives(q):
@@ -443,7 +441,7 @@ class Quests:
         self.sync_objects()
 
     def take_items(self, entry, n):
-        for it in [x for x in items.bag(self.hero) if x["entry"] == entry and x["slot"] in items.bag_range(self.hero)]:
+        for it in [x for x in items.bag(self.hero) if x["entry"] == entry and items.in_bag(self.hero, x["slot"])]:
             if n <= 0:
                 break
             k = min(n, it.get("count", 1))

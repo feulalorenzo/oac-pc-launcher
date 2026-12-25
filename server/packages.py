@@ -75,7 +75,7 @@ def open_box(s, it):
         log(f"GS {name}: its contents are not known")
         itemfx.say(s, f"{name}: what was inside is no longer known, it stays in your bag.")
         return
-    if sum(cells(c, e, most) for e, _, most in inside) > items.free_slots(c):
+    if not items.fits(c, [e for e, _, most in inside for _ in range(cells(c, e, most))]):
         itemfx.say(s, "Your bag is full.")
         return
     items.take(s, it, 1)

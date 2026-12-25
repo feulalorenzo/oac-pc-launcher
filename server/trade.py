@@ -63,7 +63,7 @@ class Trade:
 
     def goods(self, s):
         """[(place, item)] of the offer of `s`, None if something is no longer in the bag."""
-        have = {it["id"]: it for it in items.bag(s.hero) if it["slot"] in items.bag_range(s.hero)}
+        have = {it["id"]: it for it in items.bag(s.hero) if items.in_bag(s.hero, it["slot"])}
         out = []
         for place, (iid, count) in self.sides[s][1].items():
             it = have.get(iid)
@@ -78,7 +78,7 @@ class Trade:
         places, used = {}, set()
         for place, slot in enumerate(slots):
             it = next((x for x in items.bag(s.hero) if x["slot"] == slot), None) if slot != EMPTY else None
-            if it is None or slot not in items.bag_range(s.hero) or it["id"] in used or items.bound(it):
+            if it is None or not items.in_bag(s.hero, slot) or it["id"] in used or items.bound(it):
                 continue
             used.add(it["id"])
             places[place] = (it["id"], it.get("count", 1))
@@ -103,7 +103,7 @@ class Trade:
             log("trade: failed")
             return self.end(FAILED, struct.pack("<I", 0))
         for s, out, come in ((a, ga, gb), (b, gb, ga)):
-            if items.free_slots(s.hero) + len(out) < len(come):
+            if not items.fits(s.hero, [it["entry"] for _, it in come], [it["entry"] for _, it in out]):
                 log(f"trade: the bag of {s.hero['name']} is full")
                 return self.end(FAILED, struct.pack("<I", BAG_FULL))
         ga, gb = [dict(it) for _, it in ga], [dict(it) for _, it in gb]

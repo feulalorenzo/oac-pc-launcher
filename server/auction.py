@@ -231,7 +231,7 @@ def answer(s, op, result, text=None):
 def on_sell(s, p):
     guid, _, bid, buyout, seconds = struct.unpack_from("<Q4I", p)
     c = s.hero
-    it = next((x for x in items.bag(c) if items.guid(x) == guid and x["slot"] in items.bag_range(c)), None)
+    it = next((x for x in items.bag(c) if items.guid(x) == guid and items.in_bag(c, x["slot"])), None)
     if it is None or seconds not in HOURS or not 0 < bid <= MAX_PRICE or buyout > MAX_PRICE \
             or (buyout and buyout <= bid):
         return answer(s, 0x80d, STALE, "This item cannot be auctioned like this.")

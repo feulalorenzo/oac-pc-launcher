@@ -118,7 +118,7 @@ class Merchant:
     def on_sell(self, npc, pos, item_id):
         c = self.s.hero
         it = next((x for x in items.bag(c) if items.guid(x) == item_id), None)
-        if it is None or it["slot"] not in items.bag_range(c):
+        if it is None or not items.in_bag(c, it["slot"]):
             log(f"GS sell: item {item_id:#x} (position {pos}) not in the bag")
             self.s.send(SELL_RESULT, struct.pack("<IB", FAIL, 0))
             return

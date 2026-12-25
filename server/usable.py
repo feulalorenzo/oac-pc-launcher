@@ -380,9 +380,8 @@ class Usable:
             itemfx.say(s, "You still need: " + ", ".join(f"{items.name(e)} x{n}" for e, n in missing) + ".")
             return False
         got = [(e, n) for e, n, chance in products if random.randrange(10000) < (chance or 10000)]
-        used_cells = {x["slot"] for x in c.get("bag", [])}
-        free = sum(1 for i in items.bag_range(c) if i not in used_cells)
-        if free + (not materials and it.get("count", 1) == 1) < len(got):
+        leaving = [it["entry"]] if not materials and it.get("count", 1) == 1 else []
+        if not items.fits(c, [e for e, _ in got], leaving):
             log(f"GS   {len(got)} free bag cells needed")
             itemfx.say(s, "Your bag is full.")
             return False

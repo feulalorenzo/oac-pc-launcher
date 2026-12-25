@@ -16,6 +16,7 @@ items.tbl: 1 class (2 weapon, 4 armour), 11 slot type, 13 classes allowed (bit 1
 """
 import struct
 
+import gems
 import items
 import storage
 import tables
@@ -126,8 +127,9 @@ def attribute(r, kind):
 
 
 def armor(c):
-    """Armor of the worn items, with their "Increase Armor Value by"."""
-    return sum(int(r[54]) + attribute(r, ARMOR_VALUE) for r in map(row, equipped(c)) if r is not None)
+    """Armor of the worn items, with their "Increase Armor Value by" and the one of gems and Manaprisms."""
+    return sum(int(r[54]) + attribute(r, ARMOR_VALUE) for r in map(row, equipped(c)) if r is not None) \
+        + sum(attribute(r, ARMOR_VALUE) for r in gems.rows(c))
 
 
 def shield(c):
@@ -138,7 +140,7 @@ def shield(c):
 
 
 # item_set.tbl: col 1..19 = the spell of 2, 3 .. 20 pieces worn, col 20 name, col 21..40 the pieces.
-# items col 58 = the spell of a worn item when col 59 = 2 ("Gear Mastery: ...")
+# items col 58 = the spell of a worn item when col 59 = 2 ("Gear Mastery: ..."), col 64 and 65 a second one (Legendary gems)
 SETS = [(frozenset(e for e in r[21:41] if e), [(i + 1, r[i]) for i in range(1, 20) if r[i]])
         for r in tables.load("item_set")[1]]
 SETS_OF = {}
@@ -149,11 +151,11 @@ WHEN_WORN = 2
 
 
 def spells_worn(c):
-    """The spells that the worn items and the sets they make give. The same item spell counts once ("If you
+    """The spells that the worn items, their gems and the sets they make give. The same item spell counts once ("If you
     equip more than one weapon or shield that provides more XP, only one will have this effect")."""
     worn = {it["entry"] for it in equipped(c)}
     rows = [items.ITEMS[e] for e in sorted(worn) if e in items.ITEMS]
-    out = list(dict.fromkeys(r[58] for r in rows if r[59] == WHEN_WORN and r[58]))
+    out = list(dict.fromkeys(r[i] for r in rows + gems.rows(c) for i in (58, 64) if r[i + 1] == WHEN_WORN and r[i]))
     sets = {id(s): s for e in sorted(worn) for s in SETS_OF.get(e, ())}
     for pieces, bonuses in sets.values():
         n = len(pieces & worn)
@@ -176,6 +178,12 @@ class Equipment:
         self.s.send(0x312, struct.pack("<QII", items.guid(it), it["slot"], slot))
         it["slot"] = slot
 
+    def belongs(self, it, slot):
+        """Gems and Manaprisms stay in their bags and storage boxes, the other items out of them."""
+        c, now = self.hero, items.container(self.hero, it["slot"])
+        kind = items.kind_of(it["entry"])
+        return slot in items.bag_range(c, kind) or slot in items.box_range(c, kind) or (now is not None and slot in now)
+
     def on_equip(self, src, item_id, flag, target):
         c = self.hero
         it = next((x for x in items.carried(c) if items.guid(x) == item_id), None)
@@ -184,6 +192,8 @@ class Equipment:
             return
         if src in EQUIP_SLOTS:          # worn: take it off
             dst = items.free_slot(c)
+        elif src in items.WORN_PRISMS or target in items.WORN_PRISMS:
+            return gems.on_prism(self.s, it, target)
         else:
             dst = target if target in EQUIP_SLOTS else slot_for(c, it)
         if dst is None:
@@ -205,11 +215,13 @@ class Equipment:
         if it is None or it["slot"] != src:
             log(f"GS move: item {item_id:#x} not at {src}")
             return
-        if src >= items.BOX_FIRST and not storage.at_box(self.s):
+        if src in items.WORN_PRISMS:
+            return                          # only from the Manaprism window (gems.on_prism)
+        if items.in_box(c, src) and not storage.at_box(self.s):
             log("GS move: the storage box is far")
             return
         if dst == ANY_BAG_SLOT:
-            dst = free if free != ANY_BAG_SLOT else items.free_slot(c)
+            dst = free if free != ANY_BAG_SLOT else items.free_slot(c, it["entry"])
             if dst is None or dst == ANY_BAG_SLOT:
                 log(f"GS take off {items.name(it['entry'])}: bag full")
                 return
@@ -218,12 +230,20 @@ class Equipment:
             if err:
                 log(f"GS equip {items.name(it['entry'])}: {err}")
                 return
-        elif dst not in items.bag_range(c) and not (dst in items.box_range(c) and storage.at_box(self.s)):
+        elif not (items.in_bag(c, dst) or (items.in_box(c, dst) and storage.at_box(self.s))) \
+                or not self.belongs(it, dst):
             log(f"GS move {items.name(it['entry'])}: bad position {dst}")
             return
         other = at(c, dst)
         if other is not None and src in EQUIP_SLOTS and why_not(c, other, src):
             log(f"GS move: {items.name(other['entry'])} cannot go to {src}")
+            return
+        if other is not None and src not in EQUIP_SLOTS and not self.belongs(other, src):
+            log(f"GS move: {items.name(other['entry'])} cannot go to {src}")
+            return
+        if dst in EQUIP_SLOTS and gems.twice(c, it, dst):
+            log(f"GS equip {items.name(it['entry'])}: its Unique Equipped gem is already worn")
+            self.s.send(0x31a, struct.pack("<I", gems.ALREADY_WORN))
             return
         self.s.send(0x312, struct.pack("<QII", items.guid(it), src, dst))
         it["slot"] = dst

@@ -18,7 +18,7 @@ gets that day's bonus at the next login and at the end misses the last one; acti
 what is not collected is lost at the reset, 3:00 GMT (the quiz of String_Menu 9064).
 Our guess: the calendar too belongs to the account.
 Not here: the Royal bonuses (Royal 4 or higher: this server has no Royal levels) and the activities whose feature
-does not exist yet (Dungeon Finder, combining gems and Manaprisms, feeding a Protector).
+does not exist yet (Dungeon Finder, feeding a Protector).
 """
 import asyncio
 import datetime
@@ -37,6 +37,7 @@ FILE = SaveFile("daily.json", dict)         # account -> {"bonus": ..., "activit
 MIN_LEVEL, DAYS = 3, 30
 SETS = [r for r in tables.load("new_daily_bonus")[1] if r[1] == 1]
 QUEST, ARENA, BATTLEFIELD, LOTTERY, LEGEND, NORMAL, WORLD_BOSS = 1, 4, 5, 6, 7, 8, 9        # daily_activity col 3
+GEMS, PRISMS = 3, 10                        # combining them (gems.py)
 ACTIVITIES = [(r[0], r[3], r[4], r[5]) for r in tables.load("daily_activity")[1]]       # id, type, target, points
 REWARDS = [tuple(r) for r in tables.load("daily_activity_reward")[1]][:6]   # id, points, item, amount, kind
 ITEM, COPPER, RUNES, END = 0, 1, 2, 100
