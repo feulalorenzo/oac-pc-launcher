@@ -835,7 +835,7 @@ class Act:
         f, foe = hero_of(u), hero_of(u) is None or hasattr(u, "f")
         es = [self.final(e, u) for e in es]
         if foe and f is not None:                    # a rival: pvp.py has the rules for stuns and slows
-            if pvp.spared(self.f, u):
+            if pvp.spared(self.f, u) or pvp.target(self.f.s, u.guid) is None:      # or the blow ended the duel
                 return
             stun = next((e for e in es if e[7] in STUNS + (CHARM,)), None)
             slow = next((e for e in es if e[7] in (SLOW, CHILL)), None)
@@ -1156,6 +1156,16 @@ def changed(u, a):
     if kinds & {STEALTH, VANISH, FEIGN} and hidden(f):
         for t in list(f.aggro.values()):         # the monsters lose the hero
             t.cancel()
+        import players
+        for s in players.seen_by(f.s):           # and so do the players that were hitting it
+            x = s.combat
+            if x is not None and x.target == f.hero_guid() and x.task is not None and not x.task.done():
+                x.stop_auto()
+    if kinds & {STEALTH, VANISH}:                # out of the rivals' sight, or in it again
+        import players
+        if hidden(f) and f.task is not None and not f.task.done():
+            f.stop_auto()                        # its own next blow would give it away
+        players.update(f.s)
     if a in held(f).values() and kinds & set(STUNS):
         f.interrupt("it cannot act")
         f.stunned_until = max(f.stunned_until, a.end)

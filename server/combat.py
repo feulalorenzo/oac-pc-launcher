@@ -131,6 +131,7 @@ def death_cost(level):
 REGEN_S, REGEN_PCT, PEACE_S = 3.0, 0.05, 6.0   # out of combat for PEACE_S: +5% life every 3 s
 PACK_RANGE = 10.0                                 # mates of a pack this near fight together (our guess)
 REACH = MELEE_RANGE                               # a monster hits from here, otherwise it comes nearer (chase.py)
+UNIT_DIED = 0x507
 UNIT_REVIVE = 0x92   # S->C u64 unit -> unit vfunc +0x298 (next to status +0x2c0): guess for 1.3 0x105
 
 
@@ -411,7 +412,13 @@ class Combat:
             import loot
             loot.give_money(self.s, -lost)
             log(f"GS death: {lost} copper lost")
+        self.say_died(killer.guid if killer else 0, lost)
         self.fall()
+
+    def say_died(self, killer, lost=0, slain=False):
+        """S->C 0x507 (0x55e60c): u64 unit, 3 float position, u64 killer, u32 money lost, u8, u8 (both 1: "SLAIN!" for the
+        killer, "BEATEN" for the unit), u32 s. The "You are dead!" window has the killer's name and the money from here."""
+        self.s.send(UNIT_DIED, struct.pack("<Q3fQIBBI", self.hero_guid(), *self.hero["pos"], killer, lost, slain, slain, 0))
 
     def fall(self):
         """The hero is on the ground: its attack and the monsters' ones stop."""
@@ -508,7 +515,7 @@ class Combat:
     # ------------------------------------------------------------------ automatic attack
     def start_auto(self, guid):
         cr = self.creature(guid)
-        if cr is None or cr.hp <= 0 or self.dead:
+        if cr is None or cr.hp <= 0 or self.dead or isinstance(cr, pvp.Rival) and classfx.hidden(cr.f):
             return
         self.target = guid
         self.s.send(0x13a, struct.pack("<QQ", self.hero_guid(), guid))

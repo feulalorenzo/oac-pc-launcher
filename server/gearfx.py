@@ -252,13 +252,16 @@ def reset(fight, spell):
 
 
 def vanish(fight, spell, secs):
+    import players
     fight.unseen_until = time.monotonic() + secs
     fight.auras.show(fight.hero_guid(), spell, secs * 1000)
+    players.update(fight.s)
     log(f"GS   {fight.hero['name']} is invisible for {secs:.0f} s")
 
     async def back():
-        await asyncio.sleep(secs)
+        await asyncio.sleep(secs + 0.05)
         fight.auras.hide(fight.hero_guid(), spell)
+        players.update(fight.s)
     fight.auras.spawn(back())
 
 

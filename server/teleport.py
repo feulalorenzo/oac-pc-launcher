@@ -120,7 +120,7 @@ def break_away(s):
     if f.dead:                  # as "Revive from cemetery", for who has no window to tap (our choice)
         gs.on_revive_cemetery(s, b"")
         return
-    if f.aggro or time.monotonic() - f.last_hit < combat.PEACE_S or duel.opponent(s) is not None:
+    if f.aggro or time.monotonic() - f.last_hit < combat.PEACE_S or duel.of(s) is not None and duel.of(s).accepted:
         s.send(0x834, struct.pack("<III", IN_COMBAT, ALERT, 4000), relay=False)
         return
     left = c.get("break_away", 0) + BREAK_AWAY_S - time.time()

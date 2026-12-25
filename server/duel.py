@@ -86,6 +86,7 @@ class Duel:
         self.tell(CANCELED)
 
     def finish(self, loser):
+        import classfx
         import gs
         import players
         winner = self.other(loser)
@@ -96,11 +97,18 @@ class Duel:
         for s in self.both():
             f = gs.fight(s)
             f.stop_auto()
-            f.auras.free()
+            players.update(s)
+            classfx.free(f)             # what the opponent left on it: stuns, slows, damage over time
         text = pstr(winner.hero["name"]) + pstr(loser.hero["name"])
         for s in {*self.both(), *players.seen_by(winner), *players.seen_by(loser)}:
             s.send(WON, text, relay=False)
         log(f"duel: {winner.hero['name']} defeats {loser.hero['name']}")
+
+
+def flagged(s):
+    """0x9e: this hero is a duelist."""
+    import combat
+    return combat.value_update(s.hero_guid, {FLAGS: DUELIST})
 
 
 def of(s):

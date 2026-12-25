@@ -10,6 +10,7 @@ Everything else the others must see (hits, casts, life, look, mount...) is alrea
 does it: relay() looks at each packet a session sends to its own client and passes a copy to the players
 who have the same unit in sight. Private fields of 0x9e (money, experience...) are left out.
 """
+import asyncio
 import struct
 import time
 
@@ -24,8 +25,10 @@ CREATE, OUT_OF_SIGHT, REMOVE, STATUS, VALUES = 0x94, 0x9c, 0x9d, 0x93, 0x9e
 AURA_ADD, AURA_REMOVE = 0x2b6, 0x2b8
 MOVES = (0x223, 0x224, 0x226, 0x227, 0x228, 0x229, 0x22a, 0x22b, 0x22c)
 MOVE_LEN, STOP_LEN = 45, 29
-# unit first: revive, life, fields, hits, casts, auras, transformation, look, mounts
-UNIT_FIRST = {0x92, STATUS, VALUES, 0x13a, 0x13d, 0x13e, 0x24a, 0x24b, 0x24d, 0x252, AURA_ADD, 0x2ba, 0x315,
+STOPPED, CAST_START, CAST_GO, CAST_STOP = 0x224, 0x24a, 0x24b, 0x24d
+CAST_REST_S = 0.8               # after a spell with a casting time: the gesture is over
+# unit first: revive, death, life, fields, hits, casts, auras, transformation, look, mounts
+UNIT_FIRST = {0x92, 0x507, STATUS, VALUES, 0x13a, 0x13d, 0x13e, 0x24a, 0x24b, 0x24d, 0x252, AURA_ADD, 0x2ba, 0x315,
               0x900, 0x901, 0x89d}
 SHOUT = 0x421                   # of a boss; the players' chat has its own rules (chat.py)
 RELAYED = UNIT_FIRST | {AURA_REMOVE, REMOVE, 0x96, SHOUT}
@@ -54,6 +57,15 @@ def _far(a, b, limit):
     return a.hero.get("map", 1) != b.hero.get("map", 1) or (p[0] - q[0]) ** 2 + (p[2] - q[2]) ** 2 > limit ** 2
 
 
+def veiled(to, s):
+    """Is `s` invisible to `to`? To its rivals only; the client draws no invisible heroes, so they lose it from sight."""
+    import classfx
+    import gearfx
+    import gs
+    f = gs.fight(s)
+    return (gearfx.unseen(f) or bool(classfx.effects_on(f, classfx.STEALTH, classfx.VANISH))) and pvp.of(s) in pvp.enemies(to)
+
+
 # ---------------------------------------------------------------------- appearing and disappearing
 def show(to, s):
     """`s` appears on the screen of `to`, with what it has on: mount, buffs, pet."""
@@ -72,6 +84,8 @@ def show(to, s):
     pet = getattr(getattr(s, "pets", None), "cr", None)
     if pet is not None:
         to.send(CREATE, struct.pack("<Q", pet.guid) + pet.data(), quiet=True, relay=False)
+    if duel.opponent(to) is s:                  # it was invisible: still the one to fight
+        to.send(VALUES, duel.flagged(s), quiet=True, relay=False)
     if not BRIEF:
         log(f"players: {to.hero['name']} sees {s.hero['name']}")
 
@@ -92,13 +106,12 @@ def update(s):
     if not in_world(s):
         return
     for x in others(s):
-        known = s.hero_guid in x.players
-        if known and _far(s, x, LOSE):
-            hide(x, s)
-            hide(s, x)
-        elif not known and not _far(s, x, SEE):
-            show(x, s)
-            show(s, x)
+        for to, who in ((x, s), (s, x)):
+            known = who.hero_guid in to.players
+            if known and (_far(s, x, LOSE) or veiled(to, who)):
+                hide(to, who)
+            elif not known and not _far(s, x, SEE) and not veiled(to, who):
+                show(to, who)
 
 
 def enter(s):
@@ -126,8 +139,32 @@ def on_move(s, op, p):
         return
     if struct.unpack_from("<Q", p)[0] != s.hero_guid:
         return
+    s.walking = op != STOPPED
     for x in seen_by(s):
         x.send(op, p, quiet=True, relay=False)
+
+
+def at_rest(s, spell):
+    """The client leaves another player in the gesture of a spell that had a casting time, until its next step: a
+    packet of a hero that stands still ends it, if the place is not the one it knows already: 1 cm is enough."""
+    if not in_world(s) or s.casts != (spell, False) or getattr(s, "walking", False):
+        return
+    x, y, z = s.hero["pos"]
+    p = struct.pack("<Q4fIB", s.hero_guid, x + 0.01, y, z, s.hero.get("facing", 0.0), 0, 0)
+    for x in seen_by(s):
+        x.send(STOPPED, p, quiet=True, relay=False)
+
+
+def on_gesture(s, op, p):
+    """Follows the spells of a hero: s.casts = (spell, is its bar running)."""
+    spell = struct.unpack_from("<I", p, 8)[0]
+    if op == CAST_START:
+        s.casts = (spell, True)
+    elif op == CAST_GO and getattr(s, "casts", None) == (spell, True):
+        s.casts = (spell, False)
+        asyncio.get_running_loop().call_later(CAST_REST_S, at_rest, s, spell)
+    else:
+        s.casts = None
 
 
 # ---------------------------------------------------------------------- what a player does, for the others
@@ -154,6 +191,8 @@ def relay(s, op, p):
     if kind == PLAYER_TYPE:
         if unit != s.hero_guid or op in (REMOVE, 0x96, SHOUT):
             return
+        if op in (CAST_START, CAST_GO, CAST_STOP):
+            on_gesture(s, op, p)
         if op == VALUES:
             p = public_values(p)
             if p is None:

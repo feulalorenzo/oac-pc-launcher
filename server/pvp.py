@@ -85,7 +85,8 @@ def enemies(s):
     if m is None:                       # in the open: the members of the Rival Guild
         import players
         foe = duel.opponent(s)
-        return [of(x) for x in players.seen_by(s) if x is foe or guildrivals.at_war(s, x)]
+        near = {*players.seen_by(s), *getattr(s, "players", {}).values()}         # one may be invisible to the other
+        return [of(x) for x in near if players.in_world(x) and (x is foe or guildrivals.at_war(s, x))]
     if not m.fighting or not m.playing(s):
         return []
     return [of(x) for x in m.sessions(1 - m.team(s)) if m.playing(x)]
@@ -166,6 +167,7 @@ def hit(attacker, rival, dmg, crit, magic, blocked=0, dot=False):
     elif v.dead:
         guildrivals.on_kill(attacker.s, v.s)
         achievements.on_player_killed(attacker.s, v.s)
+        v.say_died(attacker.hero_guid(), slain=True)
         v.fall()
         if attacker.target == rival.guid:
             attacker.stop_auto()
