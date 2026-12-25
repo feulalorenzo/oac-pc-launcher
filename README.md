@@ -35,6 +35,23 @@ Every step, the warnings of Windows and macOS, controls and problems: **[docs/PL
 
 These are 0.x versions, still being tried.
 
+## How you can help
+
+**The help I would like most is that you [open an issue](https://github.com/feulalorenzo/oac-pc-launcher/issues) when something does not work.** The game
+is large and I cannot test all of it by myself: your reports tell me what to fix. A small bug is worth an issue too.
+If there is already one about it, add what you saw there.
+
+Please write:
+
+- the version of the launcher (or the commit, if you built it yourself);
+- your operating system and its version;
+- what you were doing: the place, the quest, the spell or the window, and the steps to make it happen again;
+- what happened, and what you expected instead.
+
+A screenshot and the log help a lot: [docs/PLAYING.md](docs/PLAYING.md#if-something-goes-wrong) says where the log is.
+Issues are public, so do not attach game files (APK, OBB, `libGame.so`, anything taken from them), passwords or
+other personal data, and read a log before you attach it.
+
 ## Host a server
 
 To have your own world on a Linux machine that is always on (install, start, update, logs, backups):

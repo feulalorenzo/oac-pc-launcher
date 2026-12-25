@@ -123,14 +123,16 @@ change that: while you hold W the pointer may not move or click. There are three
 | "Could not write..." while updating | Close the game and try again. |
 | It does not start on Linux | Start `./oac` from a terminal in the game's folder and read what it prints. |
 
-When you report a problem, say which system and which version, and add the log:
+If something does not work, please [open an issue](https://github.com/feulalorenzo/oac-pc-launcher/issues): it is how I
+find out what to fix. Say which version and which system you have, what you were doing and what happened, and add the log:
 
 - Windows: open a Command Prompt in the game's folder and run `set OAC_VERBOSE=1`, then `oac.exe`. The log is `oac.log`,
   in the same folder.
 - Linux: `OAC_VERBOSE=1 ./oac 2> oac.log` in the game's folder.
 - Mac: `~/Library/Logs/Order and Chaos.log`.
 
-Read a log before you publish it: it can hold the name of your user folder and the server's address.
+Issues are public. Read a log before you attach it: it can hold the name of your user folder, the server's address and
+what you typed in the game, such as your account name. Do not attach game files, passwords or other personal data.
 
 ## Another server
 
