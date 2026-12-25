@@ -11,6 +11,9 @@ import tables
 AUTO_ATTACK = 5      # "Auto Attack(P)"
 SWITCH_TARGET = 4    # "Swich Target(P)"
 BASE_SPELLS = [AUTO_ATTACK, SWITCH_TARGET]
+# The touch on the ground objects of the quests: gather, mine, chest and those of single quests. The client casts only
+# what the hero knows, without them a tap on the object does nothing. Those of an item (a key) need no knowing.
+TOUCH_SPELLS = [1, 2, 3, 2228, 12582, 15011, 15439, 16492, 16583, 18354, 19165]
 
 SPELLS = {r[0]: r for r in tables.load("spell_new")[1]}
 _CLASS = {r[0]: r for r in tables.load("character_class")[1]}
@@ -34,7 +37,8 @@ def known(c):
     """For now only the abilities of the bar: with the whole set (passives like "Warrior" or "Berserk(M)")
     the hero's model disappears."""
     import talents
-    out = BASE_SPELLS + [s for s in bar(c) if s and s not in BASE_SPELLS]
+    out = BASE_SPELLS + TOUCH_SPELLS
+    out += [s for s in bar(c) if s and s not in out]
     import mounts
     out += [s for s in mounts.learned(c) if s not in out]          # mounts, permits
     import pets

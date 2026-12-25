@@ -13,6 +13,10 @@ Where they stand is worked out from the client's own data, never written there a
   wiki puts the last of the 14 waves);
 - Hathraad and Kermode: at two of the other three points of the waves; which one was whose is a guess. The waves
   themselves (an altar called them in) are not here.
+- the seven of the Seven Pagoda: each floor has a hidden creature (5873) in the middle; the bosses follow each other in
+  creature_proto, that they follow each other on the floors in the same order is our estimate. Normal mode has only
+  two of them in the tables;
+- Wu Kong: his room is certain (teleport "teleport_to_monkey"), the point is that of a sound of the room.
 Rebirth of Faith: the five came one at a time, Gunnar-Thyne last, chosen in a dialog; here each one comes when the
 one before has fallen (LINE), in a fixed order.
 """
@@ -41,6 +45,14 @@ WHERE = [
     (17, 6777, 7002, 53, 598.0, 10.4, -532.0, 1.6),             # Golden Goliath
     (18, 7049, 7050, 55, 1366.6, -3.2, -1116.0, 0.0),           # Yilhdaan
     (19, 7346, 7354, 59, 1754.6, 10.0, -349.4, 1.6),            # Paullus Stone
+    (20, 5873, 5686, 43, 1246.1, 12.9, -353.4, 3.1),            # Seven Pagoda: Wrath Wolf
+    (21, 5774, 5687, 43, 929.6, 12.9, -537.9, 3.2),             # Nightmare Beast
+    (22, 5873, 5688, 43, 1246.3, 12.9, -537.7, 3.1),            # Gluttonous Lion
+    (23, 5873, 5689, 43, 929.9, 12.9, -351.6, 3.1),             # Pride's Blade
+    (24, 5873, 5690, 43, 1086.2, 12.9, -608.5, 3.2),            # Slothful Bear
+    (25, 5775, 5691, 43, 1087.3, 12.9, -288.9, 3.1),            # Greedy Devil
+    (26, 5873, 5692, 43, 1086.6, 5.3, -440.3, 3.1),             # Envy's Tree
+    (27, 6404, 6397, 49, -51.9, 6.62, 365.7, 2.0),              # Wu Kong
 ]
 SHADOW_PRINCE = 28470
 # Places that hold one boss at a time: their spawn ids in the order they come

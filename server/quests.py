@@ -32,12 +32,27 @@ place has both creatures and an item, the creatures are those that drop the item
 x item 11124 from creature 4976, kills required 0). Rewards: 75..80 to choose from (quantities
 81..86), 87..90 fixed (91..94), 108 copper, 109 experience. Checked against the wiki (Bear Meat 585:
 6 Bear Meat, 65 silver; Clear the Graveyard 599: 1 Anhil + 6 + 6, one of 3 armours, 87 silver).
+
+The other objectives (client: the same counter as the kills, S->C 0x44c):
+  17, 18        item handed over with the quest and how many (127, 128: a second one)
+  19..22, 23    zones of the four objectives, zone of the hand-in
+  59+i          ground object to use, 63+i times
+  67+i          ability to use 63+i times: a first lesson, or the use of the item handed over
+  117+i         number of "events" (talk to somebody, reach a place, an escort...): the original scripts are lost,
+                targets() reads what to do from names, zones and texts, questdata.py has the exceptions
+  121, 122..125 text with quests one of which must be done; quests that must all be done
+Ground objects too can give and close quests (staticobject_quest_starter / _finisher).
 """
+import asyncio
+import math
 import random
+import re
 import struct
+import time
 
 import characters
 import items
+import questdata
 import tables
 from common import game_day, log
 
@@ -51,6 +66,8 @@ C_ZONE = 19
 C_OBJ_NAMES = 31
 C_ITEMS, C_ITEM_COUNTS = 35, 39
 C_KILLS, C_KILL_COUNTS = 43, 63
+C_GIVEN, C_GIVEN2, C_OBJECTS, C_SPELLS, C_EVENTS = 17, 127, 59, 67, 117
+C_ANY_PREV = 121
 C_CHOICE, C_CHOICE_COUNTS, C_FIXED, C_FIXED_COUNTS = 75, 81, 87, 91
 C_MONEY, C_XP = 108, 109
 C_REPEAT = 14               # bits: 2 daily, 4 repeatable; 8 and 32 are on quests of the festivals
@@ -60,22 +77,42 @@ OBJECT_TYPE, CREATURE_TYPE = 0x12, 0x40a
 DROP_CHANCE = 0.6           # chance that a source creature leaves a needed quest item (our guess: neither the wiki nor the client tables give one)
 ZONE_MARGIN = 15.0          # metres past the objective zone where monsters still count
 USE_RANGE = 8.0             # metres from a ground object to pick it up
+REACH_MARGIN = 4.0          # metres past a zone that has to be reached
+MARK_RANGE = 12.0           # metres from who an item is used on
+COME_BACK_S = 17            # after its corpse has gone
+FOE_SECONDS = 120           # a challenged character comes back if nobody is fighting it after this time
 
 QUESTS = {r[0]: r for r in tables.load("quests")[1]}
-STARTERS, FINISHERS = {}, {}
-for _npc, _q in tables.load("creature_quest_starter")[1]:
-    if _q in QUESTS:
-        STARTERS.setdefault(_npc, []).append(_q)
-for _npc, _q in tables.load("creature_quest_finisher")[1]:
-    if _q in QUESTS:
-        FINISHERS.setdefault(_npc, []).append(_q)
-PREREQ = {}
+STARTERS, FINISHERS, OBJECT_STARTERS, OBJECT_FINISHERS = {}, {}, {}, {}
+
+
+def _links(out, table, more=()):
+    for who, q, *_ in [*tables.load(table)[1], *more]:
+        who = questdata.SAME_NPC.get(who, who) if table.startswith("creature") else who
+        if q in QUESTS and q not in out.setdefault(who, []):
+            out[who].append(q)
+
+
+_links(STARTERS, "creature_quest_starter", questdata.GIVERS)
+_links(FINISHERS, "creature_quest_finisher", questdata.CLOSERS)
+_links(OBJECT_STARTERS, "staticobject_quest_starter", questdata.OBJECT_GIVERS)
+_links(OBJECT_FINISHERS, "staticobject_quest_finisher")
+NEXT_OF = {}
 for _q in QUESTS.values():
     if _q[C_NEXT] in QUESTS:
-        PREREQ.setdefault(_q[C_NEXT], _q[0])
+        NEXT_OF.setdefault(_q[C_NEXT], _q[0])
+# quest -> the quests to do before: all of PREV, one of ANY_PREV
+PREV, ANY_PREV = {}, {}
 for _q in QUESTS.values():
-    if len(_q) > C_PREV and _q[C_PREV] in QUESTS:
-        PREREQ[_q[0]] = _q[C_PREV]
+    _all = [x for x in _q[C_PREV:C_PREV + 4] if x in QUESTS and x != _q[0]]
+    _any = [int(x) for x in re.findall(r"\d+", str(_q[C_ANY_PREV])) if int(x) in QUESTS]
+    if _any:
+        ANY_PREV[_q[0]] = _any
+        _all = [x for x in _all if x not in _any]
+    if not _all and not _any and _q[0] in NEXT_OF:
+        _all = [NEXT_OF[_q[0]]]
+    if _all:
+        PREV[_q[0]] = _all
 # "The Beastmaster's Problem" comes after the first lesson, which is a different quest for each class
 LESSONS = {}
 for _q in QUESTS.values():
@@ -84,22 +121,41 @@ for _q in QUESTS.values():
 FLAME_KNIGHT, WARRIOR = 5, 1
 
 ZONES = {r[0]: r for r in tables.load("quests_zones")[1]}
-_TITLES = {r[0]: r[-1].rstrip("\x00") for r in tables.load("String_Quest_en")[1]}
+_TEXTS = {r[0]: r[-1].rstrip("\x00") for r in tables.load("String_Quest_en")[1]}
 
 
 class Objective:
-    """Position i of the quest log: creatures to kill (or that drop the item) and/or an item."""
-    __slots__ = ("i", "creatures", "kills", "item", "items", "name")
+    """Position i of the quest log: creatures to kill (or that drop the item) and/or an item, or something else
+    to do `kills` times. how: "kill", "object", "cast", "event" or "" (only an item, or nothing)."""
+    __slots__ = ("i", "how", "creatures", "kills", "item", "items", "name", "object", "spell")
 
     def __init__(self, r, i):
         self.i = i
+        hand = questdata.HAND.get((r[0], i), {})
         self.creatures = [e for e in r[C_KILLS + 4 * i:C_KILLS + 4 * i + 4] if e]
-        self.kills = r[C_KILL_COUNTS + i] if self.creatures else 0
         self.item = r[C_ITEMS + i] if r[C_ITEMS + i] in items.ITEMS else 0
         self.items = r[C_ITEM_COUNTS + i] if self.item else 0
         if self.item and not self.items:
             self.item = 0
         self.name = r[C_OBJ_NAMES + i]
+        self.object = questdata.SAME_OBJECT.get(r[C_OBJECTS + i], r[C_OBJECTS + i])
+        self.spell = r[C_SPELLS + i]
+        n, events = r[C_KILL_COUNTS + i], r[C_EVENTS + i]
+        self.how, self.kills = "", 0
+        if hand:
+            self.how, self.kills = "kill" if "kill" in hand else "event", n or events or 1
+            self.creatures = list(hand.get("kill", ()))
+        elif self.creatures and n:
+            self.how, self.kills = "kill", n
+        elif self.object and not self.item:
+            self.how, self.kills = "object", n or 1
+        elif self.spell:
+            self.how, self.kills = "cast", n or 1
+        elif events:
+            import world
+            self.how, self.kills = "event", events
+            if any(world.hostile(e) for e in self.creatures):
+                self.how = "kill"
 
     def __bool__(self):
         return bool(self.kills or self.items)
@@ -127,7 +183,11 @@ def fixed_items(q):
 
 def title(q):
     r = QUESTS.get(q)
-    return _TITLES.get(r[C_TITLE], str(q)) if r else str(q)
+    return _TEXTS.get(r[C_TITLE], str(q)) if r else str(q)
+
+
+def text(q, col):
+    return _TEXTS.get(QUESTS[q][col], "").replace("br /", " ").strip()
 
 
 # every item some quest asks for: monsters drop them only while a quest still needs them
@@ -139,7 +199,13 @@ OBJECT_ITEMS = {}
 for _p, _q, _item, _ in tables.load("staticobject_quest_item_binding")[1]:
     if _q in QUESTS and _p:
         OBJECT_ITEMS.setdefault(_p, []).append((_q, _item))
-_SPAWNED = {r[1] for r in tables.load("staticobject_spawns")[1]}
+for _q in QUESTS:                       # some are only in the quest's own row (col 59)
+    for _o in objectives(_q):
+        if _o.item and _o.object and (_q, _o.item) not in OBJECT_ITEMS.setdefault(_o.object, []):
+            OBJECT_ITEMS[_o.object].append((_q, _o.item))
+for _p, _qi in questdata.OBJECT_GIVES.items():
+    OBJECT_ITEMS.setdefault(_p, []).extend(_qi)
+_SPAWNED = {r[1] for r in tables.load("staticobject_spawns")[1]} | {p for p, _, _ in questdata.OBJECTS}
 FROM_OBJECTS = {qi for p, v in OBJECT_ITEMS.items() if p in _SPAWNED for qi in v}
 # items that start a quest when they come into the bag (items col 75, e.g. letters)
 START_ITEMS = {e: r[75] for e, r in items.ITEMS.items() if len(r) > 75 and isinstance(r[75], int) and r[75] in QUESTS}
@@ -153,34 +219,202 @@ def zone_block(zid):
     return b"\x01" + struct.pack("<II8f", z[0], z[1], *z[2:10])
 
 
-def in_zone(q, map_id, pos):
-    z = ZONES.get(QUESTS[q][C_ZONE])
-    if z is None:
-        return False
-    rad = max(z[6], z[8]) + ZONE_MARGIN
+def zones(q, i=None):
+    """The zones of the objectives of a quest (i: the one of that objective, if it has one)."""
+    own = ZONES.get(QUESTS[q][C_ZONE + i]) if i is not None else None
+    if own is not None:
+        return [own]
+    return [z for z in map(ZONES.get, QUESTS[q][C_ZONE:C_ZONE + 4]) if z is not None]
+
+
+def inside(z, map_id, pos, margin=ZONE_MARGIN):
+    rad = max(z[6], z[8]) + margin
     return z[1] == map_id and (pos[0] - z[2]) ** 2 + (pos[2] - z[4]) ** 2 <= rad * rad
+
+
+def in_zone(q, map_id, pos, i=None, margin=ZONE_MARGIN):
+    return any(inside(z, map_id, pos, margin) for z in zones(q, i))
+
+
+def given_items(q):
+    """[(item, how many)] handed over with the quest."""
+    r = QUESTS[q]
+    out = [(r[C_GIVEN], r[C_GIVEN + 1] or 1)]
+    if r[C_GIVEN2] != r[C_GIVEN]:
+        out.append((r[C_GIVEN2], r[C_GIVEN2 + 4] or 1))
+    if q in questdata.GIVE:
+        out = [questdata.GIVE[q]]
+    return [(e, n) for e, n in out if e in items.ITEMS]
+
+
+# ---------------------------------------------------------------------- what the objectives without a kill ask for
+class Target:
+    """talk: characters to talk to; marks: who has to be near when the item is used; spells: uses of items that
+    count; any_spell: every ability counts (first lessons); reach: zones where it is enough to go."""
+    __slots__ = ("talk", "marks", "spells", "any_spell", "reach")
+
+    def __init__(self):
+        self.talk, self.marks, self.spells, self.any_spell, self.reach = set(), set(), set(), False, []
+
+    def __bool__(self):
+        return bool(self.talk or self.spells or self.any_spell or self.reach)
+
+
+_NAMES = {}
+_TARGETS = {}
+_PLACED = {}
+
+
+def creature_name(entry):
+    import world
+    if not _NAMES:
+        _NAMES.update({r[0]: r[-1].rstrip("\x00").strip() for r in tables.load("String_Creature_en")[1]})
+    a = world._appearance.get(entry)
+    return _NAMES.get(a[1], "") if a else ""
+
+
+def placed(entry):
+    """Is this creature somewhere in the world? (also as the Legend version of another one)"""
+    import world
+    if not _PLACED:
+        for r in world._spawns:
+            _PLACED.setdefault(r[1], True)
+            if len(r) > 35 and r[35]:
+                _PLACED.setdefault(r[35], True)
+    return entry in _PLACED
+
+
+def who_in(z, margin):
+    """{creature: distance from the centre} of who has its place in a zone."""
+    import world
+    out = {}
+    for r in world.spawns(z[1]):
+        if inside(z, r[2], r[3:6], margin):
+            d = (r[3] - z[2]) ** 2 + (r[5] - z[4]) ** 2
+            out[r[1]] = min(d, out.get(r[1], d))
+    return out
+
+
+def _named(entries, words, first_word=False):
+    """Those whose name is in the text ("5 Wounded Saithions"); first_word: also with only their first name."""
+    out = set()
+    for e in entries:
+        n = creature_name(e).lower().replace("'s", "")
+        if n and not n.startswith("*") and (n in words or first_word and len(n.split()[0]) > 2 and re.search(
+                rf"\b{re.escape(n.split()[0])}\b", words)):
+            out.add(e)
+    return out
+
+
+def targets(q, o):
+    if (q, o.i) not in _TARGETS:
+        _TARGETS[q, o.i] = _targets(q, o)
+    return _TARGETS[q, o.i]
+
+
+def _targets(q, o):
+    import world
+    t, r = Target(), QUESTS[q]
+    hand = questdata.HAND.get((q, o.i), {})
+    if o.how not in ("cast", "event", "object") or (q, o.i) in questdata.AFTER:
+        return t
+    own = [z for z in [ZONES.get(r[C_ZONE + o.i])] if z is not None]
+    uses = {items.ITEMS[e][58] for e, _ in given_items(q) if items.ITEMS[e][58]}
+    if hand:
+        t.talk = set(hand.get("talk", ()))
+        t.marks = set(hand.get("near", ()))
+        t.any_spell = bool(hand.get("any"))
+        if hand.get("use"):
+            t.spells = set(uses)
+        if hand.get("reach"):
+            t.reach = own or [z for z in [ZONES.get(r[C_ZONE + 4])] if z is not None]
+        return t
+    here = {}
+    for z in own or zones(q):
+        for e, d in who_in(z, ZONE_MARGIN).items():
+            here[e] = min(d, here.get(e, d))
+    name, words = text(q, C_OBJ_NAMES + o.i).lower(), " ".join(
+        text(q, c) for c in (C_TITLE, C_OBJECTIVE, C_LOG, C_OBJ_NAMES + o.i)).lower().replace("'s", "")
+    if o.how == "object":
+        t.spells = {o.spell} if o.spell else set(uses)
+        return t
+    if o.how == "cast":
+        if o.spell in LESSON_SPELLS:
+            t.any_spell = True
+        else:
+            t.spells, t.marks = {o.spell}, _named(here, name.replace("'s", "")) or _named(here, words)
+        return t
+    if uses:
+        t.spells = set(uses)
+        t.marks = _named([e for e in here if not world.hostile(e)], words)
+        return t
+    friends = {e: d for e, d in here.items() if not world.hostile(e)}
+    if o.creatures:
+        t.talk = set(o.creatures)
+        return t
+    if own:
+        t.talk = _named(friends, name.replace("'s", "")) or _named(friends, words) \
+            or _named(friends, name, True) or _named(friends, words, True)
+        near = min(friends, key=friends.get, default=None)
+        if not t.talk and r[3] & 8 and near is not None and friends[near] <= 3 ** 2:
+            t.talk = {near}
+    if not t.talk:
+        t.reach = own or [z for z in [ZONES.get(r[C_ZONE + 4])] if z is not None]
+    return t
+
+
+# the first ability of each class: the lessons ask for the ones of the first versions of the game, that a hero of
+# 4.2.5 does not have on its bar, so any ability used on the spot counts
+LESSON_SPELLS = {QUESTS[q][C_SPELLS] for q in QUESTS if QUESTS[q][C_LEVEL] <= 1 and QUESTS[q][3] == 1
+                 and QUESTS[q][C_SPELLS] and not QUESTS[q][C_GIVEN] and QUESTS[q][C_CLASSES]} | {17954}
+
+
+_DROPPED_BY = {}
 
 
 def drop_sources(o):
     """Creatures that drop the item: the ones of the same log position, else the monster database."""
     if o.creatures:
         return set(o.creatures)
-    import loot
-    return {e for e, d in loot.DB.items() if o.item in d.get("drops", ())}
+    if o.item in questdata.ITEM_DROPS:
+        return set(questdata.ITEM_DROPS[o.item])
+    if o.item not in _DROPPED_BY:
+        import loot
+        _DROPPED_BY[o.item] = {e for e, d in loot.DB.items() if o.item in d.get("drops", ())}
+    return _DROPPED_BY[o.item]
 
 
 _ZONE_SOURCES = {}
 
 
+def place_drop(item, cr):
+    """Items of the bosses of the dungeons, or of a whole dungeon. None: it is not one of them."""
+    if item in questdata.MAP_ITEMS:
+        return cr.map in questdata.MAP_ITEMS[item]
+    if item not in questdata.BOSS_ITEMS:
+        return None
+    import bosses
+    import dungeon
+    maps, legend = questdata.BOSS_ITEMS[item]
+    return bosses.is_boss(cr) and cr.map in (maps or dungeon.DUNGEON_MAPS) and (cr.legend or not legend)
+
+
+def summon_zones(q):
+    """Where the enemies without a place of their own appear: in the dungeon, never at its door."""
+    import dungeon
+    q = questdata.SAME_ZONE.get(q, q)
+    inner = [z for z in zones(q) if z[1] in dungeon.DUNGEON_MAPS]
+    return inner or ([] if title(q).startswith("(Dungeon)") else zones(q))
+
+
 def ring_sources(q, o):
     """Creatures to mark for an item: its sources, or (no source known) the monsters of the objective's zone."""
     src = drop_sources(o)
-    if src or (q, o.item) in FROM_OBJECTS:
+    if src or (q, o.item) in FROM_OBJECTS or o.item in questdata.BOSS_ITEMS or o.item in questdata.MAP_ITEMS:
         return src
     if q not in _ZONE_SOURCES:
         import world
-        z = ZONES.get(QUESTS[q][C_ZONE])
-        _ZONE_SOURCES[q] = {r[1] for r in world.spawns(z[1]) if world.hostile(r[1]) and in_zone(q, r[2], r[3:6])} if z else set()
+        _ZONE_SOURCES[q] = {e for z in zones(q) for e in who_in(z, ZONE_MARGIN) if world.hostile(e)}
     return _ZONE_SOURCES[q]
 
 
@@ -226,10 +460,18 @@ class Quests:
         races = QUESTS[q][C_RACES]
         if races and not races & (1 << self.hero.get("race", 0)):
             return None
-        p = PREREQ.get(q)
-        if p and p not in self.done() and not LESSONS.get(q, set()).intersection(self.done()) and not self.no_lesson(p):
+        if q in questdata.CLOSED or not self.unlocked(q):
             return None
         return self.hero.get("level", 1) >= QUESTS[q][C_MIN_LEVEL]
+
+    def unlocked(self, q):
+        """Are the quests that come before it done? The ones nobody can give do not count."""
+        done = self.done()
+        lesson = bool(LESSONS.get(q, set()).intersection(done))
+        if not all(p in done or lesson or self.no_lesson(p) or not offered(p) for p in PREV.get(q, ())):
+            return False
+        some = [p for p in ANY_PREV.get(q, ()) if offered(p)]
+        return not some or any(p in done for p in some)
 
     def no_lesson(self, q):
         """The Flame Knight has no first lesson in the tables (it was a class for who already had a hero of
@@ -242,6 +484,8 @@ class Quests:
         ready = [q for q in FINISHERS.get(entry, []) if self.complete(q)]
         if ready:
             return STATUS_DAILY_DONE if all(QUESTS[q][C_REPEAT] & DAILY for q in ready) else STATUS_FINISHED
+        if entry in self.people():              # a running quest wants the hero to talk to it
+            return STATUS_FINISHED
         avail = {q: self.available(q) for q in STARTERS.get(entry, [])}
         new = [q for q, yes in avail.items() if yes]
         if new:
@@ -252,19 +496,46 @@ class Quests:
             return STATUS_LOW_LEVEL
         return STATUS_NONE
 
+    def object_status(self, proto):
+        """The letters and notices have an icon too; without one a tap on them does nothing."""
+        ends = OBJECT_FINISHERS.get(proto, [])
+        if any(self.complete(q) for q in ends):
+            return STATUS_FINISHED
+        avail = [self.available(q) for q in OBJECT_STARTERS.get(proto, [])]
+        if any(avail):
+            return STATUS_AVAILABLE
+        if any(str(q) in self.active() for q in ends):
+            return STATUS_INCOMPLETE
+        return STATUS_LOW_LEVEL if False in avail else STATUS_NONE
+
     def status_packet(self, crs):
-        return struct.pack("<B", len(crs)) + b"".join(struct.pack("<QI", cr.guid, self.status(cr.entry)) for cr in crs)
+        return struct.pack("<B", len(crs)) + b"".join(
+            struct.pack("<QI", x.guid, self.object_status(x.proto) if x.guid >> 32 == OBJECT_TYPE
+                        else self.status(x.entry)) for x in crs)
+
+    def show_objects(self, obs):
+        obs = [o for o in obs if o is not None and (o.proto in OBJECT_STARTERS or o.proto in OBJECT_FINISHERS)]
+        if obs:
+            self.s.send(0x454, self.status_packet(obs), quiet=True)
 
     def on_status(self, guid):
+        if guid >> 32 == OBJECT_TYPE:
+            import objects
+            self.show_objects([objects.get(guid)])
+            return
         cr = getattr(self.s, "creatures", {}).get(guid)
-        if cr is not None and (cr.entry in STARTERS or cr.entry in FINISHERS):
+        if cr is not None and (cr.entry in STARTERS or cr.entry in FINISHERS or cr.entry in self.people()):
             self.s.send(0x454, self.status_packet([cr]), quiet=True)
 
     def refresh(self):
+        people = self.people()
+        before, self.s.quest_people = getattr(self.s, "quest_people", set()), people
         npcs = [cr for cr in getattr(self.s, "creatures", {}).values()
-                if cr.entry in STARTERS or cr.entry in FINISHERS]
+                if cr.entry in STARTERS or cr.entry in FINISHERS or cr.entry in people or cr.entry in before]
         for i in range(0, len(npcs), 200):
             self.s.send(0x454, self.status_packet(npcs[i:i + 200]))
+        import objects
+        self.show_objects([objects.get(g) for g in getattr(self.s, "objects", ())])
 
     # --- dialog ----------------------------------------------------------------------------------
     def rewards(self, q):
@@ -293,11 +564,14 @@ class Quests:
         """Talking to an NPC: a quest to hand in first, then a new one, then one still running
         (follow_up: the client asks again after Accept / Complete, only offers and rewards)."""
         self.s.talk_npc = cr
+        self.on_meet(cr)
         for q in FINISHERS.get(cr.entry, []):
             if self.complete(q):
                 self.dialog(cr, q, DIALOG_REWARD)
                 log(f"GS dialog: reward of quest {q} ({title(q)})")
                 return True
+        if not follow_up and self.challenge(cr):
+            return True
         for q in STARTERS.get(cr.entry, []):
             if self.available(q):
                 self.dialog(cr, q, DIALOG_OFFER)
@@ -313,6 +587,9 @@ class Quests:
         return False
 
     def on_get_quests(self, guid):
+        if guid >> 32 == OBJECT_TYPE:
+            self.on_read(guid)
+            return
         cr = getattr(self.s, "creatures", {}).get(guid)
         if cr is not None and (cr.entry in STARTERS or cr.entry in FINISHERS):
             self.on_talk(cr, follow_up=True)
@@ -357,7 +634,7 @@ class Quests:
     def save(self):
         characters.update(self.hero["id"], quests=self.active(), quests_done=self.done(),
                           quest_slots=self.hero.get("quest_slots", {}),
-                          quests_day=self.hero.get("quests_day", {}))
+                          quests_day=self.hero.get("quests_day", {}), quest_met=self.hero.get("quest_met", {}))
 
     def on_accept(self, npc, q, log=log):
         if q not in QUESTS or not self.available(q):
@@ -369,6 +646,13 @@ class Quests:
             del self.active()[str(q)]
             log(f"GS quest {q}: log full")
             return
+        if not self.hand_over(q):
+            del self.active()[str(q)]
+            self.hero["quest_slots"].pop(str(q), None)
+            say(self.s, "Your bag is full: this quest comes with an item.")
+            log(f"GS quest {q}: no room for its item")
+            return
+        self.forget(q)
         self.s.send(0x456, struct.pack("<II", q, i) + self.entry(q) + struct.pack("<IQ", 0, npc))
         self.save()
         log(f"GS quest {q} accepted ({title(q)})")
@@ -376,6 +660,9 @@ class Quests:
             self.s.send(0x44f, struct.pack("<I", q))
         self.refresh()
         self.sync_objects()
+        self.on_quest_done(0)
+        self.escort(q)
+        self.on_place()
 
     def on_drop(self, a, b, log=log):
         """Drop button of the quest log: u32, u32 = position and quest (either order)."""
@@ -387,6 +674,8 @@ class Quests:
         pos = slots.pop(str(q), pos)
         del self.active()[str(q)]
         self.s.send(0x44b, struct.pack("<II", pos, q))
+        self.take_back(q)
+        self.forget(q)
         self.save()
         log(f"GS quest {q} dropped ({title(q)})")
         self.refresh()
@@ -409,6 +698,8 @@ class Quests:
             if o.item:
                 self.take_items(o.item, o.items)     # the quest items go to the NPC
         del self.active()[str(q)]
+        self.take_back(q)
+        self.forget(q)
         self.hero.get("quest_slots", {}).pop(str(q), None)
         if q not in self.done():
             self.done().append(q)
@@ -437,6 +728,7 @@ class Quests:
             events.add(self.s, events.DAILY_QUESTS)
         if give_xp and r[C_XP]:
             give_xp(r[C_XP])
+        self.on_quest_done(q)
         self.refresh()
         self.sync_objects()
 
@@ -452,10 +744,16 @@ class Quests:
     def on_item(self, entry):
         """An item came into the bag: quest counters, and items that start a quest."""
         self.update_items()
+        self.read_item(entry)
+
+    def read_item(self, entry):
+        """A letter that starts a quest: when it comes into the bag, or when it is used later."""
         q = START_ITEMS.get(entry)
-        if q is not None and self.available(q):
-            log(f"GS {items.name(entry)} starts quest {q}")
-            self.on_accept(0, q)
+        if q is None or not self.available(q):
+            return False
+        log(f"GS {items.name(entry)} starts quest {q}")
+        self.on_accept(0, q)
+        return True
 
     def update_items(self):
         """Counts the quest items in the bag (after looting, picking up or handing in)."""
@@ -482,7 +780,7 @@ class Quests:
 
     def wants(self, entry):
         """Is this creature the objective of a quest that is running?"""
-        return any(o.kills and entry in o.creatures for q in self.active() if int(q) in QUESTS
+        return any(o.how == "kill" and entry in o.creatures for q in self.active() if int(q) in QUESTS
                    for o in objectives(int(q)))
 
     def on_kill(self, cr):
@@ -492,7 +790,7 @@ class Quests:
             if q not in QUESTS:
                 continue
             for o in objectives(q):
-                if o.kills and cr.entry in o.creatures and k[o.i] < o.kills:
+                if o.how == "kill" and cr.entry in o.creatures and k[o.i] < o.kills:
                     k[o.i] += 1
                     changed = True
                     self.s.send(0x44c, struct.pack("<III", q, o.i, k[o.i]))
@@ -503,6 +801,7 @@ class Quests:
             self.save()
             self.refresh()
             self.sync_objects()
+            self.on_place()
 
     def wanted(self):
         """Quest items the hero still needs: {item: (quest, objective)}."""
@@ -523,10 +822,14 @@ class Quests:
         for e, (q, o) in self.wanted().items():
             if (q, e) in FROM_OBJECTS:
                 continue
-            src = drop_sources(o)
-            ok = cr.entry in src if src else in_zone(q, cr.map, cr.home)
-            if ok and random.random() < DROP_CHANCE:
+            src, ok = drop_sources(o), place_drop(e, cr)
+            if ok is None:
+                ok = cr.entry in src if src else o.item not in questdata.ITEM_FROM and in_zone(q, cr.map, cr.home)
+            if ok and (random.random() < DROP_CHANCE or getattr(cr, "temp", False)):
                 out.append((e, 1))
+        starts = [e for e in questdata.START_DROPS.get(cr.entry, ()) if self.available(START_ITEMS[e]) and not self.owned(e)]
+        if starts:
+            out.append((random.choice(starts), 1))
         return out
 
     # --- ground objects --------------------------------------------------------------------------
@@ -542,9 +845,12 @@ class Quests:
             if q not in QUESTS:
                 continue
             for o in objectives(q):
-                if o.kills and k[o.i] < o.kills:
+                if o.how == "kill" and k[o.i] < o.kills:
                     out.update(o.creatures)
-                if o.item and self.have(o) < o.items and (q, o.item) not in FROM_OBJECTS:
+                elif o.how in ("cast", "event") and k[o.i] < o.kills:
+                    out.update(targets(q, o).marks)
+                if o.item and self.have(o) < o.items and (q, o.item) not in FROM_OBJECTS \
+                        and o.item not in questdata.ITEM_FROM:
                     out.update(ring_sources(q, o))
         return out
 
@@ -552,7 +858,12 @@ class Quests:
         """S->C 0x450 / 0x451 (u32 type, u32 proto): the client highlights and lets the hero use only the
         ground objects whose proto is in the hero's list, and draws the blue ring under the creatures."""
         marked = set() if reset else getattr(self.s, "marked_objects", set())
+        if reset:
+            self.on_enter()
         want = {(OBJECT_TYPE, p) for p in OBJECT_ITEMS if self.object_needs(p)}
+        want |= {(OBJECT_TYPE, o.object) for q, o in self.to_do("object")}
+        want |= {(OBJECT_TYPE, p) for p, qs in OBJECT_FINISHERS.items() if any(self.complete(q) for q in qs)}
+        want |= {(OBJECT_TYPE, p) for p, qs in OBJECT_STARTERS.items() if any(self.available(q) for q in qs)}
         want |= {(CREATURE_TYPE, e) for e in self.prey()}
         for m in sorted(want - marked):
             self.s.send(0x450, struct.pack("<II", *m))
@@ -562,6 +873,14 @@ class Quests:
             log(f"GS useful to quests: objects {sorted(p for t, p in want if t == OBJECT_TYPE)}, "
                 f"creatures {sorted(p for t, p in want if t == CREATURE_TYPE)}")
         self.s.marked_objects = want
+
+    def can_use(self, ob):
+        """A ground object in reach that a running quest needs, or that opens or closes one."""
+        x, _, z = self.hero.get("pos", (0, 0, 0))
+        return ob.available() and (ob.pos[0] - x) ** 2 + (ob.pos[2] - z) ** 2 <= USE_RANGE ** 2 and bool(
+            self.object_needs(ob.proto) or any(o.object == ob.proto for _, o in self.to_do("object"))
+            or any(self.complete(q) for q in OBJECT_FINISHERS.get(ob.proto, []))
+            or any(self.available(q) for q in OBJECT_STARTERS.get(ob.proto, [])))
 
     def use_object(self, guid):
         """Tap on a ground object a quest needs: gives the quest item, the object goes away for a while."""
@@ -573,6 +892,8 @@ class Quests:
         if (o.pos[0] - x) ** 2 + (o.pos[2] - z) ** 2 > USE_RANGE ** 2:
             log(f"GS object {o.id} too far")
             return False
+        if self.read_object(o) or self.work_object(o):
+            return True
         needs = self.object_needs(o.proto)
         if not needs:
             log(f"GS object {o.id} (proto {o.proto}): no quest needs it")
@@ -587,6 +908,328 @@ class Quests:
         log(f"GS picked up object {o.id} (proto {o.proto}) -> {items.name(item)} for quest {q}")
         self.update_items()
         return True
+
+    # --- the other objectives --------------------------------------------------------------------
+    def to_do(self, *hows):
+        """[(quest, objective)] of these kinds that are not finished yet."""
+        return [(int(q), o) for q, k in self.active().items() if int(q) in QUESTS
+                for o in objectives(int(q)) if o.how in hows and k[o.i] < o.kills]
+
+    def people(self):
+        """Creatures a running quest wants the hero to talk to: for a talk, an item or a challenge."""
+        out = set()
+        for q, o in self.to_do("event", "cast"):
+            out |= targets(q, o).talk
+        out |= self.rivals()
+        for item in self.wanted():
+            out.update(questdata.ITEM_FROM.get(item, ()))
+        return out
+
+    def rivals(self):
+        """Friendly characters a running quest wants beaten, or that have an item nobody else has (the debts of
+        Pippy's friends)."""
+        import world
+        out = {e for q, o in self.to_do("kill") for e in o.creatures if not world.hostile(e)}
+        for item, (q, o) in self.wanted().items():
+            if (q, item) not in FROM_OBJECTS and item not in questdata.ITEM_FROM:
+                src = {e for e in drop_sources(o) if placed(e)}
+                if not any(map(world.hostile, src)):
+                    out |= src
+        return out
+
+    def credit(self, q, o, n=1, key=None):
+        """One more step of an objective. key: who it was done with, each one counts once if there are enough."""
+        k = self.active()[str(q)]
+        if key is not None and o.kills > 1:
+            met = self.hero.setdefault("quest_met", {}).setdefault(f"{q}:{o.i}", [])
+            if key in met:
+                return False
+            met.append(key)
+        k[o.i] = min(o.kills, k[o.i] + n)
+        self.s.send(0x44c, struct.pack("<III", q, o.i, k[o.i]))
+        name = text(q, C_OBJ_NAMES + o.i).rstrip(". ") or title(q)
+        say(self.s, f"{name}: {k[o.i]}/{o.kills}")
+        log(f"GS quest {q}: objective {o.i} {k[o.i]}/{o.kills} ({o.how})")
+        if self.complete(q):
+            self.s.send(0x44f, struct.pack("<I", q))
+        self.save()
+        self.refresh()
+        self.sync_objects()
+        return True
+
+    def forget(self, q):
+        met = self.hero.get("quest_met", {})
+        for key in [k for k in met if k.split(":")[0] == str(q)]:
+            del met[key]
+
+    def missing(self, q, o):
+        """An item of the same quest the hero still has to find (the key of the cage)."""
+        return next((x for x in objectives(q) if x is not o and x.item and self.have(x) < x.items
+                     and items.ITEMS[x.item][58] and items.ITEMS[x.item][58] == o.spell), None)
+
+    # items that come with the quest
+    def hand_over(self, q):
+        lack = [(e, n - self.owned(e)) for e, n in given_items(q)]
+        lack = [(e, n) for e, n in lack if n > 0]
+        if not items.fits(self.hero, [e for e, _ in lack]):
+            return False
+        for e, n in lack:
+            items.give(self.s, e, n)
+            log(f"GS quest {q}: {items.name(e)} x{n} handed over")
+        return True
+
+    def owned(self, entry):
+        return sum(it.get("count", 1) for it in items.carried(self.hero) if it["entry"] == entry)
+
+    def take_back(self, q):
+        """What was handed over goes away with the quest, unless another one needs it."""
+        need = {e for x in self.active() if int(x) in QUESTS for e, _ in given_items(int(x))} | set(self.wanted())
+        need |= {o.item for x in QUESTS if q in PREV.get(x, ()) for o in objectives(x)}     # the music box
+        for e, n in given_items(q):
+            if e not in need and not (e in START_ITEMS and START_ITEMS[e] not in self.done()):
+                self.take_items(e, n)
+
+    def on_enter(self):
+        """The hero is in the world: quests accepted before their item existed get it now."""
+        for q in [int(x) for x in self.active() if int(x) in QUESTS]:
+            if not self.complete(q) and not self.hand_over(q):
+                log(f"GS quest {q}: no room for its item")
+        self.on_quest_done(0)
+        self.on_place()
+
+    # talking
+    def on_meet(self, cr):
+        """The hero talks to somebody a running quest is about."""
+        for q, o in self.to_do("event", "cast"):
+            if cr.entry in targets(q, o).talk:
+                many = sum(1 for e in targets(q, o).talk for _ in _places(e)) >= o.kills
+                self.credit(q, o, key=cr.id if many else None)
+        for item, (q, o) in self.wanted().items():
+            if cr.entry in questdata.ITEM_FROM.get(item, ()):
+                if items.give(self.s, item, o.items - self.have(o)):
+                    say(self.s, f"{creature_name(cr.entry)} gives you: {items.name(item)}.")
+                    log(f"GS quest {q}: {items.name(item)} from NPC {cr.entry}")
+                    self.update_items()
+                else:
+                    say(self.s, "Your bag is full.")
+
+    def challenge(self, cr):
+        """A friendly character the quest wants beaten: it fights as a hostile copy, and comes back afterwards."""
+        if cr.entry not in self.rivals():
+            return False
+        foe = call_foe(self.s, cr.entry, cr.pos, cr.facing)
+        import gs
+        gs.fight(self.s).provoke(foe)
+        say(self.s, f"{creature_name(cr.entry)} attacks you!")
+        import players
+        cr.dead = True
+        players.gone(cr)
+        asyncio.ensure_future(_come_back(foe, cr))
+        return True
+
+    # places
+    def on_place(self):
+        """The hero has moved: places to reach, and enemies that appear only for the quest."""
+        if not self.active() or not hasattr(self.s, "creatures"):
+            return
+        import world
+        here, pos = self.hero.get("map", 1), self.hero.get("pos", (0, 0, 0))
+        for q, o in self.to_do("event", "cast"):
+            t = targets(q, o)
+            if t.reach and any(inside(z, here, pos, REACH_MARGIN) for z in t.reach):
+                self.credit(q, o, o.kills)
+        for qs, k in list(self.active().items()):
+            q = int(qs)
+            for o in objectives(q) if q in QUESTS else ():
+                if not o.creatures or not (o.how == "kill" and k[o.i] < o.kills or o.item and self.have(o) < o.items):
+                    continue
+                if any(placed(e) for e in o.creatures) or not any(inside(z, here, pos, 0.0) for z in summon_zones(q)):
+                    continue
+                if any(cr.entry in o.creatures and not cr.dead for cr in self.s.creatures.values()):
+                    continue
+                foes = [e for e in o.creatures if world.hostile(e)]
+                if foes and time.monotonic() >= getattr(self.s, "next_foe", 0):
+                    self.s.next_foe = time.monotonic() + 5
+                    entry = foes[k[o.i] % len(foes)]
+                    o_ = self.hero.get("facing", 0.0)
+                    foe = call_foe(self.s, entry, (pos[0] + 6 * math.sin(o_), pos[1], pos[2] - 6 * math.cos(o_)), o_ + math.pi)
+                    asyncio.ensure_future(_come_back(foe))
+
+    def escort(self, q):
+        """Who asked to be taken somewhere walks behind the hero, if no pet is out. It cannot be hurt: the
+        quest is done when the hero gets there."""
+        npc = getattr(self.s, "talk_npc", None)
+        if QUESTS[q][3] & 256 and npc is not None and npc.entry in STARTERS and q in STARTERS[npc.entry]:
+            import pets
+            p = pets.of(self.s)
+            if p.cr is None and any(targets(q, o).reach for x, o in self.to_do("event") if x == q):
+                p.summon(0, npc.entry)
+
+    # using things
+    def uses(self, spell):
+        """Does a running quest wait for this use of an item?"""
+        return any(spell in targets(q, o).spells for q, o in self.to_do("cast", "event", "object"))
+
+    def on_use(self, spell):
+        """An item (or a spell of an item) has been used: True if it was for a quest."""
+        import objects
+        import world
+        here, pos = self.hero.get("map", 1), self.hero.get("pos", (0, 0, 0))
+        why = ""
+        for q, o in self.to_do("cast", "event", "object"):
+            t = targets(q, o)
+            if spell not in t.spells:
+                continue
+            if o.how == "object":
+                near = [x for x in objects.near(here, pos, USE_RANGE) if x.proto == o.object]
+                if near and self.work_object(near[0]):
+                    return True
+                why = "There is nothing here to use it on."
+                continue
+            if zones(q, o.i) and not in_zone(q, here, pos, o.i):
+                why = "This is not the right place."
+                continue
+            if self.missing(q, o):
+                why = f"You need: {items.name(self.missing(q, o).item)}."
+                continue
+            if not t.marks:
+                return self.credit(q, o)
+            met = self.hero.get("quest_met", {}).get(f"{q}:{o.i}", [])
+            many = sum(1 for e in t.marks for _ in _places(e)) >= o.kills
+            near = [cr for cr in self.s.creatures.values() if cr.entry in t.marks and not cr.dead
+                    and not (many and cr.friendly and cr.id in met)
+                    and (cr.pos[0] - pos[0]) ** 2 + (cr.pos[2] - pos[2]) ** 2 <= MARK_RANGE ** 2]
+            if not near:
+                why = "Nobody here needs it: go nearer to " + creature_name(min(t.marks)) + "."
+                continue
+            cr = min(near, key=lambda c: (c.guid != getattr(self.s, "target", 0),
+                                          (c.pos[0] - pos[0]) ** 2 + (c.pos[2] - pos[2]) ** 2))
+            if world.hostile(cr.entry):
+                import gs
+                gs.fight(self.s).kill(cr)               # caught, tamed or burnt: it is no longer there
+                return self.credit(q, o)
+            return self.credit(q, o, key=cr.id if many else None)
+        if why:
+            say(self.s, why)
+        return False
+
+    def on_spell(self, spell):
+        """An ability of the hero: the first lessons, and calling a mechanical pet."""
+        import pets
+        for q, o in self.to_do("cast", "event"):
+            if spell in targets(q, o).spells and spell in pets.PETS:
+                self.credit(q, o)
+            elif targets(q, o).any_spell and (not zones(q, o.i) or in_zone(q, self.hero.get("map", 1), self.hero["pos"], o.i)):
+                self.credit(q, o)
+
+    # ground objects
+    def on_read(self, guid, first=False):
+        """C->S 0x442: a tap on a letter or notice with an icon."""
+        import objects
+        ob = objects.get(guid)
+        if ob is None or not ob.available() or self.read_object(ob) or not first:
+            return
+        for q in OBJECT_FINISHERS.get(ob.proto, []):
+            if str(q) in self.active():
+                self.dialog(ob, q, DIALOG_INCOMPLETE)
+                return
+
+    def read_object(self, ob):
+        """A letter, a notice: it closes a quest or offers one."""
+        for q in OBJECT_FINISHERS.get(ob.proto, []):
+            if self.complete(q):
+                self.dialog(ob, q, DIALOG_REWARD)
+                return True
+        for q in OBJECT_STARTERS.get(ob.proto, []):
+            if self.available(q):
+                self.dialog(ob, q, DIALOG_OFFER)
+                log(f"GS dialog: object {ob.id} offers quest {q} ({title(q)})")
+                return True
+        return False
+
+    def work_object(self, ob):
+        """Opened, broken, lit, mended...: one more step of the quest, and the object goes away for a while."""
+        for q, o in self.to_do("object"):
+            if o.object != ob.proto:
+                continue
+            if self.missing(q, o):
+                say(self.s, f"You need: {items.name(self.missing(q, o).item)}.")
+                return True
+            ob.use()
+            import players
+            players.gone_object(self.s, ob)
+            return self.credit(q, o)
+        return False
+
+    def on_win(self, where):
+        """A match won: "arena" or "battlefield"."""
+        for q, o in self.to_do("event"):
+            if questdata.HAND.get((q, o.i), {}).get("win") == where:
+                self.credit(q, o)
+
+    def on_quest_done(self, q):
+        """A quest whose objectives are other quests ("My Friend's Friend")."""
+        for (x, i), other in questdata.AFTER.items():
+            if other in self.done() and str(x) in self.active() and self.active()[str(x)][i] < objectives(x)[i].kills:
+                self.credit(x, objectives(x)[i])
+
+
+def _places(entry):
+    """The places of a creature in the world."""
+    import world
+    return [r for r in world._spawns if r[1] == entry]
+
+
+def say(s, words):
+    import chat
+    chat.system(s, words)
+
+
+def call_foe(s, entry, pos, facing):
+    """An enemy that exists only for a quest, even if its kind is friendly."""
+    import bosses
+    import players
+    import world
+    bosses.Fight._next_id += 1
+    cr = world.Creature([bosses.Fight._next_id, entry, s.hero.get("map", 1), *pos, facing])
+    cr.temp, cr.friendly, cr.aggressive, cr.team, cr.npc_flags = True, False, True, world.TEAM_MONSTER, 0
+    players.appear(cr)
+    log(f"GS quest: {creature_name(entry)} (creature {entry}) comes to fight")
+    return cr
+
+
+async def _come_back(foe, npc=None):
+    """The enemy goes away if nobody fights it any more; the character it stands for is back afterwards."""
+    import chat
+    import players
+    left = FOE_SECONDS
+    while not foe.dead and left > 0:
+        await asyncio.sleep(3)
+        left -= 3
+        if any(foe.guid in getattr(getattr(x, "combat", None), "aggro", ()) for x in chat.ONLINE.values()):
+            left = max(left, 30)
+    if not foe.dead:
+        foe.dead = True
+        players.gone(foe)
+    if npc is not None:
+        await asyncio.sleep(COME_BACK_S)
+        npc.dead = False
+        players.appear(npc)
+
+
+_OFFERED = set()
+
+
+def offered(q):
+    """Is there somebody or something in the world that gives this quest?"""
+    if not _OFFERED:
+        import objects
+        there = {r[1] for r in objects._SPAWNS}
+        _OFFERED.update(x for e, qs in STARTERS.items() if placed(e) for x in qs)
+        _OFFERED.update(x for p, qs in OBJECT_STARTERS.items() if p in there for x in qs)
+        _OFFERED.update(START_ITEMS.values())
+        _OFFERED.difference_update(questdata.CLOSED)
+    return q in _OFFERED
 
 
 def of(s):

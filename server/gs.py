@@ -19,6 +19,7 @@ import achievements
 import arena
 import battlefield
 import auction
+import castfx
 import characters
 import tables
 import skills
@@ -621,6 +622,7 @@ def refresh_view(s):
         s.send(0x94, struct.pack("<Q", o.guid) + o.data(), quiet=True)
     if objs:
         log(f"GS objects sent: {len(objs)} (total {len(s.objects)})")
+        quests.of(s).show_objects(objs)
 
 
 def on_move(s, p, moving, op=0x223):
@@ -637,6 +639,7 @@ def on_move(s, p, moving, op=0x223):
         if seen is None or now - seen[2] > 1 or (x - seen[0]) ** 2 + (z - seen[1]) ** 2 > 1.5 ** 2:
             s.view_from = (x, z, now)
             refresh_view(s)
+            quests.of(s).on_place()
         players.on_move(s, op, p)
         players.update(s)
         if getattr(s, "crafting", None):
@@ -787,6 +790,11 @@ async def start_gs(port=GS_PORT):
 def on_select_target(s, p):
     """C->S 0x138: u64 guid of the creature tapped (target)."""
     s.target = struct.unpack_from("<Q", p)[0] if len(p) >= 8 else 0
+    if s.target >> 32 == quests.OBJECT_TYPE:
+        ob = objects.get(s.target)
+        if ob is None or not ob.datum:              # the others are touched with a spell: on_cast
+            quests.of(s).use_object(s.target)
+        return
     cr = getattr(s, "creatures", {}).get(s.target)
     if cr is not None and cr.dead:
         if s.target in loot.of(s).corpses:
@@ -845,9 +853,11 @@ def on_quest_drop(s, p):
         quests.of(s).on_drop(*struct.unpack_from("<II", p), log)
 
 
-@handler(0x442)  # u64 npc, u32: arrives when the dialog opens (no answer)
+@handler(0x442)
 def on_quest_talk(s, p):
-    pass
+    """C->S 0x442: u64 npc, u32: the dialog opens (nothing to answer), or a letter with a quest is touched."""
+    if getattr(s, "hero", None) is not None and len(p) >= 8 and p[4] == quests.OBJECT_TYPE:
+        quests.of(s).on_read(struct.unpack_from("<Q", p)[0], first=True)
 
 
 @handler(0x22f)
@@ -910,12 +920,27 @@ def on_cast(s, p):
             battlefield.battle_of(s).on_use(s, tgt)
             return
         battlefield.battle_of(s).stop_use(s)        # another spell: the flag is no longer being taken
+    if tgt >> 32 == quests.OBJECT_TYPE:
+        touch(s, spell, tgt)
+        return
+    if spell not in (skills.AUTO_ATTACK, skills.SWITCH_TARGET):
+        quests.of(s).on_spell(spell)
     if mounts.of(s).on_cast(spell) or pets.of(s).on_cast(spell) or crafting.of(s).on_cast(spell):
         return
     if itemfx.on_cast(s, spell):
         return
     mounts.of(s).dismount("spell cast")
     fight(s).cast(spell, tgt)
+
+
+def touch(s, spell, guid):
+    """A ground object touched with its spell: the cast bar first, if a quest has a use for it."""
+    q, ob = quests.of(s), objects.get(guid)
+    if ob is None or not q.can_use(ob):
+        fight(s).refuse(spell, castfx.CANNOT_USE, f"object {guid & 0xffffffff:#x}: nothing to do with it")
+        return
+    fight(s).stop_auto()
+    fight(s).work(spell, ob, lambda: q.use_object(guid))
 
 
 @handler(0x50c)
@@ -1077,6 +1102,7 @@ def on_npc_talk(s, p):
     """C->S 0x516 u64 npc: the speech-bubble button (talk to the targeted NPC)."""
     cr = getattr(s, "creatures", {}).get(struct.unpack_from("<Q", p)[0]) if len(p) >= 8 else None
     if cr is not None:
+        quests.of(s).on_meet(cr)
         teleport.on_talk(s, cr)
 
 
@@ -1166,7 +1192,8 @@ def on_item_use(s, p):
         if battlefield.battle_of(s) is not None:
             battlefield.battle_of(s).on_use(s, target)
             return
-        quests.of(s).use_object(target)
+        ob = objects.get(target)
+        touch(s, ob.datum if ob is not None else 0, target)
         return
     usable.use(s, fight(s), pos, item, target)
 

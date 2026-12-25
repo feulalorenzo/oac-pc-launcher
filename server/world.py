@@ -7,6 +7,7 @@ import struct
 import creaturedb
 import floating
 import lostbosses
+import questdata
 import tables
 
 CREATURE_TYPE = 0x40a
@@ -21,7 +22,8 @@ SOLO_BOSS_HP, SOLO_BOSS_DMG = 0.25, 0.15
 _proto = {r[0]: r for r in tables.load("creature_proto")[1]}
 _appearance = {r[0]: r for r in tables.load("creature_appearance")[1]}
 _looks = {r[0]: r for r in tables.load("creaturedisplayinfo")[1]}
-_spawns = [r for r in tables.load("creature_spawns")[1] if r[0] not in lostbosses.OUT] + lostbosses.rows()
+_spawns = [r for r in tables.load("creature_spawns")[1] if r[0] not in lostbosses.OUT] + lostbosses.rows() \
+    + questdata.npc_rows()
 for _r in _spawns:
     if _r[0] in floating.GROUND:
         _r[4] = floating.GROUND[_r[0]]

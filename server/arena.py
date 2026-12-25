@@ -518,7 +518,10 @@ class Match:
                 if s is not None and how == "win":
                     import daily
                     import events
+                    import quests
                     daily.count(s, daily.ARENA)
+                    if SIZE[self.queue] == 4:
+                        quests.of(s).on_win("arena")
                     events.add(s, events.ARENA)
                 honor = give_honor(s, HONOR[self.queue][how]) if s is not None else 0
                 sc = self.score[i]

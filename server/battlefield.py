@@ -578,6 +578,8 @@ class Battle(arena.Match):
                 s = online(i) if i not in self.gone else None
                 if s is not None and how == "win":
                     daily.count(s, daily.BATTLEFIELD)
+                    import quests
+                    quests.of(s).on_win("battlefield")
                     events.add(s, events.BATTLES)
                 d += struct.pack("<QI", guid_of(i), arena.give_honor(s, HONOR[how]) if s is not None else 0)
         arena.save()

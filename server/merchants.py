@@ -27,6 +27,7 @@ import struct
 import currency
 import items
 import loot
+import questdata
 import tables
 from common import log
 
@@ -40,6 +41,7 @@ COPPER, RUNES = 0, 5       # mode of a tab
 C_PRICE = 103               # items: price when the mode is not COPPER
 RUNE_SHOP = 2612
 VENDOR_ID = 0x40000000      # ids of the goods: VENDOR_ID + program row
+_GOODS_ID = 900000          # rows of the goods that are only in the text of a quest ("buy it in Nick's Shop")
 
 
 def programs(entry):
@@ -54,6 +56,8 @@ def tabs(entry):
     out = []
     for i, pr in enumerate(programs(entry)):
         rows = [r for r in PROGRAM_ITEMS.get(pr, []) if r[2] in items.ITEMS and items.has_icon(r[2])]
+        if entry == RUNE_SHOP and i == len(programs(entry)) - 1:
+            rows = rows + [(_GOODS_ID + e, pr, e, 1) for e in questdata.RUNE_GOODS]
         if rows:
             out.append((PROTO[entry][70 + i] or 0, rows))
     return out

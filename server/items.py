@@ -32,6 +32,7 @@ NAMES = {r[0]: r[-1] for r in tables.load("String_Item_en")[1]}
 # items.tbl columns (same as 1.3 up to 112): 1 class (0 consumable, 2 weapon, 4 armour, 6 material),
 # 3 name text, 5 quality, 8/9 buy/sell price, 11 slot type, 16 required level, 25 max stack
 C_CLASS, C_NAME, C_QUALITY, C_BUY, C_SELL, C_SLOT, C_LEVEL, C_STACK = 1, 3, 5, 8, 9, 11, 16, 25
+C_QUEST = 10                # class of the items that exist only for a quest
 C_BIND = 70             # 1 when picked up, 2 when equipped, 3 when used, 4 quest item, 5 to the account
 C_DURATION = 86         # seconds the item lasts (0 = for ever)
 C_GEM_LEVEL, C_GEM_COLOUR, C_COMBINED, C_OPEN = 114, 115, 116, 117   # gems and Manaprisms; 117: slots already open

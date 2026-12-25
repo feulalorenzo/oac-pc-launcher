@@ -24,7 +24,7 @@ COOLDOWN, READY, FAILED = 0x24f, 0x250, 0x251
 # reasons of 0x251 (texts of the client, table at 0x118decc)
 BAD_TARGET, NO_MANA, TARGET_DEAD, INTERRUPTED, NOT_READY, TOO_FAR = 0x8002, 0x8003, 0x8004, 0x8006, 0x8009, 0x800a
 NEED_TARGET, WRONG_WEAPON, NO_MORALE, NO_VIGOR, CANNOT_USE, NO_POWER = 0x800e, 0x8017, 0x801e, 0x801f, 0x8020, 0x8022
-C_SPEED, C_VISUAL = 21, 26
+C_CAST, C_SPEED, C_VISUAL = 16, 21, 26
 SPELLS = {r[0]: r for r in tables.load("spell_new")[1]}
 VISUALS = {r[0] for r in tables.load("c_spellvisual")[1]}
 

@@ -7,7 +7,8 @@ and reads its data with vtable +0x20 = 0x2fd7e0:
   u32 proto (+0x67c)        staticobject_proto col 0
   u32 look (+0x668)         staticobject_displayinfo (.bdae model), proto col 3
   u32 kind (+0x674)         proto col 1 (9 = storage box, 8 = mailbox)
-  u32 datum (+0x678)        proto col 8
+  u32 datum (+0x678)        proto col 8; on the objects a touch works on (TOUCHED) the spell of that touch, col 12:
+                            with 0 there a tap on them sends nothing
   u8 (+0x6a0)               1
   u32 (+0x6a4), u32 (+0x6a8) proto col 16, col 17 (0 -> 200)
   u32 (+0x6ac)              0   (new in 4.2.5)
@@ -25,12 +26,14 @@ import os
 import struct
 import time
 
+import questdata
 import tables
 
 OBJECT_TYPE = 0x12
+TOUCHED = (1, 3, 5, 6, 10)      # kinds whose touch casts the datum (0x2d3858): C->S 0x247, or 0x31b with the item it needs
 
 _PROTO = {r[0]: r for r in tables.load("staticobject_proto")[1]}
-_SPAWNS = [r for r in tables.load("staticobject_spawns")[1] if r[1] in _PROTO]
+_SPAWNS = [r for r in tables.load("staticobject_spawns")[1] if r[1] in _PROTO] + questdata.object_rows()
 
 # staticobject_proto col 19: festival decorations (1 Christmas, 9 Easter, 12 Halloween, 20 Thanksgiving,
 # 2 anniversary...). Shown only in their season (month, day from, month, day to); OAC_FESTIVAL=n forces one.
@@ -58,6 +61,8 @@ class StaticObject:
         self.scale = (row[11] or 1.0, row[12] or 1.0, row[13] or 1.0)
         p = _PROTO[self.proto]
         self.kind, self.display, self.datum = p[1], p[3], p[8]
+        if self.kind in TOUCHED and not self.datum:
+            self.datum = p[12]
         self.state = 0
         self.solid = False
         self.hidden = False        # the bridges and the flag of the battlefield

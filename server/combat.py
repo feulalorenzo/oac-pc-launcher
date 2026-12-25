@@ -677,6 +677,29 @@ class Combat:
                         tuple(self.hero["pos"]))
         log(f"GS {spell}: casting for {ms / 1000:.1f} s")
 
+    def work(self, spell, ob, then):
+        """A touch on a ground object: its cast bar ("Gather Normal", 2 s), then then(). Moving stops it."""
+        if self.dead or self.stunned:
+            self.refuse(spell, castfx.CANNOT_USE, "the hero cannot use it now")
+            return
+        if self.casting is not None:
+            self.refuse(spell, castfx.NOT_READY, "another spell is being cast")
+            return
+        ms = int(castfx.SPELLS[spell][castfx.C_CAST] or 0) if spell in castfx.SPELLS else 0
+        on = target_struct(ob.guid, ob.pos)
+        castfx.start(self.s, self.hero_guid(), spell, ms, on)
+        self.casting = asyncio.ensure_future(self.work_later(spell, on, ms, then)), spell, tuple(self.hero["pos"])
+
+    async def work_later(self, spell, on, ms, then):
+        try:
+            await asyncio.sleep(ms / 1000)
+        except asyncio.CancelledError:
+            return
+        self.casting = None
+        castfx.go(self.s, self.hero_guid(), spell, on)
+        if not self.dead:
+            then()
+
     async def cast_later(self, spell, guid, ms):
         """The end of the cast bar: the spell leaves, if the hero can still pay it and reach the target."""
         try:

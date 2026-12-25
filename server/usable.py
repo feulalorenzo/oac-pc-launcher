@@ -146,6 +146,9 @@ class Usable:
             elif not fight.dead:
                 packages.open_box(s, it)
             return
+        import quests
+        if it["entry"] in quests.START_ITEMS and not fight.dead and quests.of(s).read_item(it["entry"]):
+            return
         if row[59] != ON_USE or spell not in SPELLS:
             log(f"GS use {name}: not usable (spell {spell}, when {row[59]})")
             return
@@ -158,6 +161,10 @@ class Usable:
                 items.take(s, it, 1)
             return
         if fight.dead:
+            return
+        if quests.of(s).uses(spell) and (row[items.C_CLASS] == items.C_QUEST or spell in itemfx.CLOSED) \
+                and not itemfx.in_match(s):
+            self.for_quest(fight, it, spell)
             return
         why = self.refused(fight, it, row, spell) or itemfx.refused(s, spell)
         if why:
@@ -218,6 +225,20 @@ class Usable:
         real = [e for e in effects(spell) if e[7] and not (e[7] in BUFF_KINDS and not e[9])]
         return bool(real) and all(own(e) for e in real)
 
+    def for_quest(self, fight, it, spell):
+        """The item of a running quest: it does what the quest says and stays in the bag."""
+        import itemfx
+        import quests
+
+        def done():
+            itemfx.show(fight, spell)
+            quests.of(self.s).on_use(spell)
+        ms = SPELLS[spell][16]
+        if ms and self.casting is None:
+            self.start_cast(fight, spell, fight, ms / 1000, done)
+        elif not ms:
+            done()
+
     def finish(self, fight, it, spell, on, target):
         """The item does what it has to do; then it is used up, unless it is one that stays."""
         import itemfx
@@ -252,6 +273,8 @@ class Usable:
         if used == "used up" or used == "now" and row[items.C_CLASS] not in KEPT:
             items.take(s, it, 1)
         import achievements
+        import quests
+        quests.of(s).on_use(spell)
         achievements.on_use(s, entry)
         log(f"GS used {name} (spell {spell} {SPELLS[spell][3]})")
 
