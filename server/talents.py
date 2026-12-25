@@ -48,11 +48,13 @@ for _r in tables.load("spell_talent_skills")[1]:
         SKILLS.setdefault(_r[1], []).append(_r[2])
 
 FLAT, PCT = 4, 14                       # spell_effect col 7: Modifier Attribute / ... by PCT (or Percent)
-ATTR = {0: "armor", 1: "max_hp", 25: "str", 26: "agi", 27: "sta", 28: "wis", 83: "taken", 29: "attack", 30: "attack",
+ATTR = {35: "block_value", 42: "mana_regen", 43: "hp_regen", 0: "armor", 1: "max_hp", 25: "str", 26: "agi", 27: "sta", 28: "wis", 83: "taken", 29: "attack", 30: "attack",
         32: "crit", 40: "crit", 90: "crit", 77: "damage", 78: "damage", 84: "healing", 82: "kill_xp",
         38: "spell_power", 41: "heal_power"}
-# flat points: 18 / 90 % of critical chance (melee, spells), 19 / 91 % of hit chance; the "Levels", 0.1% each (wiki, Attributes)
-ATTR_FLAT = {18: "crit_melee", 90: "crit_spell", 19: "hit_pct", 91: "spell_hit_pct", 31: "hit_lv", 32: "crit_lv", 36: "dodge_lv", 37: "parry_lv",
+# flat points: 18 / 90 % of critical chance (melee, spells), 19 / 91 % of hit chance, 20 / 21 / 22 % of block, dodge and parry,
+# 93 / 95 % of haste (attacks, spells); the "Levels", 0.1% each (wiki, Attributes)
+ATTR_FLAT = {20: "block_pct", 21: "dodge_pct", 22: "parry_pct", 34: "block_lv", 93: "haste_pct", 95: "spell_haste_pct",
+             18: "crit_melee", 90: "crit_spell", 19: "hit_pct", 91: "spell_hit_pct", 31: "hit_lv", 32: "crit_lv", 36: "dodge_lv", 37: "parry_lv",
              39: "spell_hit_lv", 40: "spell_crit_lv", 92: "haste_lv", 94: "spell_haste_lv"}
 CARDS = 13202                           # Card Boxman (pets.py): "your skill damage by 2%"; its mask is of older skills
 EXTRA_DAMAGE = 63                       # "Extra Damage": base = % of the damage taken
@@ -81,9 +83,16 @@ def passive(spell):
 
 
 def passives(c):
-    """The passive talent spells that count now (some need a kind of item worn, e.g. a shield)."""
+    """The passive spells that count now: of the talents (some need a kind of item worn, e.g. a shield) and of
+    the gear."""
     import equipment
-    return [sp for sp in spells(c) if passive(sp) and equipment.meets(c, SPELLS[sp])]
+    return [sp for sp in spells(c) if passive(sp) and equipment.meets(c, SPELLS[sp])] + gear(c)
+
+
+def gear(c):
+    """The passive spells of the worn items and sets ("Gear Mastery: ...")."""
+    import equipment
+    return [sp for sp in equipment.spells_worn(c) if passive(sp)]
 
 
 def active_spells(c):
@@ -138,7 +147,7 @@ def refresh(s):
 
 MASK = slice(44, 61)
 SPELL_FLAT, SPELL_PCT = 8, 9
-DURATION, CRIT, COOLDOWN, CAST_TIME, COST, DAMAGE, ABSORB = 1, 4, 6, 5, 7, 11, 33
+DURATION, CRIT, COOLDOWN, CAST_TIME, COST, CRIT_DAMAGE, DAMAGE, ABSORB = 1, 4, 6, 5, 7, 8, 11, 33
 
 
 def spell_mods(spell):
@@ -168,13 +177,34 @@ def modify(c, spell, what, value, buffs=None):
     for sp in passives(c) + list(buffs):
         for mask, kind, how, v in spell_mods(sp):
             if kind == what and any(a & b for a, b in zip(mask, target[MASK])):
-                if how == SPELL_FLAT:
-                    flat += v
+                if how == SPELL_FLAT:        # damage: -45 is 45 points more ("T1 FB Dam"), as 73 is ("T2 Mil AOE")
+                    flat += abs(v) if what == DAMAGE else v
                 else:
                     pct += v
     if not flat and not pct:
         return value
     return max(0, int((value + flat) * (100 + pct) / 100))
+
+
+def points(c, spell, what, buffs):
+    """Sum of the modifiers of a property that starts from nothing: % of critical chance or critical damage."""
+    target = SPELLS.get(spell)
+    return sum(v for sp in passives(c) + list(buffs) for mask, kind, _, v in spell_mods(sp)
+               if kind == what and target is not None and any(a & b for a, b in zip(mask, target[MASK])))
+
+
+HEAL_MAX = 200          # Seal of Flame has 1500 for "15%": it is not for heals
+
+
+def healing(c, spell, value, buffs):
+    """Life given back by a spell after the talents and the gear ("spell effectiveness": 101 or -10%, always more)."""
+    target = SPELLS.get(spell)
+    flat = pct = 0
+    for sp in passives(c) + list(buffs):
+        for mask, kind, how, v in spell_mods(sp):
+            if kind == DAMAGE and sp != CARDS and abs(v) <= HEAL_MAX and target is not None and any(a & b for a, b in zip(mask, target[MASK])):
+                flat, pct = (flat + abs(v), pct) if how == SPELL_FLAT else (flat, pct + abs(v))
+    return int((value + flat) * (100 + pct) / 100)
 
 
 def block(c):

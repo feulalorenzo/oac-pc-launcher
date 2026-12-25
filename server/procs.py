@@ -28,10 +28,14 @@ import random
 import re
 import time
 
+import auras
 import talents
 from common import log
 
 MELEE_DONE = 1 | 4
+MELEE_NORMAL, MELEE_CRIT = 1, 4                 # "critical melee attacks": only the 4
+RANGED_NORMAL, RANGED_CRIT = 0x100, 0x400       # "Melee and Ranged Attacks" = 0x505
+AVOIDED = 0x20 | 0x80 | 0x2000                  # "When you parry, dodge or block" (Eternal Life - Black Tortoise)
 MELEE_TAKEN = 2
 DAMAGE_TAKEN = 1 << 14
 SPELL_CAST = 1 << 28
@@ -76,7 +80,9 @@ def procs(c, buffs=()):
     """[(when, chance, spell, mask, needs)] of the hero's talents (and of the items' buffs it has on)."""
     out = []
     import itemfx
-    for sp in talents.passives(c) + [x for x in buffs if x in itemfx.PROCS and x != itemfx.THOR]:
+    worn = talents.gear(c)               # gear_procs
+    for sp in [x for x in talents.passives(c) if x not in worn] + \
+            [x for x in dict.fromkeys(buffs) if x in itemfx.PROCS and x != itemfx.THOR]:
         r = talents.SPELLS[sp]
         for e in r[33:38]:
             e = talents.EFFECTS.get(e)
@@ -91,6 +97,31 @@ def procs(c, buffs=()):
                 continue    # a hidden condition: it would trigger on every hit
             out.append((e[20], e[9], e[11], r[talents.MASK], need))
     return out
+
+
+BELOW = re.compile(r"(?:HP is|you are) below (\d+)%", re.I)     # "When you are below 30% HP"
+
+
+def gear_procs(c):
+    """The same for the worn items and sets. "HP is below 25%" is in the spell's own text."""
+    import itemfx
+    out = []
+    for sp in talents.gear(c):
+        r = talents.SPELLS[sp]
+        life = BELOW.search(itemfx.TEXTS.get(r[7], ""))
+        for e in (talents.EFFECTS.get(x) for x in r[33:38]):
+            if e is not None and e[7] == 15 and e[20] and e[9] > 0 and not any(e[12:20]) and doable(e[11]):
+                out.append((e[20], e[9], e[11], r[talents.MASK], {"life": int(life.group(1))} if life else {}))
+    return out
+
+
+def doable(spell):
+    """Does the server know what the triggered spell does? Not the ones that ask for a stun or a silence, and those
+    with nothing but scripts (18), auras taken away (12), invisibility (24) or cooldowns (15)."""
+    r = talents.SPELLS.get(spell)
+    es = [talents.EFFECTS[x] for x in (r[33:38] if r else []) if x in talents.EFFECTS]
+    return any(auras.self_buff(e[11]) if e[7] == auras.AGAIN else e[7] not in (0, 12, 15, 18, 24) for e in es) \
+        and not any(x not in (0, 14) for e in es for x in e[12:20])
 
 
 def chained(spell):
@@ -148,7 +179,8 @@ def fire(fight, when, cr=None, spell=None):
     c = fight.hero
     target = talents.SPELLS.get(spell) if spell else None
     done = set()                     # two talent spells can give the same proc (Entrancing Void)
-    for flags, chance, trig, mask, need in procs(c, fight.auras.active_buffs()):
+    own = procs(c, fight.auras.active_buffs())
+    for i, (flags, chance, trig, mask, need) in enumerate(own + gear_procs(c)):
         if not flags & when or trig in done:
             continue
         if "aura" in need and not fight.auras.on_hero(need["aura"]):
@@ -163,16 +195,17 @@ def fire(fight, when, cr=None, spell=None):
         if trig == spell or not roll(chance):
             continue
         done.add(trig)
-        cast(fight, trig, cr)
+        cast(fight, trig, cr, worn=i >= len(own))
 
 
-def cast(fight, spell, cr, depth=0):
+def cast(fight, spell, cr, depth=0, worn=False):
+    """worn: an effect of the gear, which does not grow with the level."""
     r = talents.SPELLS[spell]
     if depth > 3 or not allowed(fight, spell, cr):
         return
     log(f"GS proc: {r[3]} ({spell})")
     alive = cr is not None and not cr.dead and cr.hp > 0
     import spells                     # damage, heals, resource and chained spells (spells.py)
-    spells.Cast(fight, spell).run(cr if alive else None, depth + 1)
+    spells.Cast(fight, spell, worn=worn).run(cr if alive else None, depth + 1)
     alive = cr is not None and not cr.dead and cr.hp > 0
-    fight.auras.apply(spell, cr if alive else None, fight.hero.get("level", 1))
+    fight.auras.apply(spell, cr if alive else None, 0 if worn else fight.hero.get("level", 1))

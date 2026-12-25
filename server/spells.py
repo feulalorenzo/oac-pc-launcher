@@ -51,6 +51,7 @@ MAGIC = range(1, 7)                # schools: 1 fire, 2 frost, 3 poison, 4 light
 DMG_PLAIN, DMG_WEAPON, DMG_POWER, DMG_ARMOR, DMG_OFFHAND, DMG_RANGED, DMG_SHIELD = 1, 23, 21, 22, 27, 28, 31
 DMG_WEAPON_POWER, DMG_SPELL, DMG_BASE = 56, 66, 68
 HEAL, HEAL_PCT, HEAL_PCT2, HEAL_POWER = 3, 26, 58, 67
+BLOCK_VALUE = 35                   # spell attribute (col 11)
 POWER, POWER_PCT, TRIGGER, AOE_TRIGGER = 6, 32, 9, 30
 
 
@@ -98,11 +99,12 @@ def friends_hit(f, e, ally=None):
 class Cast:
     """One cast of a spell by the hero (fight = combat.Combat)."""
 
-    def __init__(self, fight, spell, ally=None, can_miss=False):
+    def __init__(self, fight, spell, ally=None, can_miss=False, worn=False):
         self.f, self.spell, self.ally = fight, spell, ally       # ally: the group member it is cast on
         self.c = fight.hero
         self.m = fight.mods()
         self.row = SPELLS[spell]
+        self.worn = worn                 # an effect of the gear (procs.cast)
         self.can_miss = can_miss         # the skills the hero casts; not what they trigger, nor the items
         self.missed = {}                 # guid -> did it miss (one roll for all the effects)
 
@@ -142,12 +144,14 @@ class Cast:
             self.f.power.set(0)
             return self.weapon_roll() * pw * misc // 100000
         if t == DMG_SPELL:
-            return stats.spell_power(self.c, self.m) * roll(e) // 100 + misc
+            return stats.spell_power(self.c, self.m, e[8] if e[8] in MAGIC else 0) * roll(e) // 100 + misc
         if t == DMG_BASE:
             return base + random.randint(0, int(e[10] or 0))
         if t == DMG_SHIELD:
             return base + equipment.armor(self.c) * (misc or 100) // 1000
         if t == DMG_ARMOR and "Attribute" in str(e[22]):
+            if misc == BLOCK_VALUE:              # Shield Slap: 155% of the block value
+                return stats.block_value(self.c, self.m) * base // 100
             ap = stats.attack_power(self.c, self.m)[0] if misc in (29, 30) else 0
             return ap * base // 100
         if t == HEAL:
@@ -191,12 +195,13 @@ class Cast:
                 if depth < 3 and trig in SPELLS and trig != self.spell and \
                         (t == AOE_TRIGGER or random.random() * 100 < (e[9] or 100)):
                     import procs           # its conditions (life thresholds, internal cooldown)
-                    procs.cast(self.f, trig, cr, depth + 1)
+                    procs.cast(self.f, trig, cr, depth + 1, self.worn)
                 continue
             n = self.amount(e)
             if n is None or n == 0:
                 continue
             if n < 0:
+                n = -talents.healing(self.c, self.spell, -n, self.f.auras.active_buffs())
                 for f in friends_hit(self.f, e, self.ally):       # "healing effects on you": Combat.heal
                     self.f.count_healing(f.heal(-n), f)
                     log(f"GS   {self.row[3]}: heals {f.hero['name']} {-n}")
@@ -208,10 +213,13 @@ class Cast:
                 if self.misses(victim, magic):
                     continue
                 dmg = talents.modify(self.c, self.spell, talents.DAMAGE, n)
+                buffs = self.f.auras.active_buffs()
                 chance = stats.spell_crit_pct(self.c, self.m) / 100 if magic else self.f.crit_chance()
+                chance += talents.points(self.c, self.spell, talents.CRIT, buffs) / 100
                 crit = random.random() < chance
                 if crit:
-                    dmg = int(dmg * (stats.SPELL_CRIT_MULT if magic else stats.CRIT_MULT))
+                    more = 1 + talents.points(self.c, self.spell, talents.CRIT_DAMAGE, buffs) / 100
+                    dmg = int(dmg * (stats.SPELL_CRIT_MULT if magic else stats.CRIT_MULT) * more)
                 self.f.hit(victim, max(1, dmg), crit, magic)
                 hit.append(victim)
         return hit
@@ -235,8 +243,7 @@ def cast_ms(c, m, spell):
     """Casting time (ms) after the talents and the haste: of spells for the magic schools, else the ranged one."""
     ms = talents.modify(c, spell, talents.CAST_TIME, int(SPELLS[spell][16] or 0))
     es = effects(spell) + effects(spell, aura=True)
-    lv = stats.levels(c, m, "spell_haste_lv" if any(e[8] in MAGIC for e in es) else "haste_lv")
-    return int(ms * 100 / (100 + lv * stats.LEVEL_PCT))
+    return int(ms * 100 / (100 + stats.haste_pct(c, m, any(e[8] in MAGIC for e in es))))
 
 
 def immediate_damage(spell):

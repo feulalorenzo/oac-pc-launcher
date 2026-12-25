@@ -18,6 +18,7 @@ import struct
 
 import items
 import storage
+import tables
 from common import log
 
 EQUIP_SLOTS = range(0, items.BAG_FIRST)
@@ -114,8 +115,50 @@ def meets(c, spell_row):
     return mask in (0, 0xffffffff, 0x7fffffff) or bool(mask & (1 << r[2]))
 
 
+ARMOR_VALUE, BLOCK_VALUE = 10, 21             # item attributes (col 28..): "Increase Armor Value / block value by %d"
+ARMOR, SHIELD = 4, 5                          # items col 1 and col 2 of a shield
+C_SHIELD_BLOCK = 81                           # a shield's own block value ("Reduce 40 damage when blocking", Evil Pavise)
+
+
+def attribute(r, kind):
+    """Sum of the item attribute `kind` on one item (row r)."""
+    return sum(int(r[29 + 2 * i]) for i in range(min(r[27] or 0, 10)) if r[28 + 2 * i] == kind)
+
+
 def armor(c):
-    return sum(int(row(it)[54]) for it in equipped(c) if row(it) is not None)
+    """Armor of the worn items, with their "Increase Armor Value by"."""
+    return sum(int(r[54]) + attribute(r, ARMOR_VALUE) for r in map(row, equipped(c)) if r is not None)
+
+
+def shield(c):
+    """The row of the shield in the off hand, None without one."""
+    it = at(c, 14)
+    r = row(it) if it else None
+    return r if r is not None and (r[items.C_CLASS], r[2]) == (ARMOR, SHIELD) else None
+
+
+# item_set.tbl: col 1..19 = the spell of 2, 3 .. 20 pieces worn, col 20 name, col 21..40 the pieces.
+# items col 58 = the spell of a worn item when col 59 = 2 ("Gear Mastery: ...")
+SETS = [(frozenset(e for e in r[21:41] if e), [(i + 1, r[i]) for i in range(1, 20) if r[i]])
+        for r in tables.load("item_set")[1]]
+SETS_OF = {}
+for _s in SETS:
+    for _e in _s[0]:
+        SETS_OF.setdefault(_e, []).append(_s)
+WHEN_WORN = 2
+
+
+def spells_worn(c):
+    """The spells that the worn items and the sets they make give. The same item spell counts once ("If you
+    equip more than one weapon or shield that provides more XP, only one will have this effect")."""
+    worn = {it["entry"] for it in equipped(c)}
+    rows = [items.ITEMS[e] for e in sorted(worn) if e in items.ITEMS]
+    out = list(dict.fromkeys(r[58] for r in rows if r[59] == WHEN_WORN and r[58]))
+    sets = {id(s): s for e in sorted(worn) for s in SETS_OF.get(e, ())}
+    for pieces, bonuses in sets.values():
+        n = len(pieces & worn)
+        out += [spell for need, spell in bonuses if n >= need]
+    return out
 
 
 class Equipment:

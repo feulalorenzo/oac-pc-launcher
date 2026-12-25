@@ -5,7 +5,8 @@ spell uses, col 41 = how much. The client shows it in the portrait ring: hero fi
 max, S->C 0x9e) and the status packet 0x93 (level, hp, power, max hp, max power).
 
 Our rules (the client has no tables for them):
-  mana    max as stats.max_mana (100 + 60 a level + 15 per wisdom); regenerates 4% a second in a fight, 10% out of it
+  mana    max as stats.max_mana (100 + 60 a level + 15 per wisdom); regenerates 4% a second in a fight, 10% out of it,
+          plus the "mana regeneration per 8 sec" of gear and buffs
   rage    max 100, starts at 0; +8 for each hit dealt, +4 for each hit taken; -3 a second out of a fight
   energy  max 100, +10 a second
 """
@@ -35,6 +36,12 @@ def max_of(c):
     return stats.max_mana(c)
 
 
+def talents_mods(c):
+    import stats
+    import talents
+    return talents.mods(c, stats.combat_buffs(c))
+
+
 def start_value(c):
     """Entering the world: rage empty, the others full."""
     return 0 if kind_of(c) == RAGE else max_of(c)
@@ -58,6 +65,7 @@ class Power:
         self.in_combat = in_combat
         c = s.hero
         c["mp"] = min(c.get("mp", start_value(c)), max_of(c))
+        self.rest = 0.0          # the part of a point of mana restored so far
         self.task = asyncio.ensure_future(self.loop())
 
     @property
@@ -104,6 +112,13 @@ class Power:
         if self.kind == RAGE:
             self.set(self.cur + RAGE_HURT)
 
+    def regen(self, mx, fight):
+        """Mana restored in a second."""
+        import stats
+        c = self.s.hero
+        own = mx * (4 if fight else 10) // 100 * stats.REGEN_PERIOD
+        return stats.regen(c, talents_mods(c), "mana_regen", own) / stats.REGEN_PERIOD
+
     def reset(self):
         self.set(start_value(self.s.hero), send_max=True)
 
@@ -116,7 +131,9 @@ class Power:
                     continue
                 cur, mx, fight = self.cur, max_of(c), self.in_combat()
                 if self.kind == MANA and cur < mx:
-                    self.set(cur + max(1, mx * (4 if fight else 10) // 100))
+                    self.rest += max(1.0, self.regen(mx, fight))
+                    self.set(cur + int(self.rest))
+                    self.rest %= 1
                 elif self.kind == ENERGY and cur < mx:
                     self.set(cur + ENERGY_REGEN)
                 elif self.kind == RAGE and cur > 0 and not fight:

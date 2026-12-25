@@ -42,7 +42,8 @@ from common import log
 
 SWING_S = 2.0       # pace of the automatic attack
 MELEE_RANGE = 4.0
-HIT_NORMAL, HIT_CRIT, HIT_DODGE, HIT_MISS = 7, 5, 1, 0   # 1.3: 0 missed, 1 dodged, 2 parried
+# what the client writes (0x3047fc): "Miss", "Dodge", "Parry", "Block"; the damage left goes with a block too
+HIT_NORMAL, HIT_CRIT, HIT_BLOCK, HIT_PARRY, HIT_DODGE, HIT_MISS = 7, 5, 4, 2, 1, 0
 CORPSE_S, RESPAWN_S = 15, 20
 LOOT_TEST = os.environ.get("OAC_LOOT_TEST") == "1"
 TEST_DMG = float(os.environ.get("OAC_TEST_DMG", "1"))   # tests: damage multiplier of the hero
@@ -174,6 +175,7 @@ class Combat:
         self.regen_task = asyncio.ensure_future(self.regen_loop())
         self.watch_task = asyncio.ensure_future(chase.watch(self))
         self.auras = auras.Auras(s)
+        self.auras.spawn(self.auras.worn_loop())
         self.cooldowns = spells.Cooldowns(s)
         self.casting = None      # (task, spell, where the hero was) of a spell with a casting time
         self.power = power.Power(s, lambda: bool(self.aggro) or (self.task is not None and not self.task.done()))
@@ -233,13 +235,20 @@ class Combat:
             m.count(self.s, healing=amount, healed=(to or self).s)
 
     async def regen_loop(self):
+        """The "health regeneration per 8 sec" of gear and buffs counts in a fight too (our guess)."""
+        rest = 0.0
         try:
             while True:
                 await asyncio.sleep(REGEN_S)
                 if getattr(self.s, "hero", None) is None or self.dead or self.hp >= self.max_hp:
                     continue
-                if time.monotonic() - self.last_hit >= PEACE_S and not self.aggro:
-                    self.heal(max(1, int(self.max_hp * REGEN_PCT)))
+                peace = time.monotonic() - self.last_hit >= PEACE_S and not self.aggro
+                part = REGEN_S / stats.REGEN_PERIOD
+                own = max(1, int(self.max_hp * REGEN_PCT)) / part if peace else 0
+                rest += stats.regen(self.hero, self.mods(), "hp_regen", own) * part
+                if rest >= 1:
+                    self.heal(int(rest))
+                    rest %= 1
         except asyncio.CancelledError:
             return
 
@@ -323,25 +332,30 @@ class Combat:
         lo, hi = cr.dmg
         dmg = itemfx.dealt(cr, random.randint(min(lo, hi), max(lo, hi)))
         dmg = max(1, int(dmg * MOB_TEST_DMG) - self.armor() // 10)
-        if random.random() < self.dodge_chance():
-            self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), 0, kind=HIT_DODGE), quiet=True)
-            log(f"GS the hero dodges {cr.guid:#x}")
+        kind = self.avoid()
+        if kind is not None:
+            self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), 0, kind=kind), quiet=True)
+            log(f"GS the hero {'parries' if kind == HIT_PARRY else 'dodges'} {cr.guid:#x}")
+            procs.fire(self, procs.AVOIDED, cr)
             return
-        crit = random.random() < 0.05
+        blocked = self.block()
+        dmg = max(0, dmg - blocked)
+        crit = not blocked and random.random() < 0.05
         if crit:
             dmg = int(dmg * stats.CRIT_MULT)
         dmg = min(self.auras.absorb(dmg), self.hp)
         self.last_hit = time.monotonic()
-        self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), dmg, crit), quiet=True)
+        self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), dmg, crit, HIT_BLOCK if blocked else None), quiet=True)
         self.power.on_hit_taken()
         self.set_hp(self.hp - dmg)
-        log(f"GS {cr.guid:#x} hits the hero: {dmg} (life {self.hp}/{self.max_hp})")
+        shown = f"{dmg}, blocked up to {blocked}" if blocked else dmg
+        log(f"GS {cr.guid:#x} hits the hero: {shown} (life {self.hp}/{self.max_hp})")
         if self.dead:
             self.hero_died(cr)
         else:
             if TEST_STUN:
                 self.stun(TEST_STUN, cr, stun_secs(TEST_STUN))
-            procs.fire(self, procs.MELEE_TAKEN | procs.DAMAGE_TAKEN, cr)
+            procs.fire(self, procs.MELEE_TAKEN | procs.DAMAGE_TAKEN | (procs.AVOIDED if blocked else 0), cr)
             itemfx.on_hurt(self, cr)
 
     @property
@@ -432,14 +446,20 @@ class Combat:
     def crit_chance(self):
         return stats.crit_pct(self.hero, self.mods()) / 100
 
-    def dodge_chance(self):
-        """Dodge and parry (a parried hit shows as dodged)."""
+    def avoid(self):
+        """The hero dodges (HIT_DODGE) or parries (HIT_PARRY) an attack, or neither (None)."""
         m = self.mods()
-        return (stats.dodge_pct(self.hero, m) + stats.levels(self.hero, m, "parry_lv") * stats.LEVEL_PCT) / 100
+        roll, dodge = random.random() * 100, stats.dodge_pct(self.hero, m)
+        return HIT_DODGE if roll < dodge else HIT_PARRY if roll < dodge + stats.parry_pct(self.hero, m) else None
+
+    def block(self):
+        """Damage that the hero's shield stops of an attack, 0 if it does not block."""
+        m = self.mods()
+        return stats.block_value(self.hero, m) if random.random() * 100 < stats.block_pct(self.hero, m) else 0
 
     def swing(self):
         """Seconds between two hits, with the haste levels of gear and buffs."""
-        return SWING_S * 100 / (100 + stats.levels(self.hero, self.mods(), "haste_lv") * stats.LEVEL_PCT)
+        return SWING_S * 100 / (100 + stats.haste_pct(self.hero, self.mods()))
 
     def misses(self, cr, magic=False):
         """The hero's hit on cr misses: 5%, less with the hit levels (stats.miss_pct)."""
@@ -473,25 +493,31 @@ class Combat:
                 if cr is None or cr.hp <= 0:
                     break
                 if self.in_range(cr) and not self.stunned and self.casting is None:
-                    if isinstance(cr, pvp.Rival) and random.random() < cr.f.dodge_chance():
-                        self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=HIT_DODGE), quiet=True)
+                    rival = isinstance(cr, pvp.Rival)
+                    kind = cr.f.avoid() if rival else None
+                    if kind is not None:
+                        self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=kind), quiet=True)
                         await asyncio.sleep(self.swing())
                         continue
                     if self.misses(cr):
                         await asyncio.sleep(self.swing())
                         continue
-                    crit = random.random() < self.crit_chance()
-                    self.hit(cr, int(self.damage() * (stats.CRIT_MULT if crit else 1)), crit)
-                    procs.fire(self, procs.MELEE_DONE, cr)
+                    blocked = cr.f.block() if rival else 0
+                    crit = not blocked and random.random() < self.crit_chance()
+                    self.hit(cr, int(self.damage() * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked)
+                    done = procs.MELEE_CRIT if crit else procs.MELEE_NORMAL
+                    if self.hero.get("kind") == 3:                  # the ranger's bow
+                        done |= procs.RANGED_CRIT if crit else procs.RANGED_NORMAL
+                    procs.fire(self, done, cr)
                 await asyncio.sleep(self.swing())
         except asyncio.CancelledError:
             return
         self.task = None
 
-    def hit(self, cr, dmg, crit=False, magic=False):
+    def hit(self, cr, dmg, crit=False, magic=False, blocked=0):
         import itemfx
         if isinstance(cr, pvp.Rival):
-            pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic)
+            pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic, blocked)
             return
         if cr.returning:
             return                      # it is going back to its place: nobody can hurt it

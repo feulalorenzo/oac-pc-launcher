@@ -31,6 +31,10 @@ BUFF_TARGETS = (1, 6, 11)  # spell_effect col 4 of modifiers on the caster (6: i
 MORPH = 17                # spell_effect col 7: "META: Aura state metamorphoses", col 11 = creaturedisplayinfo
 SPEEDUP = 16              # spell_effect col 7: base = % speed
 CHILL_PCT = 30            # % slower under a chill (the table gives no number: our guess)
+AGAIN = 37                              # spell_effect col 7: "Periodic Trigger Spell", col 9 chance, col 11 spell
+OF_ATTRIBUTE, BLOCK_VALUE = 61, 35      # spell_effect col 7: "Energy Field by Attribute", col 11 = attribute
+C_STACKS = 67                           # spell_new: how many times the aura adds up ("stacked up to 5 times")
+FIELD = 3                               # spell_effect col 7: "Energy Field", col 11 = % of the damage it takes
 UNLIMITED = 9999999      # Energy Field base: not a shield, a change of the damage taken
 
 
@@ -91,12 +95,13 @@ class Auras:
         self.reduce = {}         # spell -> (end, PCT): damage taken changed while it lasts
         self.tasks = []
         self.buffs = {}          # spell -> end (monotonic): modifiers on the hero (talents.mods)
+        self.stacks = {}         # spell -> how many times a buff of self.buffs counts, if more than one
         self.slows = {}          # spell -> (end, PCT): another player slowed the hero (mounts.bonus_speed)
         self.active = {}         # spell -> end: every aura on the hero (talent procs that need one)
 
     def active_buffs(self):
         now = time.monotonic()
-        return [sp for sp, end in self.buffs.items() if end > now]
+        return [sp for sp, end in self.buffs.items() if end > now for _ in range(self.stacks.get(sp, 1))]
 
     def morph(self):
         """creaturedisplayinfo id of the hero's transformation (spell_effect col 7 = 17), 0 without one."""
@@ -123,7 +128,8 @@ class Auras:
         remove(self.s, unit, self.s.hero_guid, spell)
 
     def apply(self, spell, cr, level):
-        """Effects over time of a spell that just landed (cr = its target, if any)."""
+        """Effects over time of a spell that just landed (cr = its target, if any). level 0: a gear effect, whose
+        text gives the numbers as they are."""
         r = SPELLS.get(spell)
         if r is None or r[31] <= 0:
             return
@@ -153,6 +159,9 @@ class Auras:
                 chase.halt(cr)
                 on_cr = True
                 log(f"GS   {r[3]}: creature {cr.guid & 0xffffffff} stunned for {dur / 1000:.0f} s")
+            elif e[7] == AGAIN and self_buff(e[11]):      # "Every 2 sec., your Block level increases by 40"
+                self.spawn(self.again(e[11], base, interval, dur / 1000))
+                on_hero = True
             elif k == "hot" and base > 0:
                 self.spawn(self.hot(spell, int(base * (1 + 0.1 * level)), interval, dur / 1000))
                 on_hero = True
@@ -165,8 +174,16 @@ class Auras:
                 self.spawn(self.hide_hero_later(spell, dur / 1000))
                 on_hero = True
                 log(f"GS   {r[3]}: damage taken {pct:+d}% for {dur / 1000:.0f} s")
+            elif k == "shield" and level == 0 and e[7] == FIELD and 0 < e[11] < 100:     # Repression: 10% of the damage
+                self.reduce[spell] = (time.monotonic() + dur / 1000, -e[11])
+                self.spawn(self.hide_hero_later(spell, dur / 1000))
+                on_hero = True
             elif k == "shield" and base > 0:
-                self.shield = talents.modify(hero, spell, talents.ABSORB, int(base * (1 + 0.1 * level)))
+                import stats
+                size = int(base * (1 + 0.1 * level))
+                if e[7] == OF_ATTRIBUTE and e[11] == BLOCK_VALUE:     # "95% of your Block Value" + col 10
+                    size = stats.block_value(hero, self.s.combat.mods()) * base // 100 + int(e[10] or 0)
+                self.shield = talents.modify(hero, spell, talents.ABSORB, size)
                 self.shield_spell = spell
                 self.spawn(self.expire_shield(spell, dur / 1000))
                 on_hero = True
@@ -184,8 +201,14 @@ class Auras:
         """A buff on the hero for secs (also the ones of used items, saved by usable.py)."""
         import itemfx
         renewed = self.buffs.get(spell, 0) > time.monotonic()
+        n = min(max(1, SPELLS[spell][C_STACKS]), self.stacks.get(spell, 1) + 1) if renewed else 1
+        more = n > self.stacks.get(spell, 1)
+        self.stacks[spell] = n
         self.buffs[spell] = self.active[spell] = time.monotonic() + secs
         self.show(self.s.hero_guid, spell, secs * 1000)
+        if more:
+            log(f"GS   {SPELLS[spell][3]}: {n} times")
+            self.changed(spell)
         if not renewed:
             log(f"GS   {SPELLS[spell][3]}: buff for {secs:.0f} s")
             self.changed(spell)
@@ -245,6 +268,7 @@ class Auras:
 
     def stop_buff(self, spell):
         """The buff ends now."""
+        self.stacks.pop(spell, None)
         if self.buffs.pop(spell, None) is not None:
             self.active.pop(spell, None)
             self.hide(self.s.hero_guid, spell)
@@ -278,6 +302,35 @@ class Auras:
                 self.s.combat.hit(cr, per_tick, magic=True)
         except asyncio.CancelledError:
             pass
+
+    async def worn_loop(self):
+        """The passive gear effects that work by themselves ("a 100% chance to trigger the Scalding Malice effect on
+        yourself every 4 sec")."""
+        import procs
+        import talents
+        last = {}
+        while True:
+            await asyncio.sleep(1)
+            if getattr(self.s, "hero", None) is None or self.s.combat.dead:
+                continue
+            now = time.monotonic()
+            for sp in talents.gear(self.s.hero):
+                for e in aura_effects(sp):
+                    if e[7] != AGAIN or not self_buff(e[11]) \
+                            or now - last.setdefault(sp, now) < (SPELLS[sp][32] or 2000) / 1000:
+                        continue
+                    last[sp] = now
+                    if procs.roll(e[9]):
+                        procs.cast(self.s.combat, e[11], None, worn=True)
+
+    async def again(self, spell, chance, interval, secs):
+        import procs
+        for _ in range(max(1, int(secs / interval))):
+            await asyncio.sleep(interval)
+            if self.s.combat.dead:
+                return
+            if procs.roll(chance):
+                procs.cast(self.s.combat, spell, None, worn=True)
 
     async def hot(self, spell, per_tick, interval, secs):
         cb = self.s.combat

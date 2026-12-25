@@ -24,7 +24,6 @@ import guildspells
 import stats
 from common import log
 
-RESILIENCE = 59
 RESILIENCE_MAX = 60             # %
 CONTROL_S = 15.0
 ARMOR_MAX = 0.75
@@ -115,23 +114,23 @@ def team_for(viewer, s):
     return int( arena.match_of(s) is m and m.team(viewer) != m.team(s))
 
 
-def reduced(attacker, victim, dmg, magic):
-    """Damage left after the victim's armor (physical), resilience, damage reductions and shield."""
-    import itemfx
+def reduced(attacker, victim, dmg, magic, blocked=0):
+    """Damage left after the victim's armor (physical), resilience, block, damage reductions and shield."""
     if not magic:
         a = max(0, victim.armor())
         dmg *= 1 - min(ARMOR_MAX, a / (a + 400 + 85 * attacker.hero.get("level", 1)))
-    res = itemfx.resilience(stats.attributes(victim.hero).get(RESILIENCE, 0), victim.auras.active_buffs())
+    res = stats.resilience(victim.hero, victim.auras.active_buffs())
     res *= stats.LEVEL_PCT
     res += guildspells.resilience(victim.auras.active_buffs())
     dmg *= 1 - min(RESILIENCE_MAX, res) / 100
-    return min(victim.auras.absorb(max(1, int(dmg))), victim.hp)
+    return min(victim.auras.absorb(max(0 if blocked else 1, int(dmg) - blocked)), victim.hp)
 
 
 _depth = 0          # a talent that answers to damage with damage must not go back and forth for ever
 
 
-def hit(attacker, rival, dmg, crit, magic):
+def hit(attacker, rival, dmg, crit, magic, blocked=0):
+    """blocked: the damage that the rival's shield stops, if it blocks (an automatic attack)."""
     import itemfx
     global _depth
     import achievements
@@ -145,12 +144,13 @@ def hit(attacker, rival, dmg, crit, magic):
     if m is not None and m.immune(attacker.s, v.s):
         attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, 0), quiet=True)
         return
-    dmg = reduced(attacker, v, itemfx.taken(v, itemfx.dealt(attacker, dmg)), magic)
+    dmg = reduced(attacker, v, itemfx.taken(v, itemfx.dealt(attacker, dmg)), magic, blocked)
     beaten = duel.opponent(v.s) is attacker.s and dmg >= v.hp
     if beaten:                          # a duel ends before anybody dies
         dmg = v.hp - 1
     v.last_hit = attacker.last_hit = time.monotonic()
-    attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, dmg, crit), quiet=True)
+    attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, dmg, crit,
+                                                     combat.HIT_BLOCK if blocked else None), quiet=True)
     attacker.power.on_hit_dealt()
     v.power.on_hit_taken()
     v.set_hp(v.hp - dmg)
@@ -170,7 +170,8 @@ def hit(attacker, rival, dmg, crit, magic):
     elif _depth < 2:
         _depth += 1
         try:
-            procs.fire(v, procs.DAMAGE_TAKEN | (0 if magic else procs.MELEE_TAKEN), of(attacker.s))
+            procs.fire(v, procs.DAMAGE_TAKEN | (procs.AVOIDED if blocked else 0) | (0 if magic else procs.MELEE_TAKEN),
+                       of(attacker.s))
             itemfx.on_hurt(v, of(attacker.s))
         finally:
             _depth -= 1

@@ -958,8 +958,8 @@ def gear(s):
 
 
 def on_gear_change(s):
-    """New look (0x315) for the hero and the Character window."""
-    fight(s)
+    """New look (0x315) for the hero and the Character window, most life and mana with the new attributes."""
+    fight(s).on_stats_changed()
     s.send(0x315, equipment.look_packet(s.hero_guid, hero_fields(s.hero), HERO_EXTRA))
 
 
