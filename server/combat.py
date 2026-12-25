@@ -433,11 +433,11 @@ class Combat:
     def dodge_chance(self):
         """Dodge and parry (a parried hit shows as dodged)."""
         m = self.mods()
-        return (stats.dodge_pct(self.hero, m) + stats.flat(m, "parry_lv") * stats.LEVEL_PCT) / 100
+        return (stats.dodge_pct(self.hero, m) + stats.levels(self.hero, m, "parry_lv") * stats.LEVEL_PCT) / 100
 
     def swing(self):
-        """Seconds between two hits, with the haste levels of the buffs."""
-        return SWING_S * 100 / (100 + stats.flat(self.mods(), "haste_lv") * stats.LEVEL_PCT)
+        """Seconds between two hits, with the haste levels of gear and buffs."""
+        return SWING_S * 100 / (100 + stats.levels(self.hero, self.mods(), "haste_lv") * stats.LEVEL_PCT)
 
     def misses(self, cr, magic=False):
         """The hero's hit on cr misses: 5%, less with the hit levels (stats.miss_pct)."""

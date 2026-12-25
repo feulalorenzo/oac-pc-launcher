@@ -235,7 +235,7 @@ def cast_ms(c, m, spell):
     """Casting time (ms) after the talents and the haste: of spells for the magic schools, else the ranged one."""
     ms = talents.modify(c, spell, talents.CAST_TIME, int(SPELLS[spell][16] or 0))
     es = effects(spell) + effects(spell, aura=True)
-    lv = stats.flat(m, "spell_haste_lv" if any(e[8] in MAGIC for e in es) else "haste_lv")
+    lv = stats.levels(c, m, "spell_haste_lv" if any(e[8] in MAGIC for e in es) else "haste_lv")
     return int(ms * 100 / (100 + lv * stats.LEVEL_PCT))
 
 

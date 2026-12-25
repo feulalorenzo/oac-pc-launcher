@@ -108,7 +108,7 @@ def crit_pct(c, m=None):
         m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
     return BASE_CRIT + CRIT_PER_AGI * a[AGI] + RACE_CRIT.get(c.get("race", 0), 0) + m.get("crit", (0, 0))[1] \
-        + flat(m, "crit_melee") + flat(m, "crit_lv") * LEVEL_PCT
+        + flat(m, "crit_melee") + levels(c, m, "crit_lv") * LEVEL_PCT
 
 
 def dodge_pct(c, m=None):
@@ -116,13 +116,18 @@ def dodge_pct(c, m=None):
     if m is None:
         m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
-    return DODGE_PER_AGI * a[AGI] + RACE_DODGE.get(c.get("race", 0), 0) + flat(m, "dodge_lv") * LEVEL_PCT
+    return DODGE_PER_AGI * a[AGI] + RACE_DODGE.get(c.get("race", 0), 0) + levels(c, m, "dodge_lv") * LEVEL_PCT
+
+
+def levels(c, m, stat):
+    """The "Levels" (hit, critical, dodge, parry, haste: 0.1% each) of the gear and of the buffs."""
+    return attributes(c).get(ITEM_LEVELS[stat], 0) + flat(m, stat)
 
 
 def hit_level(c, m, magic=False):
     """Hit level (melee and ranged, or spells) of gear and buffs; 1% of hit chance = 10 levels."""
-    item, lv, pct = (ITEM_SPELL_HIT, "spell_hit_lv", "spell_hit_pct") if magic else (ITEM_HIT, "hit_lv", "hit_pct")
-    return attributes(c).get(item, 0) + flat(m, lv) + flat(m, pct) / LEVEL_PCT
+    lv, pct = ("spell_hit_lv", "spell_hit_pct") if magic else ("hit_lv", "hit_pct")
+    return levels(c, m, lv) + flat(m, pct) / LEVEL_PCT
 
 
 def miss_pct(c, m, magic=False):
@@ -150,7 +155,9 @@ def attributes(c):
 # from the client's own spell texts: 25..28 str..wis = items 11..14, 29 attack power, 30 ranged attack
 # power, 38 magic attack power = spell power, 41 healing power)
 ITEM_AP, ITEM_RAP, ITEM_SPELL_POWER, ITEM_HEAL_POWER = 15, 16, 24, 27
-ITEM_HIT, ITEM_SPELL_HIT = 17, 25
+# the "Levels" on gear, checked against the items' pages of the wiki (e.g. Guard Commander's Gloves: parry 12)
+ITEM_LEVELS = {"hit_lv": 17, "crit_lv": 18, "dodge_lv": 22, "parry_lv": 23, "spell_hit_lv": 25, "spell_crit_lv": 26,
+               "haste_lv": 60, "spell_haste_lv": 61}
 
 
 def spell_power(c, m=None):
@@ -178,7 +185,7 @@ def spell_crit_pct(c, m=None):
     if m is None:
         m = talents.mods(c, combat_buffs(c))
     return BASE_SPELL_CRIT + SPELL_CRIT_PER_WIS * buffed(c, m)[WIS] + m.get("crit", (0, 0))[1] \
-        + flat(m, "crit_spell") + flat(m, "spell_crit_lv") * LEVEL_PCT
+        + flat(m, "crit_spell") + levels(c, m, "spell_crit_lv") * LEVEL_PCT
 
 
 def combat_buffs(c):
@@ -210,8 +217,8 @@ def values(c):
     v[7], v[8], v[9] = lo, hi, int(combat.SWING_S * 1000)
     v[23] = int(crit_pct(c, m))
     v[51] = int(dodge_pct(c, m))
-    v[21], v[25], v[52] = round(hit_level(c, m)), flat(m, "haste_lv"), flat(m, "parry_lv")
-    v[44], v[46] = round(hit_level(c, m, True)), flat(m, "spell_haste_lv")
+    v[21], v[25], v[52] = round(hit_level(c, m)), levels(c, m, "haste_lv"), levels(c, m, "parry_lv")
+    v[44], v[46] = round(hit_level(c, m, True)), levels(c, m, "spell_haste_lv")
     sp = spell_power(c, m)
     v[37:43] = [sp] * 6
     v[43] = healing_power(c, m)
