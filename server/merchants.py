@@ -42,8 +42,22 @@ LIST, BUY_RESULT, SELL_RESULT = 0x32a, 0x329, 0x327
 OK, FAIL = 0x6000, 0x6001
 COPPER, RUNES, BARTER = 0, 5, 7       # mode of a tab
 C_BARTER = 113              # items: price in other items
-# Who is paid in items. Many others were too (tokens of the dungeons, of the festivals): here they still take copper
-BARTERERS = {6459}          # Liu Yao: Rattle-Drums
+# Goods with such a price are paid that way, unless a part of it cannot be had on this server: those still take copper.
+# Nobody leaves or gives these, or only so rarely that a price would take years (Essence of Epoch: 1 in 800 from monsters
+# below level 13; Alteration Cocoon and Mechanical Time Fragment: only the lottery wheel). All the other prices take less
+# than a year of daily quests, daily bonuses and common monsters, by estimate, most of them a few days.
+OUT_OF_REACH = {
+    9336, 12019, 9657,                              # Essence of Epoch, Alteration Cocoon, Mechanical Time Fragment
+    15321, 16230, 16231, 15078, 15079,              # Toxic Core, Doom Fragment, Rammer's Horn, Flame and Shadow Signet
+    15323, 15324, 15325, 15318, 15316, 15308, 15309, 15312, 15315,      # Polluted shards, scraps, spurs, pincers...
+    13156, 13279, 13501, 13502, 11371, 15428, 13194,        # Oban, Ancient Fossils, Turquoise Key and its Fragment,
+                                                    # Golden Feather, Friendship Medal, Eminent Meditative Crystal
+    15771, 15798, 15799, 15801, 15802, 15803, 15805,                    # Glory Srodinger's Power Amulet, Scrolls I-VI
+    *range(15007, 15019), *range(15020, 15027)}     # Ruthless Mangler weapons
+# Star Token: 30 Friendship Medals, that nobody has. For no copper it would make all that is paid in Star Tokens free;
+# quests give it
+NOT_SOLD = {10025}
+MOST_TABS = 4               # with more the client crashes (seen)
 C_PRICE = 103               # items: price when the mode is not COPPER
 RUNE_SHOP = 2612
 VENDOR_ID = 0x40000000      # ids of the goods: VENDOR_ID + program row
@@ -57,20 +71,26 @@ def programs(entry):
     return [int(x) for x in p[55].split(",") if x.strip().isdigit()][:4]
 
 
-def tabs(entry):
-    """[(title, [program row, ...]) per tab] of what the NPC sells (only items with an icon in this client)."""
-    out = []
-    for i, pr in enumerate(programs(entry)):
-        rows = [r for r in PROGRAM_ITEMS.get(pr, []) if r[2] in items.ITEMS and items.has_icon(r[2])]
-        if entry == RUNE_SHOP and i == len(programs(entry)) - 1:
+def priced_tabs(npc):
+    """[(title, [program row, ...], mode) per tab] of what the NPC sells (only items with an icon in this client). A tab
+    has one kind of price: goods for items and goods for copper of the same program go in two, if there is room; else the
+    whole tab takes copper."""
+    programs_, whole, split = programs(npc), [], []
+    for i, pr in enumerate(programs_):
+        rows = [r for r in PROGRAM_ITEMS.get(pr, []) if r[2] in items.ITEMS and items.has_icon(r[2])
+                and (r[2] not in NOT_SOLD or npc == RUNE_SHOP)]
+        if npc == RUNE_SHOP and i == len(programs_) - 1:
             rows = rows + [(_GOODS_ID + e, pr, e, 1) for e in questdata.RUNE_GOODS]
-        if rows:
-            out.append((PROTO[entry][70 + i] or 0, rows))
-    return out
+        if not rows:
+            continue
+        title, kinds = PROTO[npc][70 + i] or 0, dict.fromkeys(mode(npc, r[2]) for r in rows)
+        split += [(title, [r for r in rows if mode(npc, r[2]) == k], k) for k in kinds]
+        whole.append((title, rows, COPPER if len(kinds) > 1 else next(iter(kinds))))
+    return split if len(split) <= MOST_TABS else whole
 
 
-def mode(entry):
-    return RUNES if entry == RUNE_SHOP else BARTER if entry in BARTERERS else COPPER
+def tabs(npc):
+    return [(title, rows) for title, rows, _ in priced_tabs(npc)]
 
 
 def barter_price(entry, count=1):
@@ -79,15 +99,23 @@ def barter_price(entry, count=1):
     return [(int(a), int(b) * count) for a, b in re.findall(r"(\d+)\s*\*\s*(\d+)", text if isinstance(text, str) else "")]
 
 
+def mode(npc, entry):
+    """How this NPC is paid for an item."""
+    if npc == RUNE_SHOP:
+        return RUNES
+    price = barter_price(entry)
+    return BARTER if price and not any(e in OUT_OF_REACH for e, _ in price) else COPPER
+
+
 def is_merchant(entry):
     return bool(tabs(entry))
 
 
 def list_packet(entry):
-    ts = tabs(entry)
+    ts = priced_tabs(entry)
     d = struct.pack("<I", len(ts))
-    for title, tab in ts:
-        d += struct.pack("<III", title, len(tab), mode(entry))
+    for title, tab, kind in ts:
+        d += struct.pack("<III", title, len(tab), kind)
         for i, r in enumerate(tab):
             it = {"id": VENDOR_ID + r[0], "entry": r[2], "count": max(r[3], 1), "slot": i}
             d += struct.pack("<Q", items.guid(it)) + items.data(it)
@@ -102,24 +130,24 @@ class Merchant:
     def open(self, entry):
         self.entry = entry
         log(f"GS merchant {entry}: programs {programs(entry)}, {sum(len(t) for _, t in tabs(entry))} goods")
-        if mode(entry) == RUNES:
+        if entry == RUNE_SHOP:
             currency.send_runes(self.s)
         self.s.send(LIST, list_packet(entry))
 
     def on_buy(self, npc, pos, entry, n):
         cr = getattr(self.s, "creatures", {}).get(npc)
         shop = self.entry if self.entry == RUNE_SHOP or cr is None else cr.entry
-        found = [(i, r) for _, t in (tabs(shop) if shop else []) for i, r in enumerate(t) if r[2] == entry]
-        r = next((r for i, r in found if i == pos), found[0][1] if found else None)
+        found = [(i, r, k) for _, t, k in (priced_tabs(shop) if shop else []) for i, r in enumerate(t) if r[2] == entry]
+        r, kind = next(((r, k) for i, r, k in found if i == pos), found[0][1:] if found else (None, None))
         if r is None:
             log(f"GS buy: {entry} not sold here")
             self.s.send(BUY_RESULT, struct.pack("<I", FAIL))
             return
         count = max(r[3], 1) * max(n, 1)
-        if mode(shop) == BARTER:
+        if kind == BARTER:
             self.barter(entry, count)
             return
-        runes = mode(shop) == RUNES
+        runes = kind == RUNES
         cur = currency.RUNES if runes else currency.COPPER
         price = items.ITEMS[entry][C_PRICE if runes else items.C_BUY] * count
         if currency.get(self.s.hero, cur) < price or (runes and price <= 0):
