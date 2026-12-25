@@ -5,8 +5,8 @@ spell uses, col 41 = how much. The client shows it in the portrait ring: hero fi
 max, S->C 0x9e) and the status packet 0x93 (level, hp, power, max hp, max power).
 
 Our rules (the client has no tables for them):
-  mana    max as stats.max_mana (100 + 60 a level + 15 per wisdom); regenerates 4% a second in a fight, 10% out of it,
-          plus the "mana regeneration per 8 sec" of gear and buffs
+  mana    max as stats.max_mana (100 + 60 a level + 15 per wisdom); regenerates as in the original, by wisdom and
+          level, in a fight and out of it (stats.mana_regen)
   rage    max 100, starts at 0; +8 for each hit dealt, +4 for each hit taken; -3 a second out of a fight
   energy  max 100, +10 a second
 """
@@ -112,12 +112,11 @@ class Power:
         if self.kind == RAGE:
             self.set(self.cur + RAGE_HURT)
 
-    def regen(self, mx, fight):
+    def regen(self):
         """Mana restored in a second."""
         import stats
         c = self.s.hero
-        own = mx * (4 if fight else 10) // 100 * stats.REGEN_PERIOD
-        return stats.regen(c, talents_mods(c), "mana_regen", own) / stats.REGEN_PERIOD
+        return max(0, stats.mana_regen(c, talents_mods(c))) / stats.REGEN_PERIOD
 
     def reset(self):
         self.set(start_value(self.s.hero), send_max=True)
@@ -131,7 +130,7 @@ class Power:
                     continue
                 cur, mx, fight = self.cur, max_of(c), self.in_combat()
                 if self.kind == MANA and cur < mx:
-                    self.rest += max(1.0, self.regen(mx, fight))
+                    self.rest += self.regen()
                     self.set(cur + int(self.rest))
                     self.rest %= 1
                 elif self.kind == ENERGY and cur < mx:

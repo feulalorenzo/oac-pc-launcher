@@ -165,6 +165,13 @@ def regen(c, m, stat, own):
                   m, stat)
 
 
+def mana_regen(c, m):
+    """Mana restored every 8 s, in a fight too: by wisdom and level, plus gear and buffs. Wiki, Attributes: 303 mana for
+    the level-70 monk with 182 wisdom, 59 of them by the level (the other levels in proportion)."""
+    wis = buffed(c, m)[WIS]
+    return regen(c, m, "mana_regen", int(0.9404 * wis + 0.00221 * wis ** 2 + 59 * c.get("level", 1) / 70))
+
+
 def resilience(c, m_buffs):
     """Resilience of the gear (its sets and "Gear Mastery" too) and of the blessings."""
     import itemfx
@@ -263,12 +270,11 @@ def values(c):
     import talents
     m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
-    # life and mana restored every 8 s (wiki, Attributes: the level-70 monk has 47 + 1.205 per stamina
-    # life, and 303 mana with 182 wisdom); the bases of the other levels are in proportion
+    # life restored every 8 s (wiki, Attributes: the level-70 monk has 47 + 1.205 per stamina)
     v[1] = regen(c, m, "hp_regen", int(1.205 * a[STA] + 47 * lvl / 70))
     import power
     if power.kind_of(c) == power.MANA:
-        v[0] = regen(c, m, "mana_regen", int(0.9404 * a[WIS] + 0.00221 * a[WIS] ** 2 + 59 * lvl / 70))
+        v[0] = mana_regen(c, m)
     v[2], v[3], v[4], v[5] = a[STR], a[AGI], a[STA], a[WIS]
     v[6] = talents.apply(equipment.armor(c), m, "armor")
     v[19], v[35] = attack_power(c, m)
