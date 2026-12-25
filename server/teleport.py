@@ -382,7 +382,9 @@ PORTALS = {
     (23, 737): 177, (42, 738): 178,         # Stardust Realm
     (42, 757): 191, (42, 758): 192,         # ... to Nigel, to Lu Yunfei
     (14, 746): 45, (19, 904): 61, (29, 477): 121,       # other ways out: Knahswahs, the Palace, Arcadian
-    (25, 439): 115, (25, 621): 139, (25, 626): 115,     # Ziggurat: out, its hidden boss and back
+    (25, 439): 115,                         # Ziggurat: out
+    # Not here: 621 of the Ziggurat, kept shut by a hidden "T3_Boss_Teleport_Hider". It leads to an empty room whose way
+    # back (626) hangs over the void; its boss, Emblemach, stands in the main hall (lostbosses.py)
     # places of the festivals
     (1, 541): 122, (51, 541): 122, (30, 545): 131,      # Amusement Park, and its paths
     (30, 612): 137, (30, 617): 122, (30, 618): 137, (30, 741): 182, (30, 742): 181, (46, 814): 197,

@@ -19,7 +19,10 @@ Where they stand is worked out from the client's own data, never written there a
   two of them in the tables;
 - Wu Kong: his room is certain (teleport "teleport_to_monkey"), the point is that of a sound of the room.
 Rebirth of Faith: the five came one at a time, Gunnar-Thyne last, chosen in a dialog; here each one comes when the
-one before has fallen (LINE), in a fixed order.
+one before has fallen (LINES), in a fixed order.
+Metal Ziggurat: Emblemach has the same point as Core in creature_spawns, and a hidden "T3_Boss_hider" kept it away
+until its time. The quests that ask for it say Legend mode, where it is level 72 like the others: that it comes when
+Core has fallen is our estimate.
 """
 FIRST = 0x500000            # spawn ids: above creature_spawns, below pets (0x600000)
 COLS, GROUP, LEGEND = 42, 34, 35
@@ -57,15 +60,18 @@ WHERE = [
     (28, 6339, 0, 40, -50.0, 44.6, 353.0, 2.4),                 # Surma
 ]
 SHADOW_PRINCE = 28470
-# Places that hold one boss at a time: their spawn ids in the order they come
-LINE = [SHADOW_PRINCE, FIRST + 12, FIRST + 13, FIRST + 14, FIRST + 15]
+CORE, EMBLEMACH = 26530, 28739
+# Places that hold one boss at a time: their spawn ids in the order they come, and whether the ones after the first
+# come only in Legend mode
+LINES = [([SHADOW_PRINCE, FIRST + 12, FIRST + 13, FIRST + 14, FIRST + 15], False),
+         ([CORE, EMBLEMACH], True)]
 # Rows of creature_spawns that must not be there: the device of Mechanical Origin's fight (hostile, 100 millions of
-# life, in the place of the boss)
-OUT = {26657}
+# life, in the place of the boss); a friendly copy of Core, a prop of its script, standing inside the real one
+OUT = {26657, 26540}
 # Their loot comes from the wiki, that lists only the pieces of the boss: one is always there (our estimate)
 OWN_LOOT = {2651, 2654, 2655, 2670, 3651, 3711, 4229, 4231}
 
-_turn = {}                  # Legend or not -> place in LINE
+_turn = {}                  # (place in LINES, Legend or not) -> whose turn it is
 
 
 def rows():
@@ -77,15 +83,24 @@ def rows():
     return out
 
 
+def _line(spawn_id):
+    return next((i for i, (line, _) in enumerate(LINES) if spawn_id in line), None)
+
+
 def waiting(spawn_id, legend):
     """Is it not yet the turn of this boss?"""
-    return spawn_id in LINE and LINE[_turn.get(bool(legend), 0)] != spawn_id
+    i = _line(spawn_id)
+    return i is not None and LINES[i][0][_turn.get((i, bool(legend)), 0)] != spawn_id
 
 
 def on_gone(cr):
     """The corpse of a boss has disappeared: the next of its line comes. None if there is no line."""
     import world
-    if cr.id not in LINE or waiting(cr.id, cr.legend):
+    i, legend = _line(cr.id), cr.legend
+    if i is None or waiting(cr.id, legend):
         return None
-    _turn[cr.legend] = (LINE.index(cr.id) + 1) % len(LINE)
-    return world.get(LINE[_turn[cr.legend]], cr.legend)
+    line, only_legend = LINES[i]
+    if only_legend and not legend:
+        return None
+    k = _turn[i, legend] = (line.index(cr.id) + 1) % len(line)
+    return world.get(line[k], legend)

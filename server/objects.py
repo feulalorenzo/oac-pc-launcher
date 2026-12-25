@@ -54,6 +54,7 @@ def festival_on(fid, today=None):
 
 
 SHOWN = set()       # protos shown all year: the circles of light on the portals, that work all year (teleport.py)
+HIDDEN = {621}      # protos never shown: the light of a portal of the Ziggurat that stays shut (teleport.py)
 
 
 class StaticObject:
@@ -112,7 +113,7 @@ def near(map_id, pos, radius):
     out = []
     for r in _SPAWNS:
         if r[2] == map_id and (r[3] - x0) ** 2 + (r[5] - z0) ** 2 <= r2 \
-                and (r[1] in SHOWN or festival_on(_PROTO[r[1]][19])):
+                and r[1] not in HIDDEN and (r[1] in SHOWN or festival_on(_PROTO[r[1]][19])):
             o = _live.get(r[0])
             if o is None:
                 o = _live[r[0]] = StaticObject(r)
