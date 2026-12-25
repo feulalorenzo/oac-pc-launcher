@@ -43,6 +43,7 @@ import characters  # noqa: E402
 import classfx  # noqa: E402
 import combat  # noqa: E402
 import equipment  # noqa: E402
+import gearfx  # noqa: E402
 import players  # noqa: E402
 import power  # noqa: E402
 import procs  # noqa: E402
@@ -56,6 +57,13 @@ import chat  # noqa: E402
 KINDS = {"warrior": (1, (126, 127)), "mage": (2, (137, 138)), "ranger": (3, (130, 131)), "monk": (4, (120, 121)),
          "knight": (5, (133, 134))}
 equipment.meets = lambda c, row: True
+
+
+async def no_footprints(fight):
+    """Its timer would move the clock in other steps."""
+
+
+gearfx.footprints = no_footprints
 combat.REGEN_PCT = power.RAGE_DECAY = power.ENERGY_REGEN = 0         # only what the skills do
 power.rage_rest = lambda c: 0
 equipment.armor = lambda c: 3000                # they wear nothing else

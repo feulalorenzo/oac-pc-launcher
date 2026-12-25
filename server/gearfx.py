@@ -8,12 +8,18 @@
   skills of its family, 18 gives back a resource every interval, 21 the same with % of the life, 24 invisible, 42
   cannot be stunned, slowed or silenced; 30 = col 10 / 100 % of attribute col 9 added to attribute col 11; 57 and 60 =
   col 9 / col 10 % of attribute col 11 for each 1% of life lost;
-- lower armor, resistance or healing of the target (4 and 14 with col 4 = 2).
+- lower armor, resistance or healing of the target (4 and 14 with col 4 = 2), more damage from the warriors' skills (8, "125
+  points for 12 sec");
+- footprints (39, "Trigger Spell When Move"): every col 32 ms while the hero walks, a spell with nothing but its visual;
+- the Royal Crown's "Party Time!" (16215), whose effect was a script: the tables have its three parts (16212..16214, for all
+  the heroes within 12 m, 10 s), which make them dance, wave or blow a kiss.
 
 Our estimates: all the armor of a monster is worth 25% more physical damage; monsters stand still and rivals lose their
-target while the hero is invisible.
+target while the hero is invisible; each use of the Royal Crown takes one of the three parts of its party by chance.
 """
 import asyncio
+import math
+import random
 import struct
 import time
 
@@ -31,6 +37,9 @@ ENDED = 1 << 30                          # spell_effect col 20: the shield falls
 ENEMY = 2                                # col 4
 ARMOR, HEALING, RESIST_ALL = 0, 84, 9    # col 11
 ARMOR_WORTH = 0.25
+MORE, FROM_SPELLS = 8, 22                # col 7, col 11
+WALKING, STEP_S = 39, 0.3
+PARTY, PARTS = 16215, (16212, 16213, 16214)
 
 
 def rows(spell):
@@ -49,7 +58,7 @@ def _abilities():
     all_ = {sp for _, bonuses in equipment.SETS for _, sp in bonuses} | \
         {r[i] for r in items.ITEMS.values() for i in (58, 64) if r[i + 1] == equipment.WHEN_WORN}
     return {sp for sp in all_ if sp in SPELLS and not talents.passive(sp) and any(e[7] not in (8, 18) or e[6] == 1 and e[7] == 18
-                                                                                  for e in rows(sp))}
+                                                                                  for e in rows(sp))} | {PARTY}
 
 
 ABILITIES = None
@@ -86,6 +95,9 @@ def launch(fight, spell, guid):
     import spells
     if not is_ability(spell):
         return False
+    if spell == PARTY:
+        party(fight)
+        return True
     r, es = SPELLS[spell], rows(spell)
     if any(e[4] not in (1, 6) or e[7] in (TRIGGER_AT, auras.AGAIN) for e in es):      # on enemies: as a used item
         cr = fight.enemy_for(r, guid)
@@ -106,6 +118,44 @@ def launch(fight, spell, guid):
         spells.Cast(fight, spell, ally=on, worn=True).run(None)
         on.auras.apply(spell, None, 0)
     return True
+
+
+def party(fight):
+    """The hero and everybody near it celebrate."""
+    import castfx
+    import combat
+    import itemfx
+    part = random.choice([x for x in PARTS if x in SPELLS])
+    guests = [f for f in itemfx.around(fight, rows(part)[0][5] / 100) if f is fight or not f.aggro]
+    castfx.go(fight.s, fight.hero_guid(), PARTY, combat.target_struct(fight.hero_guid(), tuple(fight.hero["pos"])),
+              [f.hero_guid() for f in guests])
+    for f in guests:
+        f.auras.start_buff(part, SPELLS[part][31] / 1000)
+    log(f"GS {fight.hero['name']}: Party Time! ({part}) for {len(guests)}")
+
+
+async def footprints(fight):
+    """The trail of the gear worn, while the hero walks."""
+    import castfx
+    import classfx
+    import combat
+    due, at = {}, None
+    while True:
+        await asyncio.sleep(STEP_S)
+        c = getattr(fight.s, "hero", None)
+        if c is None or not getattr(fight.s, "visible", True):
+            at = None
+            continue
+        pos = tuple(c.get("pos", (0.0, 0.0, 0.0)))
+        moved, at = at is not None and math.dist(at[::2], pos[::2]) > 0.1, pos
+        if not moved or fight.dead or classfx.hidden(fight) or unseen(fight):
+            continue
+        now = time.monotonic()
+        for sp in talents.gear(c):
+            for e in rows(sp):
+                if e[7] == WALKING and castfx.visual(e[11]) and now >= due.get(sp, 0) - 0.05:
+                    due[sp] = now + (SPELLS[sp][32] or 600) / 1000
+                    castfx.go(fight.s, fight.hero_guid(), e[11], combat.target_struct(fight.hero_guid(), pos), [fight.hero_guid()])
 
 
 async def waves(fight, spell, cr, times):
@@ -260,7 +310,7 @@ def numbers(c, m):
 # ---------------------------------------------------------------------- weaker targets
 def curse(unit, spell, secs):
     """The target of the hero (a creature or a Combat) has less armor, resistance or healing for a while."""
-    es = [e for e in rows(spell) if e[4] == ENEMY and e[7] in (FLAT, PCT) and e[6] == 1]
+    es = [e for e in rows(spell) if e[4] == ENEMY and e[7] in (FLAT, PCT, MORE) and e[6] == 1]
     if not hasattr(unit, "curses"):
         unit.curses = {}
     unit.curses[spell] = (time.monotonic() + secs, [(e[11], e[7], signed(e[9])) for e in es])
@@ -272,6 +322,12 @@ def cursed(unit, value, *attributes):
     es = [x for end, es in getattr(unit, "curses", {}).values() if end > now for x in es if x[0] in attributes]
     flat, pct = (sum(v for _, k, v in es if k == kind) for kind in (FLAT, PCT))
     return (value + flat) * (100 + pct) / 100 if es else value
+
+
+def torn(unit):
+    """Points that each hit of a warrior's skill adds on this unit now (Dismemberment)."""
+    now = time.monotonic()
+    return sum(v for end, es in getattr(unit, "curses", {}).values() if end > now for a, k, v in es if (k, a) == (MORE, FROM_SPELLS))
 
 
 def bare(cr, dmg):

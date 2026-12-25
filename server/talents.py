@@ -166,14 +166,47 @@ SPELL_FLAT, SPELL_PCT = 8, 9
 DURATION, CRIT, COOLDOWN, CAST_TIME, COST, CRIT_DAMAGE, DAMAGE, ABSORB = 1, 4, 6, 5, 7, 8, 11, 33
 
 
+# Bonuses of sets whose text names a skill, but whose family mask is still the one of the skill's older version, which no
+# hero learns any more: they work on the skill with that name (our choice). First ranks.
+NAMED = {
+    2701: {17156, 17183, 18796},        # Fireball, Frost Bolt: damage
+    2703: {17146},                      # Tiger Claw Strike: damage (its mask has only the extra hits of Swift Tiger)
+    2704: {17743},                      # Rapid Shot: damage
+    2706: {16774},                      # Decapitator: 40 morale back
+    2708: {17156, 17183, 18796},        # Fireball, Frost Bolt: Flame and Frost
+    2710: {16292},                      # Bruised: 7 s longer
+    6821: {16943},                      # Vortex Blade: damage
+    6825: {16785},                      # Blood Rain: the enemy takes more damage from the warriors' skills
+    6836: {17084},                      # Split Shot: damage
+    11509: {16756, 16943, 16806},       # Deicide, Vortex Blade, Sonic Slash: critical chance
+    12285: {16943, 16806},              # Vortex Blade, Sonic Slash: critical damage
+    19771: {17632, 17857, 17856},       # Phoenix Storm, Fire of Faith: 1 s longer
+    19772: {16178, 16306, 16307},       # Iron Smite, Mega Crush, Starcrusher: cooldown
+    19774: {17098, 17100, 17103},       # Fancy Footwork, Festering Wound, Sonic Boom: cooldown
+}
+
+ANY_SKILL = {6838}                      # "Increases any Ranger Skill Damage by 137 points"
+
+
+def aims(sp, spell):
+    """Does the passive spell or buff sp change this spell? They share a bit of the family mask, or its text says so."""
+    a, b = SPELLS.get(sp), SPELLS.get(spell)
+    if a is None or b is None:
+        return False
+    if sp in ANY_SKILL:
+        import skills
+        return skills.of_class(spell)
+    return any(x & y for x, y in zip(a[MASK], b[MASK])) or sp in NAMED and (b[29] or b[0]) in NAMED[sp]
+
+
 def spell_mods(spell):
-    """[(mask, kind, flat or PCT, value)] of a talent spell's spell modifiers."""
+    """[(kind, flat or PCT, value)] of a talent spell's spell modifiers."""
     r = SPELLS.get(spell)
     es = getattr(spell, "es", None)
     out = []
     for e in es if es is not None else [EFFECTS.get(x) for x in (r[33:38] if r else [])]:
         if e is not None and e[6] == 1 and e[7] in (SPELL_FLAT, SPELL_PCT) and isinstance(e[9], int):
-            out.append((r[MASK], e[11], e[7], e[9]))
+            out.append((e[11], e[7], e[9]))
     return out
 
 
@@ -181,18 +214,18 @@ def modify(c, spell, what, value, buffs=None):
     """value of spell's property `what` (DURATION, COST, ...) after the hero's talents and
     buffs (by default the ones on the hero now, e.g. Blood Rain)."""
     target = SPELLS.get(spell)
-    if target is None or not any(target[MASK]) and what != DAMAGE:
+    if target is None:
         return value
     if buffs is None:
         import stats
         buffs = stats.combat_buffs(c)
     flat = pct = 0
     if what == DAMAGE and CARDS in buffs:
-        pct += spell_mods(CARDS)[0][3]
+        pct += spell_mods(CARDS)[0][2]
         buffs = [x for x in buffs if x != CARDS]
     for sp in passives(c) + list(buffs):
-        for mask, kind, how, v in spell_mods(sp):
-            if kind == what and any(a & b for a, b in zip(mask, target[MASK])):
+        for kind, how, v in spell_mods(sp):
+            if kind == what and aims(sp, spell):
                 if how == SPELL_FLAT:        # damage: -45 is 45 points more ("T1 FB Dam"), as 73 is ("T2 Mil AOE")
                     flat += abs(v) if what == DAMAGE else v
                 else:
@@ -204,9 +237,7 @@ def modify(c, spell, what, value, buffs=None):
 
 def points(c, spell, what, buffs):
     """Sum of the modifiers of a property that starts from nothing: % of critical chance or critical damage."""
-    target = SPELLS.get(spell)
-    return sum(v for sp in passives(c) + list(buffs) for mask, kind, _, v in spell_mods(sp)
-               if kind == what and target is not None and any(a & b for a, b in zip(mask, target[MASK])))
+    return sum(v for sp in passives(c) + list(buffs) for kind, _, v in spell_mods(sp) if kind == what and aims(sp, spell))
 
 
 HEAL_MAX = 200          # Seal of Flame has 1500 for "15%": it is not for heals
@@ -214,11 +245,10 @@ HEAL_MAX = 200          # Seal of Flame has 1500 for "15%": it is not for heals
 
 def healing(c, spell, value, buffs):
     """Life given back by a spell after the talents and the gear ("spell effectiveness": 101 or -10%, always more)."""
-    target = SPELLS.get(spell)
     flat = pct = 0
     for sp in passives(c) + list(buffs):
-        for mask, kind, how, v in spell_mods(sp):
-            if kind == DAMAGE and sp != CARDS and abs(v) <= HEAL_MAX and target is not None and any(a & b for a, b in zip(mask, target[MASK])):
+        for kind, how, v in spell_mods(sp):
+            if kind == DAMAGE and sp != CARDS and abs(v) <= HEAL_MAX and aims(sp, spell):
                 flat, pct = (flat + abs(v), pct) if how == SPELL_FLAT else (flat, pct + abs(v))
     return int((value + flat) * (100 + pct) / 100)
 

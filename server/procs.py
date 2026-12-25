@@ -37,7 +37,7 @@ TEST_CHANCE = None      # tests: a fixed chance in % for every proc
 
 
 def procs(buffs):
-    """[(when, chance, spell, mask, needs)] of the items' buffs the hero has on. Its talents: classfx.fire."""
+    """[(when, chance, spell, the buff or gear spell it is of, needs)] of the items' buffs the hero has on. Its talents: classfx.fire."""
     out = []
     import itemfx
     for sp in dict.fromkeys(buffs):
@@ -48,7 +48,7 @@ def procs(buffs):
             e = talents.EFFECTS.get(e)
             if e is not None and e[21] == "Aura" and e[7] == 15 and e[11] in talents.SPELLS and e[20] and e[9] > 0 \
                     and not any(e[12:20]):
-                out.append((e[20], e[9], e[11], r[talents.MASK], {}))
+                out.append((e[20], e[9], e[11], sp, {}))
     return out
 
 
@@ -67,7 +67,7 @@ def gear_procs(c):
             if e is not None and e[7] == 15 and e[20] and e[9] > 0 and not any(e[12:20]) and doable(e[11]):
                 need = {"life": int(life.group(1))} if life else {}
                 need["states"] = gearfx.states(e[11])
-                out.append((e[20], e[9], e[11], r[talents.MASK], need))
+                out.append((e[20], e[9], e[11], sp, need))
     return out
 
 
@@ -120,10 +120,9 @@ def fire(fight, when, cr=None, spell=None, mine=True):
         if cr is not None and (cr.dead or cr.hp <= 0):
             cr = None
     c = fight.hero
-    target = talents.SPELLS.get(spell) if spell else None
     done = set()                     # two talent spells can give the same proc (Entrancing Void)
     own = procs(fight.auras.active_buffs())
-    for i, (flags, chance, trig, mask, need) in enumerate(own + gear_procs(c)):
+    for i, (flags, chance, trig, owner, need) in enumerate(own + gear_procs(c)):
         if not flags & when or trig in done:
             continue
         if "life" in need and pct(fight.hp, fight.max_hp) >= need["life"]:
@@ -132,8 +131,7 @@ def fire(fight, when, cr=None, spell=None, mine=True):
             continue
         if need.get("states") and not any(gearfx.state(fight, x) for x in need["states"]):
             continue
-        if spell is not None and any(mask) and (target is None
-                                                 or not any(a & b for a, b in zip(mask, target[talents.MASK]))):
+        if spell is not None and any(talents.SPELLS[owner][talents.MASK]) and not talents.aims(owner, spell):
             continue
         if trig == spell or not roll(chance):
             continue

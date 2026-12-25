@@ -32,6 +32,7 @@ import classfx
 import defence
 import duel
 import equipment
+import gearfx
 import lostbosses
 import power
 import procs
@@ -181,6 +182,7 @@ class Combat:
         self.auras = auras.Auras(s)
         self.auras.spawn(self.auras.worn_loop())
         self.auras.spawn(classfx.loop(self))
+        self.auras.spawn(gearfx.footprints(self))
         self.channel = None      # (task, spell, where the hero was, end) of a skill that lasts as long as the hero stands still
         self.cooldowns = spells.Cooldowns(s)
         self.casting = None      # (task, spell, where the hero was) of a spell with a casting time

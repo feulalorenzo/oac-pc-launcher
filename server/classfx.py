@@ -13,7 +13,7 @@ answers, conditions:
 Spell modifiers (lasting effects 8 flat, 9 %; col 11 = which number) act on the spells whose family mask (spell_new 44..60)
 shares a bit with theirs: 1 duration, 3 radius, 4 critical chance, 5 casting time, 6 cooldown, 7 cost, 8 critical damage,
 11 damage and healing, 19 the same over time, 15 more targets, 22 more damage from those spells (on a target),
-25..28 and 33..36 the number of the 1st..4th effect, 29 the 5th one, 31 the condition of col 72, 39 the share of Burden
+25..28 and 33..36 the number of the 1st..4th effect, 29 and 37 the 5th one, 38 the 6th, 31 the condition of col 72, 39 the share of Burden
 Bearer, 12 switches on the 5th effect, which otherwise sleeps (dormant). They were read off the talents' texts: e.g. 34
 is +20% on "recover 30 Power", 31 with 70 lets Decapitate (target below 30%) work at any life.
 
@@ -59,8 +59,8 @@ STUNS = (10, 13, 44, 45, 62, 76)
 # immediate ones that wait for something: they are kept like the lasting ones
 POISON = 29
 CHANCE_TYPES = (9, 40)
-RADIUS, CRIT, CRIT_DAMAGE, DAMAGE, FIFTH, OVER_TIME, TARGETS, FROM_SPELLS, FIFTH_VALUE, CONDITION, BURDEN = \
-    3, 4, 8, 11, 12, 19, 15, 22, 29, 31, 39
+RADIUS, CRIT, CRIT_DAMAGE, DAMAGE, FIFTH, OVER_TIME, TARGETS, FROM_SPELLS, FIFTH_VALUES, CONDITION, BURDEN, SIXTH = \
+    3, 4, 8, 11, 12, 19, 15, 22, (29, 37), 31, 39, 38
 # when a trigger answers (col 20)
 MELEE, MELEE_CRIT, RANGED, RANGED_CRIT = 1, 4, 0x100, 0x400
 HURT_MELEE, HURT_MELEE_CRIT, HURT_SPELL, HURT_SPELL_CRIT, HURT = 1 << 1, 1 << 3, 1 << 16, 1 << 18, 1 << 14
@@ -103,6 +103,7 @@ SAME = {17620: 17661}           # the other Metamorphosis
 CROWN = (17661, 17928, 17929)   # Metamorphosis changes Crown of Flame too: its other version is in no effect
 MIST = {18815: 5, 18832: 3}     # Violet Mist, Root Of Desire: the stacks of Thirst that make them poisonous
 MIST_POISON = 18831
+WARRIOR, LIGHTNING_SHIELD, SHIELD_HEALS = 1, 17234, 20795         # "... Lightning Shield ... will restore 5% of your Max HP"
 REFRESHES = {16955: 17896}      # "refresh ... and Influence": not in the family mask
 
 
@@ -190,7 +191,7 @@ def same(a, b):
 
 def touches(a, b):
     """Does the talent spell a change the spell b?"""
-    return any(x & y for x, y in zip(SPELLS[a][MASK], SPELLS[b][MASK]))
+    return talents.aims(a, b)
 
 
 # ---------------------------------------------------------------------- units: the hero's Combat, a Rival, a creature
@@ -401,18 +402,16 @@ class Act:
         self.m = f.mods()
         self.buffs = passives(self.c) + talents.gear(self.c) + f.auras.active_buffs()
         self.kinds, self.on = {}, set()
-        any_mask = any(self.row[MASK])
         for b in self.buffs:
             if b == talents.CARDS:
-                self.add(DAMAGE, MOD_PCT, talents.spell_mods(b)[0][3])
-            elif any_mask:
-                for mask, kind, how, v in talents.spell_mods(b):
-                    if any(x & y for x, y in zip(mask, self.row[MASK])):
-                        if kind == FIFTH:
-                            self.on.add(int(b))
-                        if kind == DAMAGE and not isinstance(b, Aura):      # on gear -45 and -10% mean more, too
-                            v = abs(v)
-                        self.add(kind, how, v)
+                self.add(DAMAGE, MOD_PCT, talents.spell_mods(b)[0][2])
+            elif talents.aims(b, self.spell):
+                for kind, how, v in talents.spell_mods(b):
+                    if kind == FIFTH:
+                        self.on.add(int(b))
+                    if kind == DAMAGE and not isinstance(b, Aura):          # on gear -45 and -10% mean more, too
+                        v = abs(v)
+                    self.add(kind, how, v)
 
     def add(self, kind, how, v):
         self.kinds.setdefault(kind, [0, 0])[how == MOD_PCT] += v
@@ -428,10 +427,18 @@ class Act:
         for i, e in rows(self.spell):
             if i == 4 and not self.awake(e):
                 continue
-            kinds = (25 + i, 33 + i) if i < 4 else (FIFTH_VALUE,)
+            kinds = (25 + i, 33 + i) if i < 4 else FIFTH_VALUES
             if any(k in self.kinds for k in kinds) and e[7] not in (SEANCE,):
                 e = list(e)
                 e[9] = int(self.change(e[9], *kinds))
+            out.append(e)
+        if SHIELD_HEALS in self.buffs and base_of(self.spell) == LIGHTNING_SHIELD:       # its 1st effect is armor, not life
+            out = [_row(58, 1, talents.spell_mods(SHIELD_HEALS)[0][2]) if e[7] == ATTR and e[11] == 0 else e for e in out]
+            out[0][6] = 0
+        more = self.kinds.get(SIXTH, (0, 0))[0]
+        if more > 0 and self.row[38] in FX and FX[self.row[38]][11] == THIRST:       # a set: "30% chance [of] 1 more stack"
+            e = list(FX[self.row[38]])
+            e[9], e[10] = more, 0
             out.append(e)
         return out
 
@@ -762,6 +769,7 @@ class Act:
         return 0
 
     def hurt(self, e, u, n):
+        import gearfx
         import spells
         import stats
         if not alive(u):
@@ -772,7 +780,7 @@ class Act:
         if self.missed.get(u):
             return
         if self.spell != KILLS:
-            n = self.change(n, DAMAGE)
+            n = self.change(n, DAMAGE) + (gearfx.torn(getattr(u, "f", u)) if self.c.get("kind") == WARRIOR else 0)
             n *= (100 + abs(self.kinds.get(10, (0, 0))[1]) + self.m.get("skill_damage", (0, 0))[0]
                   + self.m.get("skill_damage", (0, 0))[1]) / 100
         chance = stats.spell_crit_pct(self.c, self.m) if magic else stats.crit_pct(self.c, self.m)
