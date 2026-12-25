@@ -1152,18 +1152,18 @@ def on_revive_cemetery(s, p):
         return
     if not cb.dead or arena.match_of(s) is not None:
         return
-    c = s.hero
-    here, pos = c.get("map", 1), c.get("pos", [0, 0, 0])
-    if here in dungeon.DUNGEON_MAPS:        # no graveyards in there: the nearest to the way out
-        out = teleport.way_out(c)
-        if out is not None:
-            here, pos = out[2], out[3:6]
-    g = teleport.nearest_graveyard(here, pos)
+    g = teleport.cemetery(s.hero)
     if g is None:
         cb.revive(0.5)
         return
     log(f"GS revive at graveyard {g[0]}")
     teleport.go(s, g[6], (g[1], g[2], g[3]), lambda: cb.revive(0.5))
+
+
+@handler(0x513)
+def on_break_away(s, p):
+    if getattr(s, "hero", None) is not None:
+        teleport.break_away(s)
 
 
 @handler(0xaca)

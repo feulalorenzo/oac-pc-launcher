@@ -88,6 +88,56 @@ def nearest_graveyard(map_id, pos):
     return min(rows, key=lambda r: (r[1] - pos[0]) ** 2 + (r[3] - pos[2]) ** 2)
 
 
+def cemetery(c):
+    """The graveyard for the hero where it is now; from a dungeon or a map without any, the nearest to the way out."""
+    import dungeon
+    here = c.get("map", 1)
+    g = None if here in dungeon.DUNGEON_MAPS else nearest_graveyard(here, c.get("pos", [0, 0, 0]))
+    if g is None:
+        out = way_out(c)
+        g = nearest_graveyard(out[2], out[3:6]) if out is not None else None
+    return g
+
+
+BREAK_AWAY_S = 600          # wiki, Tips and Tricks: "This will not work in combat and it has a 10min cooldown"
+NOT_READY, NOT_HERE, IN_COMBAT = 0x200b, 0x201e, 0x20c9     # "Spell is not ready.", "You can't do this in the current
+ALERT = 4                                                   # area.", "You can't do this while in combat."; the colour
+
+
+def break_away(s):
+    """Options > Help > "Break Away" (C->S 0x513, empty): who is stuck goes to the nearest cemetery. The client checks
+    nothing and expects no answer: a refusal is a line on the screen, over the menu (0x834, texts of the client)."""
+    import arena
+    import combat
+    import duel
+    import gs
+    c, f = s.hero, gs.fight(s)
+    if arena.match_of(s) is not None:
+        s.send(0x834, struct.pack("<III", NOT_HERE, ALERT, 4000), relay=False)
+        return
+    if leaving(s):
+        return
+    if f.dead:                  # as "Revive from cemetery", for who has no window to tap (our choice)
+        gs.on_revive_cemetery(s, b"")
+        return
+    if f.aggro or time.monotonic() - f.last_hit < combat.PEACE_S or duel.opponent(s) is not None:
+        s.send(0x834, struct.pack("<III", IN_COMBAT, ALERT, 4000), relay=False)
+        return
+    left = c.get("break_away", 0) + BREAK_AWAY_S - time.time()
+    if 0 < left <= BREAK_AWAY_S:
+        s.send(0x834, struct.pack("<III", NOT_READY, ALERT, 4000), relay=False)
+        chat.system(s, f"Break Away can be used again in {math.ceil(left / 60)} min.")
+        return
+    g = cemetery(c)
+    if g is None:
+        return
+    x, y, z = c["pos"]
+    log(f"GS break away: {c['name']} from map {c.get('map', 1)} ({x:.1f}, {y:.1f}, {z:.1f}) to graveyard {g[0]}")
+    c["break_away"] = int(time.time())
+    characters.update(c["id"], break_away=c["break_away"])
+    go(s, g[6], (g[1], g[2], g[3]))
+
+
 def go(s, map_id, pos, then=None, arena=False):
     """Sends the hero to map_id/pos; then() runs when the client reports the place is loaded."""
     import arena as arenas
