@@ -28,5 +28,5 @@ if [ ! -f "$B/dynarmic-mac/src/dynarmic/libdynarmic.a" ]; then
         -DDYNARMIC_WARNINGS_AS_ERRORS=OFF -DDYNARMIC_USE_PRECOMPILED_HEADERS=OFF
     ninja -C "$B/dynarmic-mac" dynarmic
 fi
-cmake -S "$ROOT" -B "$B/mac" -G Ninja $A -DCMAKE_BUILD_TYPE=${BUILD_TYPE:-Release} -DOAC_VERSION="${VER:-0.4.4}" "$@"
+cmake -S "$ROOT" -B "$B/mac" -G Ninja $A -DCMAKE_BUILD_TYPE=${BUILD_TYPE:-Release} -DOAC_VERSION="${VER:-0.4.5}" "$@"
 ninja -C "$B/mac"

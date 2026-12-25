@@ -33,6 +33,8 @@ def svc_url(name):
     # gllive-asa: the client adds "/GenericXPlayer_v1.php" etc. to it -> it must point to .../ope
     if name.startswith("gllive"):
         return f"https://{name}.gameloft.com/ope"
+    if name == "etsv2":     # statistics: the only service that checks the certificate, and it tried again without a pause
+        return f"http://{svc_host(name)}"
     return f"https://{svc_host(name)}"
 
 
@@ -238,6 +240,12 @@ def message_service(req, name, rest):
 
 
 # -------------------------------------------------------------- the rest: empty but valid answer
+@service("etsv2")
+def statistics(req, name, rest):
+    """What the game tells its makers about the play: received, so that it is not sent again, and thrown away."""
+    return response(200, {})
+
+
 def generic_service(req, name, rest):
     log(f"SERVICE {name} not implemented yet: {req.method} /{rest}")
     return response(200, [] if req.method == "GET" and rest.rstrip("/").endswith("s") else {})
