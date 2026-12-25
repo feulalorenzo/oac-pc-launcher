@@ -47,6 +47,12 @@ One person hosts the server; the others connect to that PC.
   - Over the internet a VPN between friends is the better choice: part of the game's
     traffic is not encrypted and anyone who reaches the server can create an account.
 
+SOMETHING DOES NOT WORK?
+In the game: Options > Gameloft Connect.
+  Report to GM       write what happened (250 letters): it goes to who runs the server
+  Customer Care      opens a new issue on GitHub, version and system already written
+  Forum / News       the known problems / the latest changes, on GitHub
+
 CONTROLS
 Press F11 in the game to see all the keys and change them: click an action, or a
 place of the bar on the right, then press the new key (saved in gamedata/keys.txt).
