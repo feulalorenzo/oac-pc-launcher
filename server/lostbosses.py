@@ -9,7 +9,8 @@ Where they stand is worked out from the client's own data, never written there a
   Mechanical Origin (the device that led the fight, on its platform, teleport "dungeon_to_boss");
 - the room is certain, the exact point is our estimate: Ilystin (the arena closed by the four magic walls), Crethiyum
   (throne room), Zargis (by the last chest), Wethvive (Hall of Throne), Golden Goliath (Gold Dragon's Den),
-  Yilhdaan (last room), Cosmo (the round arena past the cells, a mark on the dungeon's map), Alr-Rahjil (Relic's Key, where the
+  Yilhdaan (last room), Surma (the hidden hall of Into the Darkness, teleport "surma_entry_to_boss"; for a quest, she
+  does not count to finish the dungeon), Cosmo (the round arena past the cells, a mark on the dungeon's map), Alr-Rahjil (Relic's Key, where the
   wiki puts the last of the 14 waves);
 - Hathraad and Kermode: at two of the other three points of the waves; which one was whose is a guess. The waves
   themselves (an altar called them in) are not here.
@@ -53,6 +54,7 @@ WHERE = [
     (25, 5775, 5691, 43, 1087.3, 12.9, -288.9, 3.1),            # Greedy Devil
     (26, 5873, 5692, 43, 1086.6, 5.3, -440.3, 3.1),             # Envy's Tree
     (27, 6404, 6397, 49, -51.9, 6.62, 365.7, 2.0),              # Wu Kong
+    (28, 6339, 0, 40, -50.0, 44.6, 353.0, 2.4),                 # Surma
 ]
 SHADOW_PRINCE = 28470
 # Places that hold one boss at a time: their spawn ids in the order they come

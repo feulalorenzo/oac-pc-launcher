@@ -631,6 +631,8 @@ def on_move(s, p, moving, op=0x223):
     c = getattr(s, "hero", None)
     if c is None or len(p) < 24 or struct.unpack_from("<Q", p)[0] != s.hero_guid:
         return
+    if teleport.leaving(s):       # sent before the client knew: it would put the hero at the old place of the new map
+        return
     x, y, z, o = struct.unpack_from("<4f", p, 8)
     if all(math.isfinite(v) for v in (x, y, z, o)):
         c["pos"], c["facing"] = [x, y, z], o

@@ -53,6 +53,9 @@ def festival_on(fid, today=None):
     return a <= md <= b if a <= b else md >= a or md <= b
 
 
+SHOWN = set()       # protos shown all year: the circles of light on the portals, that work all year (teleport.py)
+
+
 class StaticObject:
     def __init__(self, row):
         self.id, self.proto, self.map = row[0], row[1], row[2]
@@ -108,7 +111,8 @@ def near(map_id, pos, radius):
     r2 = radius * radius
     out = []
     for r in _SPAWNS:
-        if r[2] == map_id and (r[3] - x0) ** 2 + (r[5] - z0) ** 2 <= r2 and festival_on(_PROTO[r[1]][19]):
+        if r[2] == map_id and (r[3] - x0) ** 2 + (r[5] - z0) ** 2 <= r2 \
+                and (r[1] in SHOWN or festival_on(_PROTO[r[1]][19])):
             o = _live.get(r[0])
             if o is None:
                 o = _live[r[0]] = StaticObject(r)

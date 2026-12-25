@@ -110,9 +110,14 @@ def go(s, map_id, pos, then=None, arena=False):
         players.leave(s)             # back when the new map is loaded (gs.on_load_map_finish)
     c["map"], c["pos"] = map_id, [float(v) for v in pos]
     characters.update(c["id"], map=map_id, pos=c["pos"])
-    s.teleport_then = (same, then)
+    s.teleport_then, s.left = (same, then), time.monotonic()
     log(f"GS teleport to map {map_id} ({pos[0]:.1f}, {pos[1]:.1f}, {pos[2]:.1f})")
     s.send(0x4d, struct.pack("<QH3f", s.hero_guid, map_id, *c["pos"]))
+
+
+def leaving(s):
+    """Has the hero been sent elsewhere, and the client has not answered yet? (at most a minute)"""
+    return getattr(s, "teleport_then", None) is not None and time.monotonic() - getattr(s, "left", -1e9) < 60
 
 
 def landing(s, settle):
@@ -384,6 +389,7 @@ PORTALS = {
     (4, 855): 204, (48, 856): 205,          # Thanksgiving: the Oven
     (4, 1073): 311, (57, 1074): 312,        # Christmas: Frostwind Keep
     (1, 1083): 213, (49, 917): 217, (49, 913): (214, 215, 216),         # Valley of Dreams
+    (49, 922): (214, 215, 216),         # ... the hall around 913 is walled: from its door, where an item was checked
     (1, 1095): 320, (60, 1096): 321,        # Easter: Bunny Battle
     (13, 943): 262, (52, 732): 190, (52, 947): (263, 264),              # Reverie
     (13, 731): 171, (43, 732): 190,         # Seven Pagoda, floor by floor
@@ -395,7 +401,10 @@ if 317 in SPOTS and SPOTS[317][5] > 0:
     SPOTS[317] = SPOTS[317][:5] + type(SPOTS[317])([-SPOTS[317][5]]) + SPOTS[317][6:]
 # Not here: object 722, invisible, at the start of eight dungeons (29, 32, 33, 34, 39..42), a few steps from the arrival.
 # It is no way out: in Fate of Collapse it stands in the middle of the only corridor.
-PORTAL_RADIUS = 2.5         # m on the x/z plane (our value)
+# How near one must go (m on the x/z plane): staticobject_spawns col 15, the original value. It goes from 1 to 20: the gates
+# of Greenmont have 20, their middle is behind the houses where nobody can walk. No teleport_spot lies inside one.
+# Ours: 2.5 for the few without a value, and as the least (the position comes a few times a second).
+PORTAL_RADIUS, PORTAL_RADIUS_MAX = 2.5, 20.0        # more: only the mushrooms of the Amusement Park (48), taken as 2.5
 PORTAL_HEIGHT = 8.0
 # Passages inside a dungeon that are not in teleport_spot: key -> (key, name, map, x, y, z).
 # The rooms of the Treasure Cave are walled off: two zones face each other across every wall (their names:
@@ -423,15 +432,20 @@ def leads_to(map_id, proto):
 
 
 def _portal_spawns():
+    """[(map, position, where it leads, radius)]"""
     import objects
     import dungeon
-    found = [(r[2], (r[3], r[4], r[5]), PORTALS[(r[2], r[1])]) for r in objects._SPAWNS
+
+    def radius(r):
+        return max(r[15], PORTAL_RADIUS) if r[15] <= PORTAL_RADIUS_MAX else PORTAL_RADIUS
+    objects.SHOWN.update(proto for _, proto in PORTALS)
+    found = [(r[2], (r[3], r[4], r[5]), PORTALS[(r[2], r[1])], radius(r)) for r in objects._SPAWNS
              if (r[2], r[1]) in PORTALS and set(leads_to(r[2], r[1])) <= SPOTS.keys()]
     for n, (a, b) in enumerate(_CAVE):
-        found += [(53, a, f"cave{n}"), (53, b, f"cave{n}back")]
-    found += [(22, p, f"healique{n}") for n, p in _AFTER_HEALIQUE.items() if n in SPOTS]
+        found += [(53, a, f"cave{n}", PORTAL_RADIUS), (53, b, f"cave{n}back", PORTAL_RADIUS)]
+    found += [(22, p, f"healique{n}", PORTAL_RADIUS) for n, p in _AFTER_HEALIQUE.items() if n in SPOTS]
     # the legendary copy of a dungeon has no objects of its own (map 16): the same way out
-    return found + [(dungeon.LEGEND_MAP[m], pos, spot) for m, pos, spot in found if m in dungeon.LEGEND_MAP]
+    return found + [(dungeon.LEGEND_MAP[m], *rest) for m, *rest in found if m in dungeon.LEGEND_MAP]
 
 
 _PORTAL_SPAWNS = _portal_spawns()
@@ -439,8 +453,8 @@ _PORTAL_SPAWNS = _portal_spawns()
 
 def portal_at(map_id, pos):
     x, y, z = pos
-    for m, (px, py, pz), spot in _PORTAL_SPAWNS:
-        if m == map_id and (px - x) ** 2 + (pz - z) ** 2 <= PORTAL_RADIUS ** 2 and abs(py - y) <= PORTAL_HEIGHT:
+    for m, (px, py, pz), spot, radius in _PORTAL_SPAWNS:
+        if m == map_id and (px - x) ** 2 + (pz - z) ** 2 <= radius ** 2 and abs(py - y) <= PORTAL_HEIGHT:
             return spot
     return None
 
