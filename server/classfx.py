@@ -1331,7 +1331,7 @@ def dying(f, dmg):
             if e[7] == DYING and getattr(f, "proc_ready", {}).get(e[11], 0) <= time.monotonic():
                 saved = True
                 trigger(f, e[11], None, me=f)
-    return max(0, min(dmg, f.hp - 1)) if not saved else 0
+    return 0 if saved else dmg
 
 
 def resists(f, *kinds):
