@@ -340,14 +340,11 @@ PORTALS = {
     (22, 338): 75, (22, 336): 74, (22, 337): 72,
     (22, 364): 71, (22, 365): 73,
     (1, 462): 120, (1, 465): 120,           # Silence: The Insane in Arcadian (the circle by the town)
-    (29, 462): 121, (29, 722): 121,         # ... and back to Silence
+    (29, 462): 121,                         # ... and back to Silence
     (6, 435): 114, (25, 434): 115,          # Ziggurat
     (6, 437): 117,                          # Abyss
-    (13, 522): 126, (32, 722): 125,         # Ruin of Vliya
-    (33, 722): 128,                         # Fate of Collapse -> Greenmont
-    (34, 722): 133,                         # Khalin's Rebirth -> High Forest
-    (1, 659): 152, (39, 722): 153,          # Flare Risen: Chasing Shadow
-    (40, 722): 163, (41, 722): 166, (42, 722): 178,
+    (13, 522): 126,                         # Ruin of Vliya
+    (1, 659): 152,                          # Flare Risen: Chasing Shadow
     (45, 1135): 331, (62, 1136): 332,       # Ghost dungeon
     (38, 930): 221, (50, 929): 220,         # New Land: Eve
     (50, 927): 218, (50, 928): 219,         # ... from a boss to the other
@@ -396,7 +393,9 @@ PORTALS = {
 # teleport_spot 317 has the wrong sign: z = 353 is out of the laboratory
 if 317 in SPOTS and SPOTS[317][5] > 0:
     SPOTS[317] = SPOTS[317][:5] + type(SPOTS[317])([-SPOTS[317][5]]) + SPOTS[317][6:]
-PORTAL_RADIUS = 4.0         # m on the x/z plane
+# Not here: object 722, invisible, at the start of eight dungeons (29, 32, 33, 34, 39..42), a few steps from the arrival.
+# It is no way out: in Fate of Collapse it stands in the middle of the only corridor.
+PORTAL_RADIUS = 2.5         # m on the x/z plane (our value)
 PORTAL_HEIGHT = 8.0
 # Passages inside a dungeon that are not in teleport_spot: key -> (key, name, map, x, y, z).
 # The rooms of the Treasure Cave are walled off: two zones face each other across every wall (their names:

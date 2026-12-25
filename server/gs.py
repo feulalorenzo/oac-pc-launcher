@@ -1018,6 +1018,21 @@ def on_sell(s, p):
     merchants.of(s).on_sell(*struct.unpack_from("<QIQ", p))
 
 
+@handler(0x318)
+def on_discard(s, p):
+    """C->S 0x318: u64 item, u32 position, u32 how many ("You are discarding item", after a drag out of the bag)."""
+    if getattr(s, "hero", None) is None or len(p) < 16:
+        return
+    item, slot, n = struct.unpack_from("<QII", p)
+    it = next((x for x in items.bag(s.hero) if items.guid(x) == item and x["slot"] == slot), None)
+    if it is None or not n or slot not in items.bag_range(s.hero):
+        log(f"GS discard: no item {item:#x} at {slot}")
+        return
+    log(f"GS discarded: {items.name(it['entry'])} x{min(n, it.get('count', 1))}")
+    items.take(s, it, min(n, it.get("count", 1)))
+    items.refresh(s)
+
+
 @handler(0x32b)
 def on_sort_bag(s, p):
     """C->S 0x32b: u8 1 (sort button of the Bag window)."""
@@ -1086,7 +1101,7 @@ def on_npc_script(s, p):
 @handler(0x501)
 def on_revive_cemetery(s, p):
     """C->S 0x501 (empty): "Revive from cemetery" in the "You are dead!" window: the hero goes to the
-    nearest graveyard of its map and stands up there with half of the life (revive after the move:
+    nearest graveyard of its map (from a dungeon, outside) and stands up there with half of the life (revive after the move:
     like in 1.3, a revive first would be followed by a move-stop with the old position)."""
     cb = fight(s)
     if battlefield.battle_of(s) is not None:
@@ -1095,7 +1110,12 @@ def on_revive_cemetery(s, p):
     if not cb.dead or arena.match_of(s) is not None:
         return
     c = s.hero
-    g = teleport.nearest_graveyard(c.get("map", 1), c.get("pos", [0, 0, 0]))
+    here, pos = c.get("map", 1), c.get("pos", [0, 0, 0])
+    if here in dungeon.DUNGEON_MAPS:        # no graveyards in there: the nearest to the way out
+        out = teleport.way_out(c)
+        if out is not None:
+            here, pos = out[2], out[3:6]
+    g = teleport.nearest_graveyard(here, pos)
     if g is None:
         cb.revive(0.5)
         return
