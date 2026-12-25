@@ -24,6 +24,7 @@ import time
 
 import auras
 import castfx
+import classfx
 import defence
 import players
 import tables
@@ -305,7 +306,7 @@ class Fight:
         dmg = max(1, int(amount * MOB_TEST_DMG) - equipment.armor(c.hero) // 10)
         magic = school(ab["spell"])
         dmg = defence.resisted(c, dmg, magic, self.cr.level)
-        dmg = min(c.auras.absorb(dmg), c.hp)
+        dmg = min(c.auras.absorb(dmg, magic=bool(magic), by=self.cr), c.hp)
         c.last_hit = time.monotonic()
         self.s.send(0x13e, melee_hit(self.cr.guid, c.hero_guid(), dmg))
         c.power.on_hit_taken()
@@ -322,9 +323,17 @@ class Fight:
                   [self.c.hero_guid()] if x is None else [])
 
     async def cast_bar(self, ab, tgt):
-        castfx.start(self.s, self.cr.guid, ab["spell"], ab["cast"], tgt)
-        await asyncio.sleep(ab["cast"] / 1000 + CAST_WARN)
-        return not self.cr.dead and not self.c.dead
+        cr, secs = self.cr, ab["cast"] / 1000 + CAST_WARN
+        castfx.start(self.s, cr.guid, ab["spell"], ab["cast"], tgt)
+        began = time.monotonic()
+        cr.casting_until = began + secs
+        while time.monotonic() < began + secs and getattr(cr, "kicked", 0) < began:
+            await asyncio.sleep(min(0.1, max(0.01, began + secs - time.monotonic())))
+        cr.casting_until = 0.0
+        if getattr(cr, "kicked", 0) >= began:       # a skill of the hero interrupts it
+            castfx.stop(self.s, cr.guid, ab["spell"])
+            return False
+        return not cr.dead and not self.c.dead
 
     async def do_cleave(self, ab):
         self.anim(ab["spell"])
@@ -368,7 +377,9 @@ class Fight:
         self.anim(ab["spell"])
         self.hit_hero(ab, self.damage(ab), self.sname(ab))
         if not self.c.dead and not itemfx.resisted(self.c, ab["spell"]):
-            self.c.stun(ab["spell"], self.cr, stun_secs(ab["spell"]))
+            secs = classfx.control(self.c, ab["spell"], stun_secs(ab["spell"]))
+            if secs > 0:
+                self.c.stun(ab["spell"], self.cr, secs)
 
     async def do_dot(self, ab):
         self.anim(ab["spell"])

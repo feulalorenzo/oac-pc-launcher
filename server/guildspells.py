@@ -243,7 +243,8 @@ async def regen(s, fight):
         await asyncio.sleep(10)
         if getattr(s, "hero", None) is None:
             return
-        part = sum(e[9] for sp in fight.auras.active_buffs() for e in auras.aura_effects(sp) if e[7] == PERIODIC_PCT)
+        part = sum(e[9] for sp in fight.auras.active_buffs() if type(sp) is int
+                   for e in auras.aura_effects(sp) if e[7] == PERIODIC_PCT)          # the classes' own: classfx.tick
         if part and not fight.dead and fight.hp < fight.max_hp:
             fight.heal(max(1, fight.max_hp * part // 10000))
 
@@ -251,7 +252,7 @@ async def regen(s, fight):
 def taken(buffs):
     """% of the damage taken changed by the active buffs (Tempered Armor: -1..-4)."""
     import itemfx
-    return sum(e[9] for sp in buffs if sp != itemfx.CHEESE for e in auras.aura_effects(sp) if e[7] == LESS_DAMAGE)
+    return sum(e[9] for sp in buffs if sp != itemfx.CHEESE and type(sp) is int for e in auras.aura_effects(sp) if e[7] == LESS_DAMAGE)
 
 
 def resilience(buffs):
@@ -269,7 +270,7 @@ def on_cast(fight, spell):
         if fight.stunned:
             fight.stunned_until = 0.0
             by, sp = fight.stun_icon
-            fight.s.send(auras.AURA_REMOVE, struct.pack("<QQII", by, fight.hero_guid(), sp, 0))
+            auras.remove(fight.s, fight.hero_guid(), by, sp)
         fight.auras.free()
         return True
     if arena.match_of(fight.s) is None:

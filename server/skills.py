@@ -27,17 +27,117 @@ def name(spell):
     return r[3] if r else str(spell)
 
 
+# the ranks of a skill share col 29; the hero has the highest one its level reaches (wiki, Warrior: "Skills now upgrade
+# automatically as the character levels up"). Rank 0 (other versions for scripts) and rows without a level are not ranks.
+C_RANK, C_BASE, C_LEVEL = 6, 29, 73
+_RANKS = {}
+for _r in SPELLS.values():
+    if _r[C_BASE] and _r[C_RANK] and _r[C_LEVEL]:
+        _RANKS.setdefault(_r[C_BASE], []).append((_r[C_LEVEL], _r[C_RANK], _r[0]))
+for _v in _RANKS.values():
+    _v.sort()
+OURS = {r[2] for rows in _SETS.values() for r in rows}        # every skill of every class
+OURS |= {x for s in OURS for _, _, x in _RANKS.get(SPELLS[s][C_BASE] if s in SPELLS else 0, [])}
+# not to cast: "Warrior", "Mage"... (marks of the class), Internal Injury and Bruise (what the monk's kicks leave), a
+# trigger, and the Flame Knight's skills that take the place of others during Metamorphosis (spell_effect col 7 = 66)
+SEANCE = 66
+HIDDEN = {18363, 18364, 18365, 18366, 18367, 16291, 16292, 17419, 17929, 17931, 17932, 17652}
+
+
+def skill_level(c):
+    """Flame Knights began at level 65, where their first skills are: here one of level 1 has those."""
+    return max(65, c.get("level", 1)) if c.get("kind") == 5 else c.get("level", 1)
+
+
+def current(level, spell):
+    """The rank of `spell` that a hero of this level has."""
+    r = SPELLS.get(spell)
+    ranks = _RANKS.get(r[C_BASE], []) if r and r[C_BASE] and spell in OURS else []
+    if spell not in [x for _, _, x in ranks]:
+        return spell
+    return next((x for lv, _, x in reversed(ranks) if lv <= level), ranks[0][2])
+
+
+def same(a, b):
+    """Two ranks of one skill?"""
+    x, y = SPELLS.get(a), SPELLS.get(b)
+    return a == b or bool(x and y and x[C_BASE] and x[C_BASE] == y[C_BASE] and a in OURS and b in OURS)
+
+
 def spec_set(c):
-    """Set of the chosen specialisation (for now the first one of the class)."""
+    """Set of the learned mastery; until then the first one of the class."""
     cl = _CLASS.get(c.get("kind", 1))
-    return cl[3] if cl else 0
+    if not cl:
+        return 0
+    return c["mastery"] if c.get("mastery") in cl[3:5] else cl[3]
+
+
+def own(c):
+    """[(skill at its current rank, button of the bar 1..6 or 0)]: the skills of the mastery that the hero's level
+    reaches (spell_new col 73). Before a mastery is learned also the first skills of the other one: col 3 = 0 in a set
+    marks what its mastery takes away (Guard: Dragon Eater, Gods Ender and the other Charge)."""
+    cl, level = _CLASS.get(c.get("kind", 1)), skill_level(c)
+    if not cl:
+        return []
+    out = [(r[2], r[4]) for r in _SETS.get(spec_set(c), []) if r[3] == 1]
+    if c.get("mastery") not in cl[3:5]:
+        out += [(r[2], 0) for r in _SETS.get(cl[4], []) if r[3] == 1 and r[2] in SPELLS and SPELLS[r[2]][C_LEVEL] == 1]
+    seen, res, instead = set(), [], replaced(c)
+    for s, button in out:
+        if s in SPELLS and s not in HIDDEN and s not in seen and SPELLS[s][C_LEVEL] <= level:
+            seen.add(s)
+            s = current(level, s)
+            res.append((instead.get(SPELLS[s][C_BASE] or s, s), button))
+    return res
+
+
+_TAKEN = {}               # talent -> the skills it takes away (spell_talent_skills col 3 = 0), in order
+for _r in tables.load("spell_talent_skills")[1]:
+    if _r[3] == 0:
+        _TAKEN.setdefault(_r[1], []).append(_r[2])
+
+
+def given(up):
+    """The skills to cast that a talent gives, without the ones that only those trigger."""
+    import classfx
+    import talents
+    mine = [s for s in talents.SKILLS.get(up, []) if not talents.passive(s)]
+    inner = {e[11] for s in mine for _, e in classfx.rows(s)}
+    return [s for s in mine if s not in inner]
+
+
+def replaced(c):
+    """{base of a skill: what a talent of the hero puts in its place} (Decapitate -> Shredder)."""
+    import talents
+    out = {}
+    for up in talents.learned(c):
+        for old, new in zip(_TAKEN.get(up, []), given(up)):
+            out[SPELLS[old][C_BASE] or old] = new
+    return out
+
+
+def of_class(spell):
+    """A skill of a class, or one a talent gives (classfx.py)."""
+    import classfx
+    return spell in classfx.MINE and SPELLS[spell][C_LEVEL] >= 0 and spell not in BASE_SPELLS
+
+
+def actives(c):
+    """The ones to cast."""
+    import talents
+    return [(s, b) for s, b in own(c) if not talents.passive(s)]
+
+
+def passives(c):
+    """The ones that always work ("Berserk", "Elite Defender")."""
+    import talents
+    return [s for s, _ in own(c) if talents.passive(s)]
 
 
 def known(c):
-    """For now only the abilities of the bar: with the whole set (passives like "Warrior" or "Berserk(M)")
-    the hero's model disappears."""
+    """The abilities the client gets."""
     import talents
-    out = BASE_SPELLS + TOUCH_SPELLS
+    out = BASE_SPELLS + TOUCH_SPELLS + [s for s, _ in own(c)]
     out += [s for s in bar(c) if s and s not in out]
     import mounts
     out += [s for s in mounts.learned(c) if s not in out]          # mounts, permits
@@ -47,17 +147,28 @@ def known(c):
     out += [s for s in guildspells.casts(c) if s not in out]
     import gearfx
     out += [s for s in gearfx.abilities(c) if s not in out]
-    return out + [s for s in talents.active_spells(c) if s not in out]                # from talents
+    ups = [s for u in talents.learned(c) for s in talents.SKILLS.get(u, []) if talents.passive(s) or s in given(u)]
+    return out + [s for s in dict.fromkeys(ups) if s not in out]
 
 
 def bar(c):
-    """6 buttons of the bar: from column 4 of spell_skillset_skills (button 1..6)."""
-    slots = [0] * 6
-    for r in _SETS.get(spec_set(c), []):
-        if r[3] == 1 and 1 <= r[4] <= 6 and r[2] in SPELLS:
-            slots[r[4] - 1] = r[2]
+    """6 buttons of the bar: the saved ones, or column 4 of spell_skillset_skills (button 1..6)."""
+    mine = actives(c)
     saved = c.get("slots")
-    return (list(saved) + [0] * 6)[:6] if saved else slots
+    slots = [0] * 6
+    if saved:
+        have = [s for s, _ in mine]
+        instead = replaced(c)
+        slots = [current(skill_level(c), s) for s in saved]
+        slots = ([instead.get(SPELLS[s][C_BASE] or s, s) if s in SPELLS else 0 for s in slots] + slots)[:6]
+        slots = [0 if s in OURS and s not in have else s for s in slots]      # of the other mastery, or not learned yet
+    placed = [s for s in slots if s]
+    new = [(s, b) for s, b in mine if s not in placed and (not saved or b)]
+    for s, b in sorted(new, key=lambda x: x[1] == 0):
+        i = b - 1 if b and not slots[b - 1] else -1 if b else next((i for i, x in enumerate(slots) if not x), -1)
+        if i >= 0:
+            slots[i] = s
+    return slots
 
 
 TUTORIAL_OFF = (0xfffd, 0xfffe)

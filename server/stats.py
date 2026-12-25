@@ -95,6 +95,11 @@ def max_mana(c, m=None):
     return MP_START + MP_PER_LEVEL * (c.get("level", 1) - 1) + MP_PER_WIS * a[WIS] + a.get(ITEM_MP, 0)
 
 
+def base_mana(c):
+    """Without gear and buffs ("restoring 25% of your base Mana")."""
+    return MP_START + MP_PER_LEVEL * (c.get("level", 1) - 1) + MP_PER_WIS * base(c)[WIS]
+
+
 def attack_power(c, m=None):
     """Melee attack power: 2 per strength (ranger: 1 per strength + 1 per agility); ranged: 1 per agility
     (ranger 2). Wiki, Attributes / Strength / Ranger."""

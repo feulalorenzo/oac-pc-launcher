@@ -88,12 +88,13 @@ async def watch(fight):
     """The monsters around the hero of this fight notice it."""
     import arena
     import battlefield
+    import classfx
     import teleport
     s = fight.s
     try:
         while True:
             await asyncio.sleep(LOOK_S)
-            if not players.in_world(s) or fight.dead or teleport.landing(s, LANDING_S) \
+            if not players.in_world(s) or fight.dead or classfx.hidden(fight) or teleport.landing(s, LANDING_S) \
                     or arena.match_of(s) is not None or battlefield.battle_of(s) is not None:
                 continue
             pos, level = s.hero["pos"], s.hero.get("level", 1)
@@ -155,6 +156,7 @@ def go_home(cr):
 
 
 async def _home(cr):
+    import classfx
     import combat
     try:
         t = time.monotonic()
@@ -165,6 +167,7 @@ async def _home(cr):
             now = time.monotonic()
             advance(cr, cr.home, HOME_SPEED * (now - t))
             t = now
+        classfx.clear(cr)
         if not cr.dead and cr.hp < cr.max_hp:
             cr.hp = cr.max_hp
             send(cr, players.STATUS, combat.status(cr))

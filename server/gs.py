@@ -284,6 +284,9 @@ def char_record(c):
     return out
 
 
+RUN = 6.0          # m/s of a hero on foot
+
+
 def fbits(x):
     return struct.unpack("<I", struct.pack("<f", x))[0]
 
@@ -294,10 +297,10 @@ def hero_fields(c):
     f = char_fields(c)
     f[7] = f[8] = stats.max_hp(c)
     f[10], f[11] = min(c.get("mp", power.start_value(c)), power.max_of(c)), power.max_of(c)
-    f[19], f[20], f[21], f[22] = fbits(6.0), fbits(0.0), fbits(6.0), fbits(0.0)
+    f[19], f[20], f[21], f[22] = fbits(RUN), fbits(0.0), fbits(RUN), fbits(0.0)
     f[combat.XP], f[combat.XP_NEXT] = c.get("xp", 0), combat.xp_next(f[3])
     f[loot.MONEY] = c.get("money", 0)
-    for k, v in list(currency.hero_fields(c).items()) + list(crafting.fields(c).items()) + list(arena.honor_fields(c).items()) + list(exhaustion.fields(c).items()):
+    for k, v in list(currency.hero_fields(c).items()) + list(crafting.fields(c).items()) + list(arena.honor_fields(c).items()) + list(exhaustion.fields(c).items()) + list(power.fields(c).items()):
         f[k] = v
     for k, v in equipment.look_fields(c).items():
         f[k] = v

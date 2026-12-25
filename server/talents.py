@@ -29,7 +29,7 @@ the spells whose family mask (spell_new col 44..60) shares a bit with the talent
 The server uses duration, cost, damage, absorption and cooldown (spells.Cooldowns refuses a cast
 that comes too early); casting times are the client's.
 Timed buffs from active talent spells (e.g. Battle Cry, +5% attack power for 5 minutes) count while
-their aura is on the hero (auras.Auras.buffs). Procs ('Trigger Spell') are not done yet.
+their aura is on the hero. What the talents do besides these numbers is in classfx.py.
 """
 import struct
 
@@ -49,14 +49,16 @@ for _r in tables.load("spell_talent_skills")[1]:
 
 FLAT, PCT = 4, 14                       # spell_effect col 7: Modifier Attribute / ... by PCT (or Percent)
 ATTR = {35: "block_value", 42: "mana_regen", 43: "hp_regen", 0: "armor", 1: "max_hp", 25: "str", 26: "agi", 27: "sta", 28: "wis", 83: "taken", 29: "attack", 30: "attack",
-        32: "crit", 40: "crit", 90: "crit", 77: "damage", 78: "damage", 84: "healing", 82: "kill_xp",
-        38: "spell_power", 41: "heal_power"}
+        32: "crit", 40: "crit", 90: "crit", 77: "damage", 78: "off_damage", 84: "healing", 82: "kill_xp",
+        38: "spell_power", 41: "heal_power", 79: "ranged_damage", 11: "skill_damage", 85: "vigor_regen"}
 # flat points: 18 / 90 % of critical chance (melee, spells), 19 / 91 % of hit chance, 20 / 21 / 22 % of block, dodge and parry,
 # 93 / 95 % of haste (attacks, spells); the "Levels", 0.1% each (wiki, Attributes)
 ATTR_FLAT = {20: "block_pct", 21: "dodge_pct", 22: "parry_pct", 34: "block_lv", 93: "haste_pct", 95: "spell_haste_pct",
              18: "crit_melee", 90: "crit_spell", 19: "hit_pct", 91: "spell_hit_pct", 31: "hit_lv", 32: "crit_lv", 36: "dodge_lv", 37: "parry_lv",
-             39: "spell_hit_lv", 40: "spell_crit_lv", 92: "haste_lv", 94: "spell_haste_lv"}
-ATTR_FLAT.update({3: "resist1", 4: "resist2", 5: "resist3", 6: "resist4", 7: "resist5", 8: "resist6", 9: "resist_all"})   # defence.py
+             39: "spell_hit_lv", 40: "spell_crit_lv", 92: "haste_lv", 94: "spell_haste_lv",
+             2: "max_power", 75: "rage_start", 97: "flame_max", 98: "flame_start",
+             3: "resist1", 4: "resist2", 5: "resist3", 6: "resist4", 7: "resist5", 8: "resist6", 9: "resist_all"}   # defence.py
+HASTE_PCT = {92: "haste_pct", 93: "haste_pct", 94: "spell_haste_pct", 95: "spell_haste_pct"}      # a % of these: points of haste
 CARDS = 13202                           # Card Boxman (pets.py): "your skill damage by 2%"; its mask is of older skills
 EXTRA_DAMAGE = 63                       # "Extra Damage": base = % of the damage taken
 
@@ -86,8 +88,8 @@ def passive(spell):
 def passives(c):
     """The passive spells that count now: of the talents (some need a kind of item worn, e.g. a shield) and of
     the gear."""
-    import equipment
-    return [sp for sp in spells(c) if passive(sp) and equipment.meets(c, SPELLS[sp])] + gear(c)
+    import classfx
+    return classfx.passives(c) + gear(c)
 
 
 def gear(c):
@@ -101,15 +103,19 @@ def active_spells(c):
 
 
 def stat_effects(spell):
-    """(stat, kind, value) of a spell's attribute modifiers on the caster."""
-    r = SPELLS.get(spell)
+    """(stat, kind, value) of a spell's attribute modifiers on the caster; of a classfx.Aura what is on the hero."""
+    es = getattr(spell, "es", None)
+    if es is None:
+        r = SPELLS.get(spell)
+        es = [EFFECTS[e] for e in (r[33:38] if r else []) if e in EFFECTS and EFFECTS[e][4] in (1, 6, 10, 11, 19)]
     out = []
-    for e in (r[33:38] if r else []):
-        e = EFFECTS.get(e)
-        if e is None or e[4] not in (1, 6, 10, 11, 19) or not isinstance(e[9], (int, float)) or not e[9]:
+    for e in es:
+        if not isinstance(e[9], (int, float)) or not e[9]:
             continue
         if e[7] == EXTRA_DAMAGE:
             out.append(("taken", PCT, e[9]))
+        elif e[7] == PCT and e[11] in HASTE_PCT:
+            out.append((HASTE_PCT[e[11]], FLAT, e[9]))
         elif e[7] == FLAT and e[11] in ATTR_FLAT:
             out.append((ATTR_FLAT[e[11]], FLAT, e[9]))
         elif e[7] in (FLAT, PCT) and e[11] in ATTR:
@@ -119,14 +125,19 @@ def stat_effects(spell):
 
 def mods(c, buffs=()):
     """{stat: [flat, pct]} from the passive talents and the active buffs (spell ids)."""
-    out = {}
-    for sp in passives(c) + list(buffs):
+    import classfx
+    out, all_ = {}, passives(c) + list(buffs)
+    for sp in all_:
         one = {}                         # melee + ranged attack power of one spell count once
         for stat, kind, v in stat_effects(sp):
             k = (stat, 0 if kind == FLAT else 1)
             one[k] = max(one.get(k, 0), v, key=abs)
         for (stat, i), v in one.items():
             out.setdefault(stat, [0, 0])[i] += v
+    turned = classfx.converted(c, [e for sp in all_ for e in getattr(sp, "es", ())], out)      # "2% of your Armor Value"
+    for e in turned:
+        for stat, _, v in stat_effects(classfx.plain([e])):
+            out.setdefault(stat, [0, 0])[0] += v
     import gearfx
     gearfx.numbers(c, out)
     return out
@@ -139,12 +150,14 @@ def apply(value, m, stat):
 
 def refresh(s):
     """After a change of the talents: known spells, life and attributes again."""
+    import mounts
     import skills
     c = s.hero
     s.send(0x246, skills.spell_init(c))
     fight = getattr(s, "combat", None)
     if fight is not None:
         fight.on_stats_changed()
+        mounts.of(s).send_speed()
     log(f"GS talents: spells {spells(c)}, modifiers {mods(c)}")
 
 
@@ -156,10 +169,10 @@ DURATION, CRIT, COOLDOWN, CAST_TIME, COST, CRIT_DAMAGE, DAMAGE, ABSORB = 1, 4, 6
 def spell_mods(spell):
     """[(mask, kind, flat or PCT, value)] of a talent spell's spell modifiers."""
     r = SPELLS.get(spell)
+    es = getattr(spell, "es", None)
     out = []
-    for e in (r[33:38] if r else []):
-        e = EFFECTS.get(e)
-        if e is not None and e[21] == "Aura" and e[7] in (SPELL_FLAT, SPELL_PCT) and isinstance(e[9], int):
+    for e in es if es is not None else [EFFECTS.get(x) for x in (r[33:38] if r else [])]:
+        if e is not None and e[6] == 1 and e[7] in (SPELL_FLAT, SPELL_PCT) and isinstance(e[9], int):
             out.append((r[MASK], e[11], e[7], e[9]))
     return out
 

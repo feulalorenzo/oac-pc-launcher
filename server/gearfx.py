@@ -235,7 +235,7 @@ async def ticks(fight, spell, e, every, secs):
 def shield_fell(fight, spell):
     import procs
     if not fight.dead:
-        procs.fire(fight, ENDED, None, spell)
+        procs.fire(fight, ENDED, None, spell, mine=False)     # the class skills have classfx.finished
 
 
 # ---------------------------------------------------------------------- numbers of the hero that depend on others

@@ -25,7 +25,7 @@ AURA_ADD, AURA_REMOVE = 0x2b6, 0x2b8
 MOVES = (0x223, 0x224, 0x226, 0x227, 0x228, 0x229, 0x22a, 0x22b, 0x22c)
 MOVE_LEN, STOP_LEN = 45, 29
 # unit first: revive, life, fields, hits, casts, auras, transformation, look, mounts
-UNIT_FIRST = {0x92, STATUS, VALUES, 0x13a, 0x13d, 0x13e, 0x24a, 0x24b, 0x24d, AURA_ADD, 0x2ba, 0x315,
+UNIT_FIRST = {0x92, STATUS, VALUES, 0x13a, 0x13d, 0x13e, 0x24a, 0x24b, 0x24d, 0x252, AURA_ADD, 0x2ba, 0x315,
               0x900, 0x901, 0x89d}
 SHOUT = 0x421                   # of a boss; the players' chat has its own rules (chat.py)
 RELAYED = UNIT_FIRST | {AURA_REMOVE, REMOVE, 0x96, SHOUT}
@@ -57,6 +57,7 @@ def _far(a, b, limit):
 # ---------------------------------------------------------------------- appearing and disappearing
 def show(to, s):
     """`s` appears on the screen of `to`, with what it has on: mount, buffs, pet."""
+    import auras
     import gs
     fight = gs.fight(s)
     to.players[s.hero_guid] = s
@@ -67,8 +68,7 @@ def show(to, s):
     now = time.monotonic()
     for spell, end in list(fight.auras.active.items()):
         if end > now:
-            to.send(AURA_ADD, struct.pack("<QQIIIIBII", s.hero_guid, s.hero_guid, spell, 0,
-                                          int((end - now) * 1000), 0, 0, 1, 0), quiet=True, relay=False)
+            to.send(AURA_ADD, auras.packet(s, s.hero_guid, s.hero_guid, spell, (end - now) * 1000), quiet=True, relay=False)
     pet = getattr(getattr(s, "pets", None), "cr", None)
     if pet is not None:
         to.send(CREATE, struct.pack("<Q", pet.guid) + pet.data(), quiet=True, relay=False)

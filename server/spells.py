@@ -294,14 +294,16 @@ class Cooldowns:
             self.gcd = time.monotonic() + r[28] / 1000
             castfx.global_cooldown(self.s, r[28])
 
-    def start(self, c, spell):
+    def start(self, c, spell, button=None):
+        """button: the skill the client asked for, if `spell` took its place (Metamorphosis)."""
         r = SPELLS.get(spell)
+        button = button or spell
         if r is None:
             return
         cd = talents.modify(c, spell, talents.COOLDOWN, int(r[17] or 0))
         if cd > 0:
-            self.until[self.key(spell)] = time.monotonic() + cd / 1000
-            for x in {spell, *self.sharing(self.key(spell))}:
+            self.until[self.key(button)] = time.monotonic() + cd / 1000
+            for x in {button, *self.sharing(self.key(button))}:
                 castfx.cooldown(self.s, x, cd)
 
     def show(self):

@@ -127,13 +127,13 @@ def reduced(attacker, victim, dmg, magic, blocked=0):
     res *= stats.LEVEL_PCT
     res += guildspells.resilience(victim.auras.active_buffs())
     dmg *= 1 - min(RESILIENCE_MAX, res) / 100
-    return min(victim.auras.absorb(max(0 if blocked else 1, int(dmg) - blocked)), victim.hp)
+    return min(victim.auras.absorb(max(0 if blocked else 1, int(dmg) - blocked), magic, of(attacker.s)), victim.hp)
 
 
 _depth = 0          # a talent that answers to damage with damage must not go back and forth for ever
 
 
-def hit(attacker, rival, dmg, crit, magic, blocked=0):
+def hit(attacker, rival, dmg, crit, magic, blocked=0, dot=False):
     """blocked: the damage that the rival's shield stops, if it blocks (an automatic attack)."""
     import itemfx
     global _depth
@@ -174,8 +174,8 @@ def hit(attacker, rival, dmg, crit, magic, blocked=0):
     elif _depth < 2:
         _depth += 1
         try:
-            procs.fire(v, procs.DAMAGE_TAKEN | (procs.AVOIDED if blocked else 0) | (procs.SPELL_TAKEN if magic else procs.MELEE_TAKEN),
-                       of(attacker.s))
+            how = (procs.SPELL_TAKEN, procs.SPELL_CRIT_TAKEN) if magic or dot else (procs.MELEE_TAKEN, procs.CRIT_TAKEN)
+            procs.fire(v, procs.DAMAGE_TAKEN | (procs.BLOCKED if blocked else 0) | how[bool(crit)], of(attacker.s))
             itemfx.on_hurt(v, of(attacker.s))
             if not magic:
                 import defence
@@ -201,19 +201,27 @@ def spared(attacker, rival):
 
 
 def stun(attacker, rival, spell, secs):
+    """True if the rival is stunned."""
+    import classfx
     import itemfx
     if spared(attacker, rival) or itemfx.resisted(rival.f, spell):
-        return
-    secs = control(rival.f, secs)
+        return False
+    secs = classfx.control(rival.f, spell, secs)
+    secs = control(rival.f, secs) if secs > 0 else 0
     if secs <= 0:
         log(f"GS {rival.f.hero['name']} is immune to control effects")
-        return
+        return False
     rival.f.stun(spell, of(attacker.s), secs)
+    return True
 
 
 def slow(attacker, rival, spell, pct, secs):
+    import classfx
     import itemfx
     if spared(attacker, rival) or itemfx.resisted(rival.f, spell):
+        return
+    secs = classfx.control(rival.f, spell, secs)
+    if secs <= 0:
         return
     secs = control(rival.f, secs)
     if secs > 0:
@@ -223,10 +231,10 @@ def slow(attacker, rival, spell, pct, secs):
 def show_aura(caster_guid, rival, spell, ms):
     """The icon of an aura on a rival: sent to it, which passes it to everyone who sees it."""
     import auras
-    rival.f.s.send(auras.AURA_ADD, struct.pack("<QQIIIIBII", rival.guid, caster_guid, spell, 0, int(ms), 0, 0, 1, 0))
+    auras.add(rival.f.s, rival.guid, caster_guid, spell, ms)
 
 
 def hide_aura(caster_guid, rival, spell):
     import auras
     if getattr(rival.f.s, "hero", None) is not None:
-        rival.f.s.send(auras.AURA_REMOVE, struct.pack("<QQII", caster_guid, rival.guid, spell, 0))
+        auras.remove(rival.f.s, rival.guid, caster_guid, spell)

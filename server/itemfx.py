@@ -386,7 +386,7 @@ def resisted(fight, spell):
     pct = 3 * n if end > time.monotonic() else 0
     kinds = {e[7] for e in auras.aura_effects(spell)}
     pct += sum(max((e[9] for e in auras.aura_effects(sp) if e[7] == RESIST and e[11] in kinds), default=0)
-               for sp in fight.auras.active_buffs() if sp not in (RESTRAINT, RESTRAINT + 1))
+               for sp in fight.auras.active_buffs() if type(sp) is int and sp not in (RESTRAINT, RESTRAINT + 1))
     if random.random() * 100 >= pct:
         return False
     log(f"GS {fight.hero['name']} resists {SPELLS[spell][3]}")

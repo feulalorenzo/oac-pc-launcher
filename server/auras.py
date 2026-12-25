@@ -10,15 +10,18 @@ description, spell_effect col 22):
                            Modifier / Modify ...: icon; attribute modifiers on the hero count
                            while the aura lasts (buffs, talents.mods)
 Icons (4.2.5):
-  S->C 0x2b6 AURA_ADD (0x557d70 -> 0x3053c0)  u64 unit, u64 caster, u32 spell, u32 0, u32 ms,
+  S->C 0x2b6 AURA_ADD (0x557d70 -> 0x3053c0)  u64 unit, u64 caster, u32 spell, u32 visual, u32 ms,
              u32 0, u8 0, u32 1, f32 size of the unit from now on   (1.3 0x291 plus the size)
-  S->C 0x2b8 AURA_REMOVE (0x557e70)  u64 caster, u64 unit, u32 spell, f32 size   (1.3 0x293)
+  S->C 0x2b8 AURA_REMOVE (0x557e70)  u64 caster, u64 unit, u32 spell, u32 visual, f32 size   (1.3 0x293)
+             visual: the effect that stays on the unit while the aura lasts (castfx.py)
              the size goes in field 51 (creatures: with 0 they disappear) or 55 (heroes: 0 as in gs.unit_data)
 """
 import asyncio
 import struct
 import time
 
+import castfx
+import classfx
 import pvp
 import tables
 import world
@@ -39,6 +42,9 @@ UNLIMITED = 9999999      # Energy Field base: not a shield, a change of the dama
 
 
 def aura_effects(spell):
+    es = getattr(spell, "es", None)         # a classfx.Aura: the effects that are really on the hero
+    if es is not None:
+        return es
     r = SPELLS.get(spell)
     return [EFFECTS[e] for e in (r[33:38] if r else []) if e in EFFECTS and EFFECTS[e][6] == 1]
 
@@ -54,12 +60,16 @@ def size(s, unit):
     return cr.size if cr is not None else 1.0
 
 
+def packet(s, unit, caster, spell, ms):
+    return struct.pack("<QQIIIIBIf", unit, caster, spell, castfx.visual(spell), int(ms), 0, 0, 1, size(s, unit))
+
+
 def add(s, unit, caster, spell, ms):
-    s.send(AURA_ADD, struct.pack("<QQIIIIBIf", unit, caster, spell, 0, int(ms), 0, 0, 1, size(s, unit)))
+    s.send(AURA_ADD, packet(s, unit, caster, spell, ms))
 
 
 def remove(s, unit, caster, spell):
-    s.send(AURA_REMOVE, struct.pack("<QQIf", caster, unit, spell, size(s, unit)))
+    s.send(AURA_REMOVE, struct.pack("<QQIIf", caster, unit, spell, castfx.visual(spell), size(s, unit)))
 
 
 def self_buff(spell):
@@ -98,10 +108,12 @@ class Auras:
         self.stacks = {}         # spell -> how many times a buff of self.buffs counts, if more than one
         self.slows = {}          # spell -> (end, PCT): another player slowed the hero (mounts.bonus_speed)
         self.active = {}         # spell -> end: every aura on the hero (talent procs that need one)
+        self.fx = {}             # (spell, caster) -> classfx.Aura: those of the classes' skills
 
     def active_buffs(self):
         now = time.monotonic()
-        return [sp for sp, end in self.buffs.items() if end > now for _ in range(self.stacks.get(sp, 1))]
+        return [sp for sp, end in self.buffs.items() if end > now for _ in range(self.stacks.get(sp, 1))] \
+            + [a for a in list(self.fx.values()) if a.end > now for _ in range(a.n)]
 
     def morph(self):
         """creaturedisplayinfo id of the hero's transformation (spell_effect col 7 = 17), 0 without one."""
@@ -248,6 +260,7 @@ class Auras:
                 self.stop_buff(sp)
         if self.shield_spell:
             self.drop_shield()
+        classfx.clear(self.s.combat, shorter)
         for sp in list(self.reduce):
             del self.reduce[sp]
             self.hide(self.s.hero_guid, sp)
@@ -282,6 +295,7 @@ class Auras:
     def spawn(self, coro):
         self.tasks = [t for t in self.tasks if not t.done()]
         self.tasks.append(asyncio.ensure_future(coro))
+        return self.tasks[-1]
 
     async def end_buff(self, spell, secs):
         try:
@@ -380,8 +394,8 @@ class Auras:
         except asyncio.CancelledError:
             pass
 
-    def absorb(self, dmg):
-        """Damage to the hero left after the damage reductions and the shield."""
+    def absorb(self, dmg, magic=False, by=None):
+        """Damage to the hero left after the damage reductions and the shields. by: the unit that does it."""
         import talents
         dmg = talents.apply(dmg, self.s.combat.mods(), "taken")     # e.g. Rock Mass: -30%
         now = time.monotonic()
@@ -389,6 +403,7 @@ class Auras:
         pct = sum(p for end, p in self.reduce.values() if end > now) + guildspells.taken(self.active_buffs())
         if pct:
             dmg = max(0, int(dmg * (100 + pct) / 100))
+        dmg = classfx.defend(self.s.combat, dmg, magic, by)
         if self.shield <= 0:
             return dmg
         taken = min(self.shield, dmg)

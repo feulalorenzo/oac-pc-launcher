@@ -28,6 +28,7 @@ import characters
 import auras
 import castfx
 import chase
+import classfx
 import defence
 import duel
 import equipment
@@ -152,6 +153,8 @@ def damage_range(c, m=None, more=0):
     a = stats.buffed(c, m)
     ap = a[stats.STR] + a[stats.AGI] if c.get("kind", 1) == 3 else 2 * a[stats.STR]
     ap += a.get(stats.ITEM_AP, 0) + more
+    if classfx.archer(c):                   # the bow: 2 per agility
+        ap = 2 * a[stats.AGI] + a.get(stats.ITEM_RAP, 0) + more
     bonus = int(ap * SWING_S / 14)
     return lo + bonus, hi + bonus
 
@@ -177,6 +180,8 @@ class Combat:
         self.watch_task = asyncio.ensure_future(chase.watch(self))
         self.auras = auras.Auras(s)
         self.auras.spawn(self.auras.worn_loop())
+        self.auras.spawn(classfx.loop(self))
+        self.channel = None      # (task, spell, where the hero was, end) of a skill that lasts as long as the hero stands still
         self.cooldowns = spells.Cooldowns(s)
         self.casting = None      # (task, spell, where the hero was) of a spell with a casting time
         self.power = power.Power(s, lambda: bool(self.aggro) or (self.task is not None and not self.task.done()))
@@ -195,12 +200,14 @@ class Combat:
 
     @property
     def max_hp(self):
-        return stats.max_hp(self.hero, self.mods())
+        self.last_max = stats.max_hp(self.hero, self.mods())
+        return self.last_max
 
     def on_stats_changed(self):
         """Talents or buffs changed: the life bar (max life) again."""
         self.hero["hp"] = min(self.hp, self.max_hp)
-        self.s.send(0x9e, value_update(self.hero_guid(), {HP: self.hero["hp"], MAXHP: self.max_hp}), quiet=True)
+        self.s.send(0x9e, value_update(self.hero_guid(), {HP: self.hero["hp"], MAXHP: self.max_hp,
+                                                          **power.fields(self.hero)}), quiet=True)
         self.s.send(0x93, self.hero_status(), quiet=True)
 
     @property
@@ -259,7 +266,7 @@ class Combat:
         """cr runs to the hero and fights until one of them dies (or the hero gets away), and its pack with it."""
         if isinstance(cr, pvp.Rival):
             return
-        if cr.friendly or cr.returning or cr.guid in self.aggro or self.dead:
+        if cr.friendly or cr.returning or cr.guid in self.aggro or self.dead or classfx.hidden(self):
             return
         foe = getattr(cr, "foe", None)
         if foe is not None and foe is not self and cr.guid in foe.aggro and not foe.dead:
@@ -292,10 +299,12 @@ class Combat:
                 elif now < swing:
                     await asyncio.sleep(min(0.2, swing - now))
                 else:
-                    if boss is None or not await boss.turn():
+                    if classfx.charmed(cr) is not None:
+                        classfx.turncoat(cr)
+                    elif boss is None or classfx.silenced(cr) or not await boss.turn():
                         if self.in_range(cr, REACH) and not self.dead and cr.hp > 0:
                             self.monster_hit(cr)
-                    swing = time.monotonic() + max(cr.attack_ms, 800) / 1000
+                    swing = time.monotonic() + max(cr.attack_ms, 800) / 1000 * classfx.pace(cr)
             if not cr.dead:
                 self.s.send(0x13d, struct.pack("<Q", cr.guid))
         except asyncio.CancelledError:
@@ -333,22 +342,26 @@ class Combat:
 
     def monster_hit(self, cr):
         import itemfx
+        if random.random() * 100 < classfx.blind(cr):
+            self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), 0, kind=HIT_MISS), quiet=True)
+            log(f"GS {cr.guid:#x} misses the hero")
+            return
         lo, hi = cr.dmg
-        dmg = itemfx.dealt(cr, random.randint(min(lo, hi), max(lo, hi)))
+        dmg = itemfx.dealt(cr, random.randint(min(lo, hi), max(lo, hi))) * classfx.weak(cr)
         dmg = max(1, int(dmg * MOB_TEST_DMG) - self.armor() // 10)
         kind = self.avoid()
         if kind is not None:
             self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), 0, kind=kind), quiet=True)
             log(f"GS the hero {({HIT_PARRY: 'parries', HIT_DODGE: 'dodges'}).get(kind, 'is missed by')} {cr.guid:#x}")
             if kind != HIT_MISS:
-                procs.fire(self, procs.AVOIDED, cr)
+                procs.fire(self, procs.PARRIED if kind == HIT_PARRY else procs.DODGED, cr)
             return
         blocked = self.block()
         dmg = max(0, dmg - blocked)
         crit = not blocked and random.random() < 0.05
         if crit:
             dmg = int(dmg * stats.CRIT_MULT)
-        dmg = min(self.auras.absorb(dmg), self.hp)
+        dmg = min(self.auras.absorb(dmg, by=cr), self.hp)
         self.last_hit = time.monotonic()
         self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), dmg, crit, HIT_BLOCK if blocked else None), quiet=True)
         self.power.on_hit_taken()
@@ -360,7 +373,8 @@ class Combat:
         else:
             if TEST_STUN:
                 self.stun(TEST_STUN, cr, stun_secs(TEST_STUN))
-            procs.fire(self, procs.MELEE_TAKEN | procs.DAMAGE_TAKEN | (procs.AVOIDED if blocked else 0), cr)
+            procs.fire(self, (procs.CRIT_TAKEN if crit else procs.MELEE_TAKEN) | procs.DAMAGE_TAKEN
+                       | (procs.BLOCKED if blocked else 0), cr)
             itemfx.on_hurt(self, cr)
             defence.reflect(self, cr)
 
@@ -407,6 +421,7 @@ class Combat:
             self.s.mounts.dismount("dead")
         for t in list(self.aggro.values()):
             t.cancel()
+        classfx.clear(self, 60)
         itemfx.on_fall(self)
 
     def revive(self, part=1.0):
@@ -432,9 +447,9 @@ class Combat:
         """Everything around that the hero can hit."""
         import arena
         if arena.match_of(self.s) is not None:
-            return [r for r in pvp.enemies(self.s) if not r.dead]
+            return [r for r in pvp.enemies(self.s) if not r.dead and not classfx.hidden(r.f)]
         return [cr for cr in getattr(self.s, "creatures", {}).values() if not (cr.friendly or cr.dead or cr.hp <= 0)] \
-            + [r for r in pvp.enemies(self.s) if not r.dead]
+            + [r for r in pvp.enemies(self.s) if not r.dead and not classfx.hidden(r.f)]
 
     def in_range(self, cr, rng=MELEE_RANGE):
         x, _, z = self.hero["pos"]
@@ -448,8 +463,13 @@ class Combat:
     def damage(self, cr=None):
         """A normal hit (on cr: with the attack power against its kind)."""
         m = self.mods()
-        lo, hi = damage_range(self.hero, m, defence.against(self.hero, cr, defence.AP_AGAINST))
-        return talents.apply(talents.apply(random.randint(lo, hi), m, "attack"), m, "damage")
+        more = defence.against(self.hero, cr, defence.AP_AGAINST)
+        lo, hi = damage_range(self.hero, m, more)
+        bow = spells.weapon_at(self.hero, 15) if classfx.archer(self.hero) else None
+        if bow is not None:
+            lo, hi = (v + int(more * SWING_S / 14) for v in spells.combat_range(self.hero, m, bow))
+        return talents.apply(talents.apply(random.randint(lo, hi), m, "attack"), m,
+                             "ranged_damage" if classfx.archer(self.hero) else "damage")
 
     def crit_chance(self):
         return stats.crit_pct(self.hero, self.mods()) / 100
@@ -469,7 +489,7 @@ class Combat:
 
     def swing(self):
         """Seconds between two hits, with the haste levels of gear and buffs."""
-        return SWING_S * 100 / (100 + stats.haste_pct(self.hero, self.mods()))
+        return SWING_S * 100 / max(20, 100 + stats.haste_pct(self.hero, self.mods()) + classfx.haste(self))
 
     def misses(self, cr, magic=False):
         """The hero's hit on cr misses: 5%, less with the hit levels (stats.miss_pct)."""
@@ -516,7 +536,7 @@ class Combat:
                     crit = not blocked and random.random() < self.crit_chance()
                     self.hit(cr, int(self.damage(cr) * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked)
                     done = procs.MELEE_CRIT if crit else procs.MELEE_NORMAL
-                    if self.hero.get("kind") == 3:                  # the ranger's bow
+                    if classfx.archer(self.hero):
                         done |= procs.RANGED_CRIT if crit else procs.RANGED_NORMAL
                     procs.fire(self, done, cr)
                 await asyncio.sleep(self.swing())
@@ -524,11 +544,14 @@ class Combat:
             return
         self.task = None
 
-    def hit(self, cr, dmg, crit=False, magic=False, blocked=0):
-        """magic: the school of a spell (1 fire .. 6 shadow), or True for one without a school."""
+    def hit(self, cr, dmg, crit=False, magic=False, blocked=0, spell=None, dot=False):
+        """magic: the school of a spell (1 fire .. 6 shadow), or True for one without a school; spell: the class skill
+        that does it; dot: not a blow (an aura, a reflection)."""
         import itemfx
+        dmg = classfx.received(self, cr, dmg, magic, spell)
         if isinstance(cr, pvp.Rival):
-            pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic, blocked)
+            pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic, blocked, dot)
+            classfx.after_hit(self, cr, dot)
             return
         if cr.returning:
             return                      # it is going back to its place: nobody can hurt it
@@ -539,17 +562,20 @@ class Combat:
         dmg = min(itemfx.taken(cr, dmg), cr.hp)
         cr.hp -= dmg
         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
-        self.power.on_hit_dealt()
+        if not dot:
+            self.power.on_hit_dealt()
         self.s.send(0x93, status(cr))
         log(f"GS hit on {cr.guid:#x}: {dmg} (life {cr.hp}/{cr.max_hp})")
         if cr.hp <= 0:
             self.kill(cr)
         else:
             self.provoke(cr)
+            classfx.after_hit(self, cr, dot)
 
     def kill(self, cr):
         log(f"GS creature {cr.guid:#x} dead")
         cr.dead = True
+        classfx.clear(cr)
         if self.target == cr.guid:
             self.stop_auto()
         import achievements
@@ -603,6 +629,7 @@ class Combat:
 
     def give_xp(self, amount):
         c = self.hero
+        known = skills.known(c)
         lvl, xp = c.get("level", 1), c.get("xp", 0) + amount
         up, was = False, lvl
         while lvl < MAX_LEVEL and xp >= xp_next(lvl):
@@ -616,6 +643,8 @@ class Combat:
             self.hero["hp"] = self.max_hp            # a new level fills the life bar
             self.on_stats_changed()
             self.power.on_level()
+            if skills.known(c) != known:             # new skills, or new ranks
+                self.s.send(0x246, skills.spell_init(c))
             import events
             events.add(self.s, events.LEVEL_UP, lvl - was)
         log(f"GS experience +{amount}: level {lvl}, {xp}/{xp_next(lvl)}" + (" - LEVEL UP" if up else ""))
@@ -668,6 +697,9 @@ class Combat:
         if self.casting is not None:
             self.refuse(spell, castfx.NOT_READY, "another spell is being cast")
             return
+        ours = skills.of_class(spell)
+        if ours:
+            spell = classfx.button(self, spell)
         row = talents.SPELLS.get(spell)
         import gearfx
         if gearfx.is_ability(spell) and spell not in gearfx.abilities(self.hero):
@@ -683,8 +715,14 @@ class Combat:
         if not self.can_pay(spell):
             return
         cr = self.enemy_for(row, guid)
-        if row is not None and row[30] == spells.TARGET_ENEMY and not self.in_reach(spell, cr):
+        if row is not None and row[30] in (spells.TARGET_ENEMY, *((8,) if ours else ())) and not self.in_reach(spell, cr):
             return
+        why = classfx.refused(self, spell, guid, cr) if ours and not FREE_CAST else ""
+        if why:
+            self.refuse(spell, castfx.CANNOT_USE, why)
+            return
+        if self.channel is not None:
+            classfx.stop_channel(self, "another spell")
         ms = spells.cast_ms(self.hero, self.mods(), spell) if row is not None else 0
         self.cooldowns.start_global(spell)
         if ms <= 0:
@@ -752,6 +790,8 @@ class Combat:
         cr = self.creature(guid or self.target)
         if (cr is None or cr.dead) and row[30] == spells.TARGET_ENEMY:
             cr = self.nearest_enemy(spells.spell_range(row[0])) if not guid else None
+        if isinstance(cr, pvp.Rival) and classfx.hidden(cr.f):
+            return None
         return cr if cr is not None and not cr.dead and not getattr(cr, "friendly", False) else None
 
     def can_pay(self, spell):
@@ -760,11 +800,13 @@ class Combat:
         kind, amount = power.cost(spell, self.hero)
         why = {power.MANA: castfx.NO_MANA, power.RAGE: castfx.NO_MORALE, power.ENERGY: castfx.NO_VIGOR}.get(kind, castfx.NO_POWER)
         castfx.stop(self.s, self.hero_guid(), spell)
-        self.refuse(spell, why, f"not enough {power.NAMES.get(kind)} ({self.power.cur}/{amount})")
+        self.refuse(spell, why, f"not enough {power.NAMES.get(kind)} ({self.power.flame if kind == power.FLAME else self.power.cur}/{amount})")
         return False
 
     def interrupt(self, why):
         """The spell being cast stops: the hero moved, fell, was stunned."""
+        if self.channel is not None:
+            classfx.stop_channel(self, why)
         if self.casting is None:
             return
         task, spell, _ = self.casting
@@ -774,6 +816,7 @@ class Combat:
         self.refuse(spell, castfx.INTERRUPTED, f"cast interrupted ({why})")
 
     def on_move(self):
+        classfx.on_move(self)
         if self.casting is not None:
             (x, _, z), (a, _, b) = self.hero["pos"], self.casting[2]
             if (x - a) ** 2 + (z - b) ** 2 > CAST_MOVE ** 2:
@@ -783,9 +826,19 @@ class Combat:
         """The spell takes effect."""
         import guildspells
         cr = self.creature(guid or self.target)
+        row = talents.SPELLS.get(spell)
+        if skills.of_class(spell):
+            if not FREE_CAST and spell not in classfx.SPENDS:
+                self.power.pay(spell, self.hero)
+            self.cooldowns.start(self.hero, classfx.cools(classfx.stand_in(self, spell)), spell)
+            if row[30] in (spells.TARGET_ENEMY, 8):
+                cr = self.enemy_for(row, guid)
+            elif cr is None or cr.dead or getattr(cr, "friendly", False) or cr.hp <= 0:
+                cr = None
+            classfx.launch(self, spell, guid, cr)
+            return
         if cr is None or cr.dead:
             cr = self.nearest_enemy()     # no target: the nearest monster (as the client's auto target)
-        row = talents.SPELLS.get(spell)
         if not FREE_CAST:
             self.power.pay(spell, self.hero)
         self.cooldowns.start(self.hero, spell)

@@ -276,10 +276,12 @@ class Mounts:
 
     def bonus_speed(self):
         """% speed of the mount plus the buffs on the hero (pets, blessings)."""
+        import auras
+        import talents
         fight = getattr(self.s, "combat", None)
-        buffs = fight.auras.active_buffs() if fight is not None else []
+        buffs = talents.passives(self.s.hero) + fight.auras.active_buffs() if fight is not None else []
         return (MOUNT_SPELLS[self.mounted][1] if self.mounted else 0) + \
-            sum(e[9] for sp in buffs for e in _effects(sp) if e[7] == SPEEDUP) - \
+            sum(e[9] for sp in buffs for e in auras.aura_effects(sp) if e[7] == SPEEDUP) - \
             (fight.auras.slowed() if fight is not None else 0)
 
     def send_speed(self):
