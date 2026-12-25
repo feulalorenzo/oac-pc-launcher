@@ -402,8 +402,8 @@ class Combat:
             auras.remove(self.s, g, by.guid, spell)
         self.auras.spawn(wake())
 
-    def hero_died(self, killer):
-        log(f"GS the hero is dead (killed by {killer.guid:#x})")
+    def hero_died(self, killer=None):
+        log("GS the hero is dead" + (f" (killed by {killer.guid:#x})" if killer else ""))
         lost = min(death_cost(self.hero.get("level", 1)), self.hero.get("money", 0))
         if lost:
             import loot
@@ -426,6 +426,9 @@ class Combat:
 
     def revive(self, part=1.0):
         """Stands the hero up again with part of the life."""
+        import teleport
+        if teleport.lift(self.s, lambda: self.revive(part)):
+            return
         self.hero["hp"] = max(1, int(self.max_hp * part))
         self.s.send(UNIT_REVIVE, struct.pack("<Q", self.hero_guid()))
         self.set_hp(self.hero["hp"])

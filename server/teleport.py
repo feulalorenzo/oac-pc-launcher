@@ -14,6 +14,7 @@ Tables teleport_spot (id, name, map, x, y, z, facing, hidden) and t_bus_route (i
 price, ...): the price is the cheapest sum of hops.
 """
 import heapq
+import math
 import random
 import re
 import struct
@@ -487,12 +488,72 @@ def way_out(c):
     return SPOTS.get(c.get("base")) or (TOWN_CENTERS[0] if TOWN_CENTERS else None)
 
 
+# Ruin of Vliya and others hang in the air: who falls lands on the land under the dungeon, with no way back. Original: the
+# client leaves the camera where it is when the hero sinks into the clouds (0x2d907c) and only the revival (0x92) frees it:
+# the fall kills. How deep is our choice. Who revives on the spot stands where it was before the fall (our choice too).
+FALL_DEPTH = 20.0
+_bottom = {}
+
+
+def bottom(map_id):
+    """The height under which a dungeon has nothing (None outside the dungeons)."""
+    import dungeon
+    if map_id not in dungeon.DUNGEON_MAPS:
+        return None
+    if map_id not in _bottom:
+        import objects
+        import world
+        ys = [r[4] for r in world.spawns(map_id)] + [r[4] for r in objects._SPAWNS if r[2] == map_id]
+        ys += [r[4] for r in SPOTS.values() if r[2] == map_id] + [dungeon.MAP_INFO[map_id][6]]
+        _bottom[map_id] = min(ys) - FALL_DEPTH
+    return _bottom[map_id]
+
+
+def fallen(s):
+    """Out of the bottom of a dungeon: the hero dies. Else remembers where it stands."""
+    m, pos = s.hero.get("map", 1), tuple(s.hero["pos"])
+    low = bottom(m)
+    if low is None:
+        s.stood = None
+        return False
+    if pos[1] < low:
+        import gs
+        if not gs.fight(s).dead:
+            log(f"GS fell out of the dungeon, height {pos[1]:.0f}")
+            gs.fight(s).set_hp(0)
+            gs.fight(s).hero_died()
+        return True
+    now, stood = time.monotonic(), getattr(s, "stood", None)
+    if stood is None or stood[0] != m:
+        stood = s.stood = [m, None, None, pos, now]        # map, place to go back to, newer place, last position, when
+    flat = math.hypot(pos[0] - stood[3][0], pos[2] - stood[3][2])
+    if abs(pos[1] - stood[3][1]) <= max(0.3, flat) and now - stood[4] > 1.5:
+        stood[1], stood[2], stood[4] = stood[2], pos, now
+    stood[3] = pos
+    return False
+
+
+def lift(s, then):
+    """A hero that revives where it fell out of a dungeon: first back up, then the rest. False: it is not down there."""
+    import dungeon
+    m, low = s.hero.get("map", 1), bottom(s.hero.get("map", 1))
+    if low is None or s.hero["pos"][1] >= low:
+        return False
+    stood = getattr(s, "stood", None)
+    back = (stood[1] or stood[2]) if stood is not None and stood[0] == m else None
+    x, y, z = back or dungeon.MAP_INFO[m][5:8]
+    go(s, m, (x, y + 0.3, z), then)
+    return True
+
+
 def on_move(s):
     """Every position of the hero: a portal fires only after the hero has been out of all of them
     (no ping-pong when it arrives on the exit circle of a dungeon, or logs in on one)."""
     c = s.hero
     if getattr(s, "teleport_then", None) is not None:
         s.portal_armed = False
+        return
+    if fallen(s):
         return
     spot = portal_at(c.get("map", 1), c.get("pos", (0, 0, 0)))
     if spot is None:
