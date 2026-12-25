@@ -285,7 +285,7 @@ def on_enemies(fight, spell, main):
                 weaken(cr.f if rival else cr, spell, secs, e[9])
             elif e[7] == 14 and e[9] < 0 and e[11] in (29, 30, 38):
                 (cr.f if rival else cr).feeble = (time.monotonic() + secs, -e[9])
-            elif e[7] == 31:
+            elif e[7] == 31 and not (rival and resisted(cr.f, spell)):
                 (cr.f if rival else cr).silenced_until = time.monotonic() + secs
             elif e[7] not in (0, 4):
                 continue

@@ -143,7 +143,7 @@ class Auras:
             k, base = kind(e[22]), e[9]
             if k == "dot" and cr is not None and base > 0:
                 tick = talents.modify(hero, spell, talents.DAMAGE, int(base * (1 + 0.05 * level)))
-                self.spawn(self.dot(cr, spell, tick, interval, dur / 1000))
+                self.spawn(self.dot(cr, spell, tick, interval, dur / 1000, e[8] or True))
                 on_cr = True
             elif k in ("disable", "slow") and isinstance(cr, pvp.Rival):
                 if k == "disable":
@@ -165,6 +165,11 @@ class Auras:
             elif k == "hot" and base > 0:
                 self.spawn(self.hot(spell, int(base * (1 + 0.1 * level)), interval, dur / 1000))
                 on_hero = True
+            elif k == "buff" and e[4] == 2:              # "Reduces the Armor Value of your target"
+                if cr is not None:
+                    import gearfx
+                    gearfx.curse(getattr(cr, "f", cr), spell, dur / 1000)
+                    on_cr = True
             elif k == "buff":
                 on_hero = True
                 buff = buff or e[4] in BUFF_TARGETS
@@ -293,13 +298,13 @@ class Auras:
         elif not cr.dead:
             self.hide(cr.guid, spell)
 
-    async def dot(self, cr, spell, per_tick, interval, secs):
+    async def dot(self, cr, spell, per_tick, interval, secs, school=True):
         try:
             for _ in range(max(1, int(secs / interval))):
                 await asyncio.sleep(interval)
                 if cr.dead or cr.hp <= 0 or self.s.combat.creature(cr.guid) is None:
                     return
-                self.s.combat.hit(cr, per_tick, magic=True)
+                self.s.combat.hit(cr, per_tick, magic=school)
         except asyncio.CancelledError:
             pass
 
@@ -347,7 +352,7 @@ class Auras:
     async def expire_shield(self, spell, secs):
         await asyncio.sleep(secs)
         if self.shield_spell == spell:
-            self.drop_shield()
+            self.drop_shield(fell=True)
 
     def on_hero(self, spell):
         """Is this spell's aura on the hero now?"""
@@ -355,11 +360,16 @@ class Auras:
             return False
         return self.active.get(spell, 0) > time.monotonic()
 
-    def drop_shield(self):
+    def drop_shield(self, fell=False):
+        """fell: used up or at its end."""
+        spell = self.shield_spell
         self.active.pop(self.shield_spell, None)
         if self.shield_spell:
             self.hide(self.s.hero_guid, self.shield_spell)
         self.shield, self.shield_spell = 0, None
+        if fell and spell:
+            import gearfx
+            gearfx.shield_fell(self.s.combat, spell)
 
     async def hide_hero_later(self, spell, secs):
         try:
@@ -384,7 +394,7 @@ class Auras:
         taken = min(self.shield, dmg)
         self.shield -= taken
         if self.shield <= 0:
-            self.drop_shield()
+            self.drop_shield(fell=True)
         return dmg - taken
 
     def stop(self):

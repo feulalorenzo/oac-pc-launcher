@@ -24,6 +24,7 @@ import time
 
 import auras
 import castfx
+import defence
 import players
 import tables
 import world
@@ -179,6 +180,12 @@ def yell(s, cr, text):
     s.send(MESSAGE, struct.pack("<QIQI", cr.guid, cr.entry, 0, YELL) + pstr(text))
 
 
+def school(spell):
+    """Of a monster's spell: that of its first effect with one (0 physical)."""
+    r = auras.SPELLS.get(spell)
+    return next((e[8] for e in (auras.EFFECTS.get(x) for x in (r[33:38] if r else [])) if e and e[8] in defence.SCHOOLS), 0)
+
+
 class Fight:
     """State of the fight with a boss (one per creature, lives in Combat.bosses)."""
 
@@ -296,6 +303,8 @@ class Fight:
         if c.dead:
             return
         dmg = max(1, int(amount * MOB_TEST_DMG) - equipment.armor(c.hero) // 10)
+        magic = school(ab["spell"])
+        dmg = defence.resisted(c, dmg, magic, self.cr.level)
         dmg = min(c.auras.absorb(dmg), c.hp)
         c.last_hit = time.monotonic()
         self.s.send(0x13e, melee_hit(self.cr.guid, c.hero_guid(), dmg))
@@ -304,6 +313,9 @@ class Fight:
         log(f"boss: {name(self.cr)} {label} -{dmg}, hero {c.hp}/{c.max_hp}")
         if c.dead:
             c.hero_died(self.cr)
+        else:
+            import procs
+            procs.fire(c, procs.DAMAGE_TAKEN | (procs.SPELL_TAKEN if magic else 0), self.cr)
 
     def anim(self, spell, x=None):
         castfx.go(self.s, self.cr.guid, spell, x if x is not None else self.hero_target(),

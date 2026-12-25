@@ -39,7 +39,9 @@ AVOIDED = 0x20 | 0x80 | 0x2000                  # "When you parry, dodge or bloc
 MELEE_TAKEN = 2
 DAMAGE_TAKEN = 1 << 14
 SPELL_CAST = 1 << 28
-SPELL_HIT = (1 << 15) | (1 << 17) | (1 << 19)
+SPELL_NORMAL, SPELL_CRIT = 1 << 15, 1 << 17
+SPELL_HIT = SPELL_NORMAL | SPELL_CRIT | (1 << 19)
+SPELL_TAKEN = 1 << 16
 TEST_CHANCE = None      # tests: a fixed chance in % for every proc
 
 
@@ -104,6 +106,7 @@ BELOW = re.compile(r"(?:HP is|you are) below (\d+)%", re.I)     # "When you are 
 
 def gear_procs(c):
     """The same for the worn items and sets. "HP is below 25%" is in the spell's own text."""
+    import gearfx
     import itemfx
     out = []
     for sp in talents.gear(c):
@@ -111,13 +114,17 @@ def gear_procs(c):
         life = BELOW.search(itemfx.TEXTS.get(r[7], ""))
         for e in (talents.EFFECTS.get(x) for x in r[33:38]):
             if e is not None and e[7] == 15 and e[20] and e[9] > 0 and not any(e[12:20]) and doable(e[11]):
-                out.append((e[20], e[9], e[11], r[talents.MASK], {"life": int(life.group(1))} if life else {}))
+                need = {"life": int(life.group(1))} if life else {}
+                need["states"] = gearfx.states(e[11])
+                out.append((e[20], e[9], e[11], r[talents.MASK], need))
     return out
 
 
 def doable(spell):
-    """Does the server know what the triggered spell does? Not the ones that ask for a stun or a silence, and those
-    with nothing but scripts (18), auras taken away (12), invisibility (24) or cooldowns (15)."""
+    """Does the server know what the triggered spell does? Not the ones with nothing but scripts (18)."""
+    import gearfx
+    if gearfx.special(spell):
+        return True
     r = talents.SPELLS.get(spell)
     es = [talents.EFFECTS[x] for x in (r[33:38] if r else []) if x in talents.EFFECTS]
     return any(auras.self_buff(e[11]) if e[7] == auras.AGAIN else e[7] not in (0, 12, 15, 18, 24) for e in es) \
@@ -176,6 +183,7 @@ def roll(chance):
 
 def fire(fight, when, cr=None, spell=None):
     """Something happened (when = MELEE_DONE...): the talents that trigger on it."""
+    import gearfx
     c = fight.hero
     target = talents.SPELLS.get(spell) if spell else None
     done = set()                     # two talent spells can give the same proc (Entrancing Void)
@@ -188,6 +196,8 @@ def fire(fight, when, cr=None, spell=None):
         if "life" in need and pct(fight.hp, fight.max_hp) >= need["life"]:
             continue
         if need.get("stun") and not fight.stunned:
+            continue
+        if need.get("states") and not any(gearfx.state(fight, x) for x in need["states"]):
             continue
         if spell is not None and any(mask) and (target is None
                                                  or not any(a & b for a, b in zip(mask, target[talents.MASK]))):
@@ -204,6 +214,10 @@ def cast(fight, spell, cr, depth=0, worn=False):
     if depth > 3 or not allowed(fight, spell, cr):
         return
     log(f"GS proc: {r[3]} ({spell})")
+    if worn:
+        import gearfx
+        if gearfx.play(fight, spell, cr, depth):
+            return
     alive = cr is not None and not cr.dead and cr.hp > 0
     import spells                     # damage, heals, resource and chained spells (spells.py)
     spells.Cast(fight, spell, worn=worn).run(cr if alive else None, depth + 1)

@@ -33,6 +33,7 @@ import random
 import time
 
 import castfx
+import defence
 import equipment
 import skills
 import stats
@@ -106,6 +107,7 @@ class Cast:
         self.row = SPELLS[spell]
         self.worn = worn                 # an effect of the gear (procs.cast)
         self.can_miss = can_miss         # the skills the hero casts; not what they trigger, nor the items
+        self.crit = False                # was one of the hits critical
         self.missed = {}                 # guid -> did it miss (one roll for all the effects)
 
     def misses(self, victim, magic):
@@ -209,14 +211,17 @@ class Cast:
             for victim in self.targets(e, cr):
                 if victim.dead or victim.hp <= 0:
                     continue
-                magic = e[8] in MAGIC and e[7] not in (DMG_WEAPON, DMG_OFFHAND, DMG_RANGED)
+                magic = e[8] if e[8] in MAGIC and e[7] not in (DMG_WEAPON, DMG_OFFHAND, DMG_RANGED) else 0
                 if self.misses(victim, magic):
                     continue
-                dmg = talents.modify(self.c, self.spell, talents.DAMAGE, n)
+                more = defence.against(self.c, victim, defence.SP_AGAINST) * int(e[9] or 0) // 100 if e[7] == DMG_SPELL else 0
+                dmg = talents.modify(self.c, self.spell, talents.DAMAGE, n + more)
                 buffs = self.f.auras.active_buffs()
                 chance = stats.spell_crit_pct(self.c, self.m) / 100 if magic else self.f.crit_chance()
                 chance += talents.points(self.c, self.spell, talents.CRIT, buffs) / 100
                 crit = random.random() < chance
+                self.crit = self.crit or crit
+                dmg = talents.apply(dmg, self.m, "skill_damage")
                 if crit:
                     more = 1 + talents.points(self.c, self.spell, talents.CRIT_DAMAGE, buffs) / 100
                     dmg = int(dmg * (stats.SPELL_CRIT_MULT if magic else stats.CRIT_MULT) * more)

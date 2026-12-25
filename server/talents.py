@@ -56,6 +56,7 @@ ATTR = {35: "block_value", 42: "mana_regen", 43: "hp_regen", 0: "armor", 1: "max
 ATTR_FLAT = {20: "block_pct", 21: "dodge_pct", 22: "parry_pct", 34: "block_lv", 93: "haste_pct", 95: "spell_haste_pct",
              18: "crit_melee", 90: "crit_spell", 19: "hit_pct", 91: "spell_hit_pct", 31: "hit_lv", 32: "crit_lv", 36: "dodge_lv", 37: "parry_lv",
              39: "spell_hit_lv", 40: "spell_crit_lv", 92: "haste_lv", 94: "spell_haste_lv"}
+ATTR_FLAT.update({3: "resist1", 4: "resist2", 5: "resist3", 6: "resist4", 7: "resist5", 8: "resist6", 9: "resist_all"})   # defence.py
 CARDS = 13202                           # Card Boxman (pets.py): "your skill damage by 2%"; its mask is of older skills
 EXTRA_DAMAGE = 63                       # "Extra Damage": base = % of the damage taken
 
@@ -126,6 +127,8 @@ def mods(c, buffs=()):
             one[k] = max(one.get(k, 0), v, key=abs)
         for (stat, i), v in one.items():
             out.setdefault(stat, [0, 0])[i] += v
+    import gearfx
+    gearfx.numbers(c, out)
     return out
 
 

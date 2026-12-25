@@ -102,7 +102,8 @@ def allies(s):
 
 
 def target(s, guid):
-    return next((r for r in enemies(s) if r.guid == guid), None) if guid >> 32 == PLAYER_TYPE else None
+    import gearfx
+    return next((r for r in enemies(s) if r.guid == guid and not gearfx.unseen(r.f)), None) if guid >> 32 == PLAYER_TYPE else None
 
 
 def team_for(viewer, s):
@@ -115,10 +116,13 @@ def team_for(viewer, s):
 
 
 def reduced(attacker, victim, dmg, magic, blocked=0):
-    """Damage left after the victim's armor (physical), resilience, block, damage reductions and shield."""
+    """Damage left after the victim's armor (physical) or resistance (magic: its school), resilience, block, damage reductions and shield."""
     if not magic:
         a = max(0, victim.armor())
         dmg *= 1 - min(ARMOR_MAX, a / (a + 400 + 85 * attacker.hero.get("level", 1)))
+    else:
+        import defence
+        dmg = defence.resisted(victim, dmg, magic, attacker.hero.get("level", 1))
     res = stats.resilience(victim.hero, victim.auras.active_buffs())
     res *= stats.LEVEL_PCT
     res += guildspells.resilience(victim.auras.active_buffs())
@@ -170,9 +174,12 @@ def hit(attacker, rival, dmg, crit, magic, blocked=0):
     elif _depth < 2:
         _depth += 1
         try:
-            procs.fire(v, procs.DAMAGE_TAKEN | (procs.AVOIDED if blocked else 0) | (0 if magic else procs.MELEE_TAKEN),
+            procs.fire(v, procs.DAMAGE_TAKEN | (procs.AVOIDED if blocked else 0) | (procs.SPELL_TAKEN if magic else procs.MELEE_TAKEN),
                        of(attacker.s))
             itemfx.on_hurt(v, of(attacker.s))
+            if not magic:
+                import defence
+                defence.reflect(v, of(attacker.s))
         finally:
             _depth -= 1
 

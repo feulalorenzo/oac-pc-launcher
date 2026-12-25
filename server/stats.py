@@ -259,6 +259,7 @@ def values(c):
         return [100 + i for i in range(N)]
     v = [0] * N
     lvl = c.get("level", 1)
+    import defence
     import talents
     m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
@@ -283,6 +284,7 @@ def values(c):
     v[51], v[52], v[53] = levels(c, m, "dodge_lv"), levels(c, m, "parry_lv"), levels(c, m, "block_lv")
     v[54] = block_value(c, m)
     v[55], v[56], v[57] = dodge_pct(c, m) / 100, parry_pct(c, m) / 100, block_pct(c, m) / 100
+    v[58:64] = [defence.resistance(c, m, school) for school in range(1, 7)]
     v[70] = int(resilience(c, combat_buffs(c)))
     v[71] = v[70] * LEVEL_PCT / 100
     return v

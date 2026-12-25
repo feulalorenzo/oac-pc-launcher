@@ -45,6 +45,8 @@ def known(c):
     out += [s for s in pets.known(c) if s not in out]
     import guildspells
     out += [s for s in guildspells.casts(c) if s not in out]
+    import gearfx
+    out += [s for s in gearfx.abilities(c) if s not in out]
     return out + [s for s in talents.active_spells(c) if s not in out]                # from talents
 
 

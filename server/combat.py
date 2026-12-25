@@ -28,6 +28,7 @@ import characters
 import auras
 import castfx
 import chase
+import defence
 import duel
 import equipment
 import lostbosses
@@ -140,9 +141,9 @@ def pack_mates(creatures, cr):
             and (o.pos[0] - cr.pos[0]) ** 2 + (o.pos[2] - cr.pos[2]) ** 2 <= PACK_RANGE ** 2]
 
 
-def damage_range(c, m=None):
+def damage_range(c, m=None, more=0):
     """Melee hit of the hero: our level base + weapon + attack power x swing / 14 (as in WoW: the wiki
-    gives what each attribute adds to the attack power, not how it turns into damage)."""
+    gives what each attribute adds to the attack power, not how it turns into damage). more: attack power added."""
     lvl = c.get("level", 1)
     lo, hi = 4 + 2 * lvl, 7 + 3 * lvl
     w = equipment.weapon(c)
@@ -150,7 +151,7 @@ def damage_range(c, m=None):
         lo, hi = lo + w[0], hi + w[1]
     a = stats.buffed(c, m)
     ap = a[stats.STR] + a[stats.AGI] if c.get("kind", 1) == 3 else 2 * a[stats.STR]
-    ap += a.get(stats.ITEM_AP, 0)
+    ap += a.get(stats.ITEM_AP, 0) + more
     bonus = int(ap * SWING_S / 14)
     return lo + bonus, hi + bonus
 
@@ -223,8 +224,10 @@ class Combat:
     def heal(self, amount):
         if self.dead:
             return 0
+        import gearfx
         before = self.hp
-        self.set_hp(self.hp + talents.apply(amount, self.mods(), "healing"))
+        amount = gearfx.cursed(self, talents.apply(amount, self.mods(), "healing"), gearfx.HEALING)
+        self.set_hp(self.hp + max(0, int(amount)))
         return self.hp - before
 
     def count_healing(self, amount, to=None):
@@ -271,6 +274,7 @@ class Combat:
 
     async def monster_loop(self, cr):
         import bosses
+        import gearfx
         boss = None
         try:
             self.s.send(0x13a, struct.pack("<QQ", cr.guid, self.hero_guid()))
@@ -280,7 +284,7 @@ class Combat:
                 boss.start()
             while not cr.dead and cr.hp > 0 and not self.dead:
                 now = time.monotonic()
-                if getattr(cr, "disabled_until", 0) > now:       # stunned / asleep / feared (auras.py)
+                if getattr(cr, "disabled_until", 0) > now or gearfx.unseen(self):       # stunned / asleep / feared (auras.py)
                     await asyncio.sleep(0.2)
                 elif not self.in_range(cr, REACH):
                     if not await chase.step(self, cr):
@@ -335,8 +339,9 @@ class Combat:
         kind = self.avoid()
         if kind is not None:
             self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), 0, kind=kind), quiet=True)
-            log(f"GS the hero {'parries' if kind == HIT_PARRY else 'dodges'} {cr.guid:#x}")
-            procs.fire(self, procs.AVOIDED, cr)
+            log(f"GS the hero {({HIT_PARRY: 'parries', HIT_DODGE: 'dodges'}).get(kind, 'is missed by')} {cr.guid:#x}")
+            if kind != HIT_MISS:
+                procs.fire(self, procs.AVOIDED, cr)
             return
         blocked = self.block()
         dmg = max(0, dmg - blocked)
@@ -357,6 +362,7 @@ class Combat:
                 self.stun(TEST_STUN, cr, stun_secs(TEST_STUN))
             procs.fire(self, procs.MELEE_TAKEN | procs.DAMAGE_TAKEN | (procs.AVOIDED if blocked else 0), cr)
             itemfx.on_hurt(self, cr)
+            defence.reflect(self, cr)
 
     @property
     def stunned(self):
@@ -436,19 +442,23 @@ class Combat:
         return (x - cx) ** 2 + (z - cz) ** 2 <= rng * rng
 
     def armor(self):
-        return talents.apply(equipment.armor(self.hero), self.mods(), "armor")
+        import gearfx
+        return max(0, int(gearfx.cursed(self, talents.apply(equipment.armor(self.hero), self.mods(), "armor"), gearfx.ARMOR)))
 
-    def damage(self):
+    def damage(self, cr=None):
+        """A normal hit (on cr: with the attack power against its kind)."""
         m = self.mods()
-        lo, hi = damage_range(self.hero, m)
+        lo, hi = damage_range(self.hero, m, defence.against(self.hero, cr, defence.AP_AGAINST))
         return talents.apply(talents.apply(random.randint(lo, hi), m, "attack"), m, "damage")
 
     def crit_chance(self):
         return stats.crit_pct(self.hero, self.mods()) / 100
 
     def avoid(self):
-        """The hero dodges (HIT_DODGE) or parries (HIT_PARRY) an attack, or neither (None)."""
+        """The hero dodges (HIT_DODGE) or parries (HIT_PARRY) an attack, it misses (HIT_MISS), or none of them (None)."""
         m = self.mods()
+        if random.random() * 100 < defence.missed_pct(self.hero):
+            return HIT_MISS
         roll, dodge = random.random() * 100, stats.dodge_pct(self.hero, m)
         return HIT_DODGE if roll < dodge else HIT_PARRY if roll < dodge + stats.parry_pct(self.hero, m) else None
 
@@ -504,7 +514,7 @@ class Combat:
                         continue
                     blocked = cr.f.block() if rival else 0
                     crit = not blocked and random.random() < self.crit_chance()
-                    self.hit(cr, int(self.damage() * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked)
+                    self.hit(cr, int(self.damage(cr) * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked)
                     done = procs.MELEE_CRIT if crit else procs.MELEE_NORMAL
                     if self.hero.get("kind") == 3:                  # the ranger's bow
                         done |= procs.RANGED_CRIT if crit else procs.RANGED_NORMAL
@@ -515,13 +525,18 @@ class Combat:
         self.task = None
 
     def hit(self, cr, dmg, crit=False, magic=False, blocked=0):
+        """magic: the school of a spell (1 fire .. 6 shadow), or True for one without a school."""
         import itemfx
         if isinstance(cr, pvp.Rival):
             pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic, blocked)
             return
         if cr.returning:
             return                      # it is going back to its place: nobody can hurt it
-        dmg = min(itemfx.taken(cr, int(dmg * TEST_DMG)), cr.hp)
+        dmg = defence.creature_resisted(cr, int(dmg * TEST_DMG), magic, self.hero.get("level", 1))
+        if not magic:
+            import gearfx
+            dmg = gearfx.bare(cr, dmg)
+        dmg = min(itemfx.taken(cr, dmg), cr.hp)
         cr.hp -= dmg
         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
         self.power.on_hit_dealt()
@@ -654,6 +669,10 @@ class Combat:
             self.refuse(spell, castfx.NOT_READY, "another spell is being cast")
             return
         row = talents.SPELLS.get(spell)
+        import gearfx
+        if gearfx.is_ability(spell) and spell not in gearfx.abilities(self.hero):
+            self.refuse(spell, castfx.WRONG_WEAPON, "the pieces of its set are not worn")
+            return
         if row is not None and not equipment.meets(self.hero, row):
             self.refuse(spell, castfx.WRONG_WEAPON, "needs an item that is not worn")
             return
@@ -771,6 +790,9 @@ class Combat:
             self.power.pay(spell, self.hero)
         self.cooldowns.start(self.hero, spell)
         level = self.hero.get("level", 1)
+        import gearfx
+        if gearfx.launch(self, spell, guid):
+            return
         if guildspells.on_cast(self, spell):
             castfx.go(self.s, self.hero_guid(), spell, target_struct(self.hero_guid(), tuple(self.hero["pos"])),
                       [self.hero_guid()])
@@ -800,10 +822,12 @@ class Combat:
             self.target = cr.guid
             if reached:
                 act = spells.Cast(self, spell, can_miss=True)
+                hit = procs.SPELL_HIT
                 act.run(cr)
                 missed = act.missed.get(cr.guid, False)
+                hit &= ~(procs.SPELL_NORMAL if act.crit else procs.SPELL_CRIT)
                 self.auras.apply(spell, cr if cr.hp > 0 and not missed else None, level)
-                procs.fire(self, procs.SPELL_CAST | (0 if missed else procs.SPELL_HIT), cr, spell)
+                procs.fire(self, procs.SPELL_CAST | (0 if missed else hit), cr, spell)
             else:
                 log(f"GS {spell}: target out of range ({spells.spell_range(spell):.0f} m)")
                 procs.fire(self, procs.SPELL_CAST, cr, spell)
