@@ -57,6 +57,7 @@ GOBLIN = 2256                                   # "Transform a target into a gob
 CHEESE = 7170                                   # its 30 means 30% less (Auras.reduce)
 LOW_LIFE = {13076: 13008, 18467: 18468}
 RESTRAINT, RESTRAINT_MOST = 20640, 5
+RESIST = 42                                     # spell_effect col 7
 NO_ARENA = {15729, 15730}                       # "Cannot be used in the Arena or the Battlefield"
 OUTDOORS = {14542, 14543, 14544, 14204}         # neither in the dungeons
 TIRAMISU = 17773
@@ -378,10 +379,18 @@ def on_fall(fight):
     fight.auras.spawn(rise())
 
 
-def resisted(fight):
-    """Restraint: 3% more for each one taken in the last minute, up to 5, not to be stunned or slowed."""
+def resisted(fight, spell):
+    """Not stunned or slowed by the spell. Restraint: 3% more for each one taken in the last minute, up to 5;
+    the other buffs (X-11A...): effect 42 "Resist Aura", base %, misc = the kind of effect resisted."""
     end, n = getattr(fight, "restraint", (0, 0))
-    return end > time.monotonic() and random.random() * 100 < 3 * n
+    pct = 3 * n if end > time.monotonic() else 0
+    kinds = {e[7] for e in auras.aura_effects(spell)}
+    pct += sum(max((e[9] for e in auras.aura_effects(sp) if e[7] == RESIST and e[11] in kinds), default=0)
+               for sp in fight.auras.active_buffs() if sp not in (RESTRAINT, RESTRAINT + 1))
+    if random.random() * 100 >= pct:
+        return False
+    log(f"GS {fight.hero['name']} resists {SPELLS[spell][3]}")
+    return True
 
 
 # ---------------------------------------------------------------------- creatures called by an item
@@ -900,10 +909,10 @@ def lasting(fight, spell, on, r):
             continue
         for f in touched(fight, e, on):
             if e[7] in STUNS and e[4] != 1:                        # Freeze Dust, Playful Fireworks, Snowball
-                if f is not fight and not resisted(f):
+                if f is not fight and not resisted(f, spell):
                     f.stun(spell, pvp.of(fight.s), r[31] / 1000)
             elif e[7] == 7:
-                if not resisted(f):
+                if not resisted(f, spell):
                     f.auras.start_slow(spell, fight.hero_guid(), e[9], r[31] / 1000)
             elif f not in heroes:
                 heroes.append(f)

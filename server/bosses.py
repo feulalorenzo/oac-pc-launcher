@@ -351,10 +351,11 @@ class Fight:
             log(f"boss: {self.sname(ab)} dodged")
 
     async def do_stun(self, ab):
+        import itemfx
         from combat import stun_secs
         self.anim(ab["spell"])
         self.hit_hero(ab, self.damage(ab), self.sname(ab))
-        if not self.c.dead:
+        if not self.c.dead and not itemfx.resisted(self.c, ab["spell"]):
             self.c.stun(ab["spell"], self.cr, stun_secs(ab["spell"]))
 
     async def do_dot(self, ab):

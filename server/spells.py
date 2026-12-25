@@ -98,11 +98,18 @@ def friends_hit(f, e, ally=None):
 class Cast:
     """One cast of a spell by the hero (fight = combat.Combat)."""
 
-    def __init__(self, fight, spell, ally=None):
+    def __init__(self, fight, spell, ally=None, can_miss=False):
         self.f, self.spell, self.ally = fight, spell, ally       # ally: the group member it is cast on
         self.c = fight.hero
         self.m = fight.mods()
         self.row = SPELLS[spell]
+        self.can_miss = can_miss         # the skills the hero casts; not what they trigger, nor the items
+        self.missed = {}                 # guid -> did it miss (one roll for all the effects)
+
+    def misses(self, victim, magic):
+        if self.can_miss and victim.guid not in self.missed:
+            self.missed[victim.guid] = self.f.misses(victim, magic)
+        return self.missed.get(victim.guid, False)
 
     # ---- numbers --------------------------------------------------------------------------------
     def weapon_roll(self, slot=13):
@@ -190,16 +197,17 @@ class Cast:
             if n is None or n == 0:
                 continue
             if n < 0:
-                heal = talents.apply(-n, self.m, "healing")
-                for f in friends_hit(self.f, e, self.ally):
-                    self.f.count_healing(f.heal(heal), f)
-                    log(f"GS   {self.row[3]}: heals {f.hero['name']} {heal}")
+                for f in friends_hit(self.f, e, self.ally):       # "healing effects on you": Combat.heal
+                    self.f.count_healing(f.heal(-n), f)
+                    log(f"GS   {self.row[3]}: heals {f.hero['name']} {-n}")
                 continue
             for victim in self.targets(e, cr):
                 if victim.dead or victim.hp <= 0:
                     continue
-                dmg = talents.modify(self.c, self.spell, talents.DAMAGE, n)
                 magic = e[8] in MAGIC and e[7] not in (DMG_WEAPON, DMG_OFFHAND, DMG_RANGED)
+                if self.misses(victim, magic):
+                    continue
+                dmg = talents.modify(self.c, self.spell, talents.DAMAGE, n)
                 chance = stats.spell_crit_pct(self.c, self.m) / 100 if magic else self.f.crit_chance()
                 crit = random.random() < chance
                 if crit:
@@ -221,6 +229,14 @@ def combat_range(c, m, w):
     if main:                                   # swap the main-hand weapon's numbers for w's
         lo, hi = lo - main[0] + w[0], hi - main[1] + w[1]
     return max(1, lo), max(1, hi)
+
+
+def cast_ms(c, m, spell):
+    """Casting time (ms) after the talents and the haste: of spells for the magic schools, else the ranged one."""
+    ms = talents.modify(c, spell, talents.CAST_TIME, int(SPELLS[spell][16] or 0))
+    es = effects(spell) + effects(spell, aura=True)
+    lv = stats.flat(m, "spell_haste_lv" if any(e[8] in MAGIC for e in es) else "haste_lv")
+    return int(ms * 100 / (100 + lv * stats.LEVEL_PCT))
 
 
 def immediate_damage(spell):

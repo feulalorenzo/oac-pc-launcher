@@ -41,7 +41,7 @@ from common import log
 
 SWING_S = 2.0       # pace of the automatic attack
 MELEE_RANGE = 4.0
-HIT_NORMAL, HIT_CRIT, HIT_DODGE = 7, 5, 1   # 1.3: 0 missed, 1 dodged, 2 parried
+HIT_NORMAL, HIT_CRIT, HIT_DODGE, HIT_MISS = 7, 5, 1, 0   # 1.3: 0 missed, 1 dodged, 2 parried
 CORPSE_S, RESPAWN_S = 15, 20
 LOOT_TEST = os.environ.get("OAC_LOOT_TEST") == "1"
 TEST_DMG = float(os.environ.get("OAC_TEST_DMG", "1"))   # tests: damage multiplier of the hero
@@ -439,6 +439,15 @@ class Combat:
         """Seconds between two hits, with the haste levels of the buffs."""
         return SWING_S * 100 / (100 + stats.flat(self.mods(), "haste_lv") * stats.LEVEL_PCT)
 
+    def misses(self, cr, magic=False):
+        """The hero's hit on cr misses: 5%, less with the hit levels (stats.miss_pct)."""
+        if random.random() * 100 >= stats.miss_pct(self.hero, self.mods(), magic):
+            return False
+        self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=HIT_MISS), quiet=True)
+        log(f"GS the hero misses {cr.guid:#x}")
+        self.provoke(cr)
+        return True
+
     # ------------------------------------------------------------------ automatic attack
     def start_auto(self, guid):
         cr = self.creature(guid)
@@ -464,6 +473,9 @@ class Combat:
                 if self.in_range(cr) and not self.stunned and self.casting is None:
                     if isinstance(cr, pvp.Rival) and random.random() < cr.f.dodge_chance():
                         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=HIT_DODGE), quiet=True)
+                        await asyncio.sleep(self.swing())
+                        continue
+                    if self.misses(cr):
                         await asyncio.sleep(self.swing())
                         continue
                     crit = random.random() < self.crit_chance()
@@ -626,7 +638,7 @@ class Combat:
         cr = self.enemy_for(row, guid)
         if row is not None and row[30] == spells.TARGET_ENEMY and not self.in_reach(spell, cr):
             return
-        ms = talents.modify(self.hero, spell, talents.CAST_TIME, int(row[16] or 0)) if row is not None else 0
+        ms = spells.cast_ms(self.hero, self.mods(), spell) if row is not None else 0
         self.cooldowns.start_global(spell)
         if ms <= 0:
             self.launch(spell, guid)
@@ -736,15 +748,17 @@ class Combat:
         if cr is not None and cr.hp > 0:
             self.target = cr.guid
             if reached:
-                spells.Cast(self, spell).run(cr)
-                self.auras.apply(spell, cr if cr.hp > 0 else None, level)
-                procs.fire(self, procs.SPELL_CAST | procs.SPELL_HIT, cr, spell)
+                act = spells.Cast(self, spell, can_miss=True)
+                act.run(cr)
+                missed = act.missed.get(cr.guid, False)
+                self.auras.apply(spell, cr if cr.hp > 0 and not missed else None, level)
+                procs.fire(self, procs.SPELL_CAST | (0 if missed else procs.SPELL_HIT), cr, spell)
             else:
                 log(f"GS {spell}: target out of range ({spells.spell_range(spell):.0f} m)")
                 procs.fire(self, procs.SPELL_CAST, cr, spell)
             if cr.hp > 0:
                 self.start_auto(cr.guid)
         else:
-            spells.Cast(self, spell).run(None)           # heals, areas around the hero
+            spells.Cast(self, spell, can_miss=True).run(None)           # heals, areas around the hero
             self.auras.apply(spell, None, level)      # spells on the hero (heal over time, shield)
             procs.fire(self, procs.SPELL_CAST, None, spell)

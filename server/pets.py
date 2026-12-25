@@ -8,6 +8,9 @@ How it works in the game (Fandom wiki "Pets", "Trappable Pets"; client tables):
   3. Some pets give a bonus: the "<pet>(trigger)" spells of spell_new cast it every 3..29 s (col 32), so
      the first one comes after that time ("for certain pets it takes 30 seconds"). BONUS links each
      pet to its bonus by the texts of the two spells (the link itself was on the original server).
+     The bonus is for the hero and the group members around ("your teammates'", the radius of its effects:
+     15..300 m, 0 = the hero only). The same bonus of two pets counts once, different ones add up, also
+     the +14 and the +28 of one kind (wiki, Trappable Pets).
   4. Drops: the creatures of a kind can leave its pet (creature_loot.txt, which agrees with the wiki's
      lists; EXTRA adds the ones it misses), the bosses of BOSS only in Legend mode.
      The wiki says "extremely rare" and "the chance is increased by the amount of times that mob has been
@@ -74,6 +77,12 @@ BONUS = {
     18338: 19171, 18339: 19172, 19170: 20337, 19867: 20338, 20453: 20458, 20787: 20834, 20777: 20945,
     20778: 20946, 20779: 20947}
 NO_TRIGGER = {13029: (13174, 3.0)}          # Cutie Cakes: the bonus has no trigger spell in the tables
+
+
+# Two texts promise more than the whole numbers of the tables: Enchanted Spirit Fox 3.5% (table 3), X-11A 6%
+# (table 5). The hero gets what it reads.
+for _e, _v in ((13113, 3.5), (13114, 3.5), (13115, 3.5), (13116, 3.5), (22400, 6)):
+    EFFECTS[_e][9] = _v
 
 
 def bonus(spell):
@@ -183,6 +192,16 @@ class Pets:
             self.task.cancel()
         self.cr, self.task = None, None
 
+    def give(self, spell, secs):
+        """The bonus on the hero and on the group members within its radius."""
+        import gs
+        import spells
+        fight = gs.fight(self.s)
+        self.bonus = spell
+        widest = max(mounts._effects(spell), key=lambda e: e[5] or 0)
+        for f in spells.friends_hit(fight, widest):
+            f.auras.start_buff(spell, secs)
+
     async def follow(self):
         import chat
         import gs
@@ -224,8 +243,7 @@ class Pets:
                         s.send(wildmounts.MOVE, wildmounts.move_packet(cr.guid, dest, speed), quiet=True)
                 fight = gs.fight(s)
                 if now >= next_boon and not fight.dead:
-                    self.bonus = boon[0]
-                    fight.auras.start_buff(boon[0], max(SPELLS[boon[0]][31] / 1000, boon[1] + 1))
+                    self.give(boon[0], max(SPELLS[boon[0]][31] / 1000, boon[1] + 1))
                     next_boon = now + boon[1]
                 if heal and now >= next_heal and not fight.dead:
                     if fight.hp < fight.max_hp:

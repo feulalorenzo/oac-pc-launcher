@@ -187,7 +187,7 @@ def spared(attacker, rival):
 
 def stun(attacker, rival, spell, secs):
     import itemfx
-    if spared(attacker, rival) or itemfx.resisted(rival.f):
+    if spared(attacker, rival) or itemfx.resisted(rival.f, spell):
         return
     secs = control(rival.f, secs)
     if secs <= 0:
@@ -198,7 +198,7 @@ def stun(attacker, rival, spell, secs):
 
 def slow(attacker, rival, spell, pct, secs):
     import itemfx
-    if spared(attacker, rival) or itemfx.resisted(rival.f):
+    if spared(attacker, rival) or itemfx.resisted(rival.f, spell):
         return
     secs = control(rival.f, secs)
     if secs > 0:

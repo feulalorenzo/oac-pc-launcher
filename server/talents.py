@@ -51,9 +51,10 @@ FLAT, PCT = 4, 14                       # spell_effect col 7: Modifier Attribute
 ATTR = {0: "armor", 1: "max_hp", 25: "str", 26: "agi", 27: "sta", 28: "wis", 83: "taken", 29: "attack", 30: "attack",
         32: "crit", 40: "crit", 90: "crit", 77: "damage", 78: "damage", 84: "healing", 82: "kill_xp",
         38: "spell_power", 41: "heal_power"}
-# flat points: 18 / 90 % of critical chance (melee, spells); the "Levels", 0.1% each (wiki, Attributes)
-ATTR_FLAT = {18: "crit_melee", 90: "crit_spell", 31: "hit_lv", 32: "crit_lv", 36: "dodge_lv", 37: "parry_lv",
+# flat points: 18 / 90 % of critical chance (melee, spells), 19 / 91 % of hit chance; the "Levels", 0.1% each (wiki, Attributes)
+ATTR_FLAT = {18: "crit_melee", 90: "crit_spell", 19: "hit_pct", 91: "spell_hit_pct", 31: "hit_lv", 32: "crit_lv", 36: "dodge_lv", 37: "parry_lv",
              39: "spell_hit_lv", 40: "spell_crit_lv", 92: "haste_lv", 94: "spell_haste_lv"}
+CARDS = 13202                           # Card Boxman (pets.py): "your skill damage by 2%"; its mask is of older skills
 EXTRA_DAMAGE = 63                       # "Extra Damage": base = % of the damage taken
 
 
@@ -155,12 +156,15 @@ def modify(c, spell, what, value, buffs=None):
     """value of spell's property `what` (DURATION, COST, ...) after the hero's talents and
     buffs (by default the ones on the hero now, e.g. Blood Rain)."""
     target = SPELLS.get(spell)
-    if target is None or not any(target[MASK]):
+    if target is None or not any(target[MASK]) and what != DAMAGE:
         return value
     if buffs is None:
         import stats
         buffs = stats.combat_buffs(c)
     flat = pct = 0
+    if what == DAMAGE and CARDS in buffs:
+        pct += spell_mods(CARDS)[0][3]
+        buffs = [x for x in buffs if x != CARDS]
     for sp in passives(c) + list(buffs):
         for mask, kind, how, v in spell_mods(sp):
             if kind == what and any(a & b for a, b in zip(mask, target[MASK])):
