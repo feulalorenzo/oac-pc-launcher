@@ -2,6 +2,8 @@
 #include "jni.h"
 #include "hle.h"
 #include "platform.h"
+#include "keys.h"
+#include <SDL.h>
 #include <chrono>
 #include <fstream>
 #include <map>
@@ -160,6 +162,25 @@ static void billing_register() {
     });
 }
 
+// What a new issue asks for, with what the launcher knows already filled in.
+static std::string problem_report() {
+    std::string v = OAC_VERSION;
+#if defined(__aarch64__) || defined(_M_ARM64)
+    const char* cpu = "ARM64";
+#else
+    const char* cpu = "x86-64";
+#endif
+    return "**Version:** " + (v == "0.0.0" ? "development build" : v) + "\n**System:** " + SDL_GetPlatform() + " " + cpu +
+        "\n\n**What I was doing** (place, quest, spell or window, and the steps to make it happen again):\n\n\n"
+        "**What happened, and what I expected instead:**\n\n\n"
+        "<!-- Issues are public: no game files, passwords or other personal data. A screenshot helps. -->\n";
+}
+static std::string url_text(const std::string& s) {
+    std::string out; char b[4];
+    for (unsigned char c : s) if (isalnum(c) || strchr("-_.~", c)) out += (char)c; else { snprintf(b, sizeof b, "%%%02X", c); out += b; }
+    return out;
+}
+
 // The merchant window (libGame 4.2.5) opens when the goods list arrives, but only for a merchant that is in the
 // world (0x69294c). For a shop without an NPC the hero stands in: UI manager *0x1644628, selected NPC +0x950,
 // window +0x358 with its merchant at +0xd8; world *0x1644638, hero 0x2c3100(world), id at +8.
@@ -193,7 +214,7 @@ void java_register_all() {
     J("getKeyboardText", "()Ljava/lang/String;", [](JObject*, const A&) { return S(platform_kb_text()); });
     J("setKeyboard", "(ILjava/lang/String;IIIIII)V", [](JObject*, const A& a) {
         i32 mode = (i32)a[0].i;
-        if (mode != 0) platform_kb_open((i32)a[2].i, mode == 2); else platform_kb_close();
+        if (mode != 0) platform_kb_open(keys_report_open() ? 250 : (i32)a[2].i, mode == 2); else platform_kb_close();
         return 0; });
     J("setKeyboardText", "(Ljava/lang/String;)V", [](JObject*, const A& a) { platform_kb_set_text(sarg(a, 0)); return 0; });
 
@@ -280,6 +301,14 @@ void java_register_all() {
         logf("shop: openWebShop %d %d", (int)a[0].i, (int)a[5].i);
         if (!shop_window_prepare()) return 0;
         jni_call_native("Java_com_gameloft_android_ANMP_GloftMMHM_MainActivity_nativeSendNickBuyItem", (u64)jclass_get(P("MainActivity")), {0, 0, 0, 0, 0});
+        return 0; });
+    // Options > Gameloft Connect: its pages are gone, the buttons open the project's own
+    J("OpenAndSendHitLink", "(Ljava/lang/String;)V", [](JObject*, const A& a) {
+        std::string what = sarg(a, 0), repo = "https://github.com/feulalorenzo/oac-pc-launcher";
+        if (what == "type-news") platform_open_url(repo + "/commits/main");
+        else if (what == "forum") platform_open_url(repo + "/issues");
+        else if (what == "type-customer-care") platform_open_url(repo + "/issues/new?body=" + url_text(problem_report()));
+        else logf("no page for the link \"%s\"", what.c_str());
         return 0; });
     J("isWebShopPromo", "()I", [](JObject*, const A&) { return (u64)0; });
 }

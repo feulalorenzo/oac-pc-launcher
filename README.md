@@ -41,6 +41,9 @@ These are 0.x versions, still being tried.
 is large and I cannot test all of it by myself: your reports tell me what to fix. A small bug is worth an issue too.
 If there is already one about it, add what you saw there.
 
+In the game, *Options > Gameloft Connect > Customer Care* opens a new issue with version and system already written. Players
+without a GitHub account can use *Report to GM* there: it goes to who runs their server.
+
 Please write:
 
 - the version of the launcher (or the commit, if you built it yourself);

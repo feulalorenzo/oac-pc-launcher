@@ -29,6 +29,10 @@ static u64 gx(int x) { return (u64)(g_w ? (long long)x * g_gw / g_w : x); }
 static u64 gy(int y) { return (u64)(g_h ? (long long)y * g_gh / g_h : y); }
 
 void platform_message(const char* title, const char* text) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, nullptr); }
+void platform_open_url(const std::string& url) {
+    logf("open in the browser: %s", url.c_str());
+    if (SDL_OpenURL(url.c_str()) != 0) logf("no browser: %s", SDL_GetError());
+}
 void platform_swap() { SDL_GL_SwapWindow(g_win); }
 void platform_get_size(int& w, int& h) { w = g_gw; h = g_gh; }
 

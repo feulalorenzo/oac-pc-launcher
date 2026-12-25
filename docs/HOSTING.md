@@ -105,6 +105,7 @@ machine can change without touching the players' PCs.
 | Log of the last hour | `sudo journalctl -u oac-server --since "1 hour ago"` |
 | Restart | `sudo systemctl restart oac-server` |
 | Stop / start | `sudo systemctl stop oac-server` / `sudo systemctl start oac-server` |
+| What the players wrote in "Report to GM" | `sudo cat /opt/oac-server/data/reports.txt` |
 | Accounts and characters | `sudo /opt/oac-server/admin.sh list` |
 | No daily limit for Legend dungeons (`on`: again) | `sudo /opt/oac-server/admin.sh exhaustion off` |
 

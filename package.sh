@@ -16,7 +16,7 @@ VER=${VER:-0.4.3}
 "$ROOT/scripts/fetch-deps.sh"
 "$ROOT/scripts/build-dynarmic.sh" linux
 "$ROOT/scripts/build-dynarmic.sh" windows
-cmake -S "$ROOT" -B "$ROOT/build/linux-rel" -G Ninja -DCMAKE_BUILD_TYPE=Release -DOAC_STRIP=ON \
+cmake -S "$ROOT" -B "$ROOT/build/linux-rel" -G Ninja -DCMAKE_BUILD_TYPE=Release -DOAC_STRIP=ON -DOAC_VERSION="$VER" \
   -DCMAKE_C_COMPILER=zcc -DCMAKE_CXX_COMPILER=zc++ -DCMAKE_AR="$DEPS/bin/zar" -DCMAKE_RANLIB="$DEPS/bin/zranlib" >/dev/null
 ninja -C "$ROOT/build/linux-rel"
 cmake -S "$ROOT" -B "$ROOT/build/windows-rel" -G Ninja -DCMAKE_BUILD_TYPE=Release -DOAC_STRIP=ON -DOAC_CONSOLE=OFF -DOAC_VERSION="$VER" \

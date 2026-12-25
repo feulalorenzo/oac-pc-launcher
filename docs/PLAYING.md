@@ -123,6 +123,13 @@ change that: while you hold W the pointer may not move or click. There are three
 | "Could not write..." while updating | Close the game and try again. |
 | It does not start on Linux | Start `./oac` from a terminal in the game's folder and read what it prints. |
 
+In the game, **Options > Gameloft Connect** has the quickest ways to say what does not work:
+
+- **Report to GM**: write what happened (250 letters) and press Send. It goes to who runs the server, with your character's
+  name and place. No other account is needed.
+- **Customer Care**: opens a new issue on GitHub in your browser, with version and system already written. You need a GitHub account.
+- **Forum** opens the list of the problems already known, **News** the latest changes.
+
 If something does not work, please [open an issue](https://github.com/feulalorenzo/oac-pc-launcher/issues): it is how I
 find out what to fix. Say which version and which system you have, what you were doing and what happened, and add the log:
 

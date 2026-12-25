@@ -7,6 +7,7 @@ void platform_get_size(int& w, int& h);
 extern const char* kPkg;                 // "com/gameloft/android/ANMP/GloftMMHM"
 
 void platform_message(const char* title, const char* text);   // native message box (no window needed)
+void platform_open_url(const std::string& url);        // in the player's own browser
 
 // Soft keyboard (GameRenderer.setKeyboard & co.): the PC keyboard types into the game's text fields
 #include <string>

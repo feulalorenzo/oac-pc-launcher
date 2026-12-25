@@ -154,6 +154,7 @@ static void back() {   // what the Back button of a phone does: closes the windo
     if (vis(W_CHAT)) { show(W_CHAT, false); return; }
     call_guest(fn(0x288c74), {4}); call_guest(fn(0x288e4c), {4});
 }
+bool keys_report_open() { return g_game && vis(0x4c8); }
 static bool bar_open() { u64 b = win(W_BAR); return b && *(u8*)(b + 0x8f8); }
 static void toggle_bar() {   // as a touch on its arrow: the one that opens (+0x288) or the one that closes (+0x280)
     if (u64 b = win(W_BAR)) call_guest(fn(0x4873d4), {b, fn(0x11a0836), *(u64*)(b + (bar_open() ? 0x280 : 0x288)), 0, 0});

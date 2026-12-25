@@ -49,6 +49,7 @@ import usable
 import merchants
 import mail
 import lottery
+import report
 import revive
 import mounts
 import pets
@@ -1065,7 +1066,7 @@ for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4)
                          (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS,
                          *arena.HANDLERS, *duel.HANDLERS, *battlefield.HANDLERS, *league.HANDLERS,
                          *tournament.HANDLERS, *daily.HANDLERS, *guildspells.HANDLERS, *guildrivals.HANDLERS,
-                         *achievements.HANDLERS):
+                         *achievements.HANDLERS, *report.HANDLERS):
     handler(_op)(in_world(_fn, _least))
 
 
