@@ -1,6 +1,6 @@
 #!/bin/sh
-# The accounts of the installed server, see tools/admin.py. Stop the server first, but for "list", "exhaustion" and "battlefield":
-#   sudo FOLDER/admin.sh list | password NAME | ban NAME | unban NAME | exhaustion on | exhaustion off | battlefield 2
+# The accounts of the installed server, see tools/admin.py. Stop the server first, but for "list", "exhaustion", "battlefield" and "arcade":
+#   sudo FOLDER/admin.sh list | password NAME | ban NAME | unban NAME | exhaustion on | exhaustion off | battlefield 2 | arcade open
 set -e
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
 UNIT=/etc/systemd/system/oac-server.service

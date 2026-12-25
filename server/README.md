@@ -78,6 +78,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `tournament.py` | Weekly Tournament on the boards in Greenmont (`data/tournament.json`): arena kills or Legend dungeons, a week each, rewards by mail; the guilds' leaderboard, by Honor Points |
 | `daily.py` | DAILY button (`data/daily.json`, per account): the 30-day Daily Bonus with the game's own three sets of prizes, from level 3, and the Daily Activity with its points and rewards; a new day starts at 3:00 GMT, as in the original. Not here: the Royal bonuses and the activities whose feature is missing (Dungeon Finder, combining gems and Manaprisms, feeding a Protector), so at most 125 of the 150 points |
 | `events.py` | EVENTS button, the Event Book (`data/events.json`): four events at a time (PvP, PvE, two Solo) that come at random and last 1 to 3 days, prizes for three scores and for the first 50 of the leaderboard, by mail. Events, texts and rules are the original ones; how many at a time, durations, scores and prizes are our numbers |
+| `arcade.py` | ARCADE button, Nick's Arcade (`data/arcade.json`): bets of one Hero Emblem or one rune, prizes for the 1st, 10th, 50th, 100th and 200th bet that together give back all that was bet; open on Saturdays (3:00 to 3:00 GMT), `tools/admin.py arcade open\|closed\|weekly` changes it. What is original and what is our estimate is told at the top of the file |
 | `power.py` | rage, mana, energy: ability cost and regeneration. Mana comes back as in the original, in a fight and out of it: every 8 s 0.9404 x Wisdom + 0.00221 x Wisdom² (Order & Chaos wiki) + 59 at level 70 (our estimate: in proportion at the other levels), plus gear and buffs |
 | `objects.py` | objects on the ground (bank, mailboxes, ores, holiday decorations in their season). What a tap does on those of the quests is a spell of theirs ("Gather Normal"...), which the hero must know (`skills.py`): the cast bar comes first |
 | `exhaustion.py` | exhaustion: every boss of a Legend dungeon adds some, at 100 the Legend dungeons are closed until 3:00 GMT; Energy Tablets take it away. Rules and the points of three dungeons are the original ones (wiki); the other dungeons are worth 40 in all, our estimate. `tools/admin.py exhaustion off` (or `on`) switches it off, also while people play |
@@ -107,7 +108,7 @@ Today the client gets through: Terms of use → login → character selection �
 fight, collect loot, wear equipment, use potions, buy from and sell to merchants
 (Barbara in the village), die and come back to life on the spot or at the graveyard.
 
-Not yet: Dungeon Finder (second page of the Event Book), Nick's Arcade; fireworks, transformation wands,
+Not yet: Dungeon Finder (second page of the Event Book), fireworks, transformation wands,
 kites (the items stay in the bag); the sitting animation while eating.
 The village teleporters work: yellow balloon next to the NPC's portrait → "Yes".
 

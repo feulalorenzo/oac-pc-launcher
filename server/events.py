@@ -16,8 +16,9 @@ is ahead; from level 5 (wiki, update 2.5.0.0); prizes by mail (String_Mail 556..
 Energy Tablets (wiki, Dungeons) among them; the Southern Watcher Buck for the event of the Daily Quests (wiki).
 Our guesses, neither the client nor the wiki tells: how many at a time and which together (SLOTS), how long
 (LASTS), the scores to reach, the other prizes and how many.
+The event of Nick's Arcade comes only when the Arcade opens within two days, and ends with it (arcade.py).
 Left out: the events of what this server does not have yet (Dungeon Finder, duels, online bonus, Trial
-Field, Nick's Arcade, festivals) and the kills in the arena, which are in the Weekly Tournament.
+Field, festivals) and the kills in the arena, which are in the Weekly Tournament.
 """
 import datetime
 import random
@@ -39,6 +40,7 @@ TYPES = {r[0]: r for r in tables.load("dailyevent_type")[1]}
 LEATHER, CLOTH, DAILY_QUESTS, AUCTION, DUNGEON, LEVEL_UP, LOTTERY = 3, 2, 4, 6, 7, 8, 9
 WORLD_BOSS, ARENA, LEGEND, HONOR, MOUNTS, PETS = 11, 14, 15, 20, 21, 22
 BATTLE_KILLS, BATTLES, FLAGS = 16, 17, 18       # battlefield
+ARCADE = 33                             # bets
 MIN_LEVEL = 5
 LASTS = (1, 2, 3)                       # days
 PVP, PVE, SOLO = 0, 1, 2                # dailyevent_type col 1
@@ -47,7 +49,7 @@ SLOTS = (PVP, PVE, SOLO, SOLO)
 STEPS = {LEATHER: (3, 8, 15), CLOTH: (3, 8, 15), DAILY_QUESTS: (3, 8, 15), AUCTION: (1, 3, 6), DUNGEON: (1, 2, 4),
          LEVEL_UP: (1, 2, 4), LOTTERY: (1, 3, 5), WORLD_BOSS: (1, 2, 4), ARENA: (1, 3, 6), LEGEND: (1, 2, 4),
          HONOR: (50, 150, 300), MOUNTS: (1, 2, 4), PETS: (1, 2, 3),
-         BATTLE_KILLS: (3, 8, 15), BATTLES: (1, 3, 6), FLAGS: (1, 3, 6)}
+         BATTLE_KILLS: (3, 8, 15), BATTLES: (1, 3, 6), FLAGS: (1, 3, 6), ARCADE: (5, 15, 30)}
 GOODS = {LEATHER: (5199, 5200, 5201, 5202, 5203), CLOTH: (5204, 5205, 5206, 5207, 5208)}   # what monsters leave
 PACKAGE, CHEST, ENERGY = 10948, 10949, 6520         # 3 Hero Emblems, 10 Hero Emblems, Energy Tablets
 STEP_PRIZES = (PACKAGE, CHEST, ENERGY)
@@ -134,13 +136,24 @@ def dungeons(legend):
 REGULAR = {14, 17, 18, 22, 25, 29, 32, 33, 34, 40, 41, 42}
 
 
+def arcade_day():
+    """The day on which the next opening of Nick's Arcade ends, None if it is not soon."""
+    import arcade
+    start = arcade.opening()
+    left = start + arcade.DAY_S - time.time()
+    if arcade.mode() != "weekly" or not 6 * 3600 < left < 3 * arcade.DAY_S:
+        return None
+    return game_day(start) + datetime.timedelta(days=1)
+
+
 def new_event(slot):
     """A random event for a place of the book, different from the ones there are."""
     used = {e["type"] for e in running()} | {FILE.data.get("last", {}).get(str(slot))}
-    pool = [t for t in STEPS if TYPES[t][1] == SLOTS[slot]]
+    bets_until = arcade_day()
+    pool = [t for t in STEPS if TYPES[t][1] == SLOTS[slot] and (t != ARCADE or bets_until)]
     kind = random.choice([t for t in pool if t not in used] or pool)
     about = random.choice(dungeons(kind == LEGEND)) if kind in (DUNGEON, LEGEND) else random.choice(GOODS.get(kind, (0,)))
-    last = game_day() + datetime.timedelta(days=random.choice(LASTS))
+    last = bets_until if kind == ARCADE else game_day() + datetime.timedelta(days=random.choice(LASTS))
     end = datetime.datetime(last.year, last.month, last.day, DAY_STARTS, tzinfo=datetime.timezone.utc)
     ranks = [list(r) for r in RANKS]
     if kind in CHAMPION:

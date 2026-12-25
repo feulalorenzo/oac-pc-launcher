@@ -109,6 +109,7 @@ machine can change without touching the players' PCs.
 | Accounts and characters | `sudo /opt/oac-server/admin.sh list` |
 | No daily limit for Legend dungeons (`on`: again) | `sudo /opt/oac-server/admin.sh exhaustion off` |
 | Fewest players that start a Battlefield (2, 4, 6 or 8; 2 if never set) | `sudo /opt/oac-server/admin.sh battlefield 4` |
+| Nick's Arcade always open (`closed`: never, `weekly`: on Saturdays, as at the start) | `sudo /opt/oac-server/admin.sh arcade open` |
 
 These need the server **stopped** first, and started again after:
 

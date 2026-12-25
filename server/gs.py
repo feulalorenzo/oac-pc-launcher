@@ -16,6 +16,7 @@ import time
 
 import accounts
 import achievements
+import arcade
 import arena
 import battlefield
 import auction
@@ -750,7 +751,7 @@ async def accept_loop(lsock):
 async def run_seasons():
     """The ends of the League season and of the tournament week, also with nobody online."""
     while True:
-        for m in (league, tournament, guildspells, guildrivals, events, exhaustion):
+        for m in (league, tournament, guildspells, guildrivals, events, exhaustion, arcade):
             try:
                 m.settle()
             except Exception as e:                  # one must not stop the other
@@ -1097,7 +1098,7 @@ for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4)
                          (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS,
                          *arena.HANDLERS, *duel.HANDLERS, *battlefield.HANDLERS, *league.HANDLERS,
                          *tournament.HANDLERS, *daily.HANDLERS, *guildspells.HANDLERS, *guildrivals.HANDLERS,
-                         *achievements.HANDLERS, *report.HANDLERS, *gems.HANDLERS):
+                         *achievements.HANDLERS, *report.HANDLERS, *gems.HANDLERS, *arcade.HANDLERS):
     handler(_op)(in_world(_fn, _least))
 
 
