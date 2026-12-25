@@ -171,6 +171,7 @@ static bool netlog() { static bool v = getenv("OAC_NETLOG") != nullptr; return v
 
 static int m_socket(int d, int t, int p) {
     int r = ::socket(af_in(d), t & 0xf, p); int e = errno;
+    if (r >= GUEST_FD_SETSIZE) { ::close(r); r = -1; e = EMFILE; }
     if (r >= 0) { set_cloexec(r); if (t & 04000) set_nonblock(r, true); }
     for (int old : hle_probe_socket_created(r, (t & 0xf) == 2)) m_close(old);
     errno = e; return r;
@@ -448,7 +449,6 @@ static GProtoent* m_getprotobyname(const char* n) {
 
 void hle_register_os_mac() {
     ::signal(SIGPIPE, SIG_IGN);
-    rlimit rl; if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur < 4096) { rl.rlim_cur = std::min<rlim_t>(4096, rl.rlim_max); setrlimit(RLIMIT_NOFILE, &rl); }  // 256 from the Finder
 #define WF(n, f) hle_regw(n, f)
     WF("mmap", m_mmap); WF("munmap", m_munmap);
     hle_reg("open", m_open); WF("close", m_close); WF("read", m_read); WF("write", m_write);

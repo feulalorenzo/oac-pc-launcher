@@ -24,7 +24,18 @@ static FILE* host_fopen(const std::string& p, const char* m) {
 #define fseeko_ _fseeki64
 #define ftello_ _ftelli64
 #else
-static FILE* host_fopen(const std::string& p, const char* m) { return fopen(p.c_str(), m); }
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <unistd.h>
+// The game keeps more and more files open as the hero changes map, and marks its sockets in fd_sets of 1024 places without
+// checking the number: past 1024 it wrote over other data and crashed. So files take the numbers from 1024 up and leave
+// the low ones to the sockets.
+static FILE* host_fopen(const std::string& p, const char* m) {
+    FILE* f = fopen(p.c_str(), m); if (!f) return nullptr;
+    int fd = ::fcntl(fileno(f), F_DUPFD_CLOEXEC, GUEST_FD_SETSIZE); if (fd < 0) return f;
+    FILE* high = fdopen(fd, m); if (!high) { ::close(fd); return f; }
+    fclose(f); return high;
+}
 #define NULL_DEV "/dev/null"
 #define fseeko_ fseeko
 #define ftello_ ftello
@@ -64,6 +75,12 @@ static void copy_out(char* dst, size_t n, const std::string& s) {
 }
 
 void hle_register_stdio() {
+#ifdef _WIN32
+    _setmaxstdio(8192);         // 512 otherwise: the game keeps many files open
+#else
+    rlimit rl;                  // often 1024 on Linux, 256 from the Mac's Finder
+    if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur < 8192) { rl.rlim_cur = std::min<rlim_t>(8192, rl.rlim_max); setrlimit(RLIMIT_NOFILE, &rl); }
+#endif
     hle_reg_data("__sF", (u64)g_sF);
     hle_reg("fopen", hle_fopen); hle_reg("fdopen", hle_fdopen);
     hle_reg("fclose", [](JitCtx& c) { if (is_std(c.x(0))) { c.ret(0); return; } c.ret((u64)(i64)fclose(hf(c.x(0)))); });

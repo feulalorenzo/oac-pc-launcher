@@ -164,6 +164,8 @@ def go(s, map_id, pos, then=None, arena=False):
     characters.update(c["id"], map=map_id, pos=c["pos"])
     s.teleport_then, s.left = (same, then), time.monotonic()
     log(f"GS teleport to map {map_id} ({pos[0]:.1f}, {pos[1]:.1f}, {pos[2]:.1f})")
+    if not same:                 # leaving the map (0x54da74): the client forgets its creatures and ground objects, which
+        s.send(0x50, struct.pack("<QI", s.hero_guid, map_id))   # it otherwise keeps, and updates, for the whole session
     s.send(0x4d, struct.pack("<QH3f", s.hero_guid, map_id, *c["pos"]))
 
 

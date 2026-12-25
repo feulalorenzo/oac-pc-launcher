@@ -61,6 +61,7 @@ int guest_scan(const char* str, const char* fmt, VaSource& va);
 
 // paths ---------------------------------------------------------------------
 std::string map_path(const char* guest_path);
+constexpr int GUEST_FD_SETSIZE = 1024;     // the places of an fd_set: the game marks sockets there without checking
 void paths_init(const std::string& root, const std::string& obb_path);
 extern std::string g_root_dir, g_obb_path, g_apk_path;
 

@@ -496,6 +496,7 @@ static bool fdlog() { static bool v = getenv("OAC_FDLOG") != nullptr; return v; 
 static int my_socket(int d, int t, int p) {
     int ht = t & 0xf; if (t & 04000) ht |= SOCK_NONBLOCK; if (t & 02000000) ht |= SOCK_CLOEXEC;
     int r = ::socket(d, ht, p); int e = errno;
+    if (r >= GUEST_FD_SETSIZE) { ::close(r); r = -1; e = EMFILE; }
     for (int old : hle_probe_socket_created(r, (t & 0xf) == 2)) ::close(old);
     if (fdlog()) { u64 lr = cur_thread()->last_lr; auto* m = elf_module_for(lr); logf("[t%d] socket(%d,%x,%d) -> %d from %s+%llx", cur_thread()->id, d, t, p, r, m ? m->name.c_str() : "?", (unsigned long long)(m ? lr - (u64)m->base : lr)); }
     errno = e; return r;
