@@ -28,6 +28,7 @@ import characters
 import auras
 import castfx
 import chase
+import duel
 import equipment
 import lostbosses
 import power
@@ -380,6 +381,7 @@ class Combat:
         """The hero is on the ground: its attack and the monsters' ones stop."""
         import itemfx
         self.interrupt("the hero is dead")
+        duel.leave(self.s)
         self.stop_auto()
         if getattr(self.s, "mounts", None):
             self.s.mounts.dismount("dead")

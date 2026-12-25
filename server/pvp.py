@@ -3,7 +3,7 @@
 For the attacker another hero looks like a creature: `Rival` wraps the other player's Combat with the
 names the code uses for monsters (guid, pos, hp, dead, disabled_until...). Who may be hit is decided in
 one place, enemies(): the other team of the same arena match or battlefield while it is being fought (arena.py), and
-in the open the members of the Rival Guild (guildrivals.py).
+in the open the members of the Rival Guild (guildrivals.py) and the opponent of a duel (duel.py).
 
 The client lets the hero attack a player whose team, in the 0x94 data (gs.unit_block), is not its own (0):
 every client receives its own side as team 0 and the other as 1.
@@ -18,6 +18,7 @@ repeated control effect, and the armor against physical hits: armor / (armor + 4
 import struct
 import time
 
+import duel
 import guildrivals
 import guildspells
 import stats
@@ -84,7 +85,8 @@ def enemies(s):
     m = arena.match_of(s)
     if m is None:                       # in the open: the members of the Rival Guild
         import players
-        return [of(x) for x in players.seen_by(s) if guildrivals.at_war(s, x)]
+        foe = duel.opponent(s)
+        return [of(x) for x in players.seen_by(s) if x is foe or guildrivals.at_war(s, x)]
     if not m.fighting or not m.playing(s):
         return []
     return [of(x) for x in m.sessions(1 - m.team(s)) if m.playing(x)]
@@ -96,7 +98,7 @@ def allies(s):
     import group
     m = arena.match_of(s)
     if m is None:
-        return group.mates(s)
+        return [x for x in group.mates(s) if x is not duel.opponent(s)]
     return [x for x in m.sessions(m.team(s)) if m.playing(x)] or [s]
 
 
@@ -144,6 +146,9 @@ def hit(attacker, rival, dmg, crit, magic):
         attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, 0), quiet=True)
         return
     dmg = reduced(attacker, v, itemfx.taken(v, itemfx.dealt(attacker, dmg)), magic)
+    beaten = duel.opponent(v.s) is attacker.s and dmg >= v.hp
+    if beaten:                          # a duel ends before anybody dies
+        dmg = v.hp - 1
     v.last_hit = attacker.last_hit = time.monotonic()
     attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, dmg, crit), quiet=True)
     attacker.power.on_hit_dealt()
@@ -152,7 +157,9 @@ def hit(attacker, rival, dmg, crit, magic):
     log(f"GS {attacker.hero['name']} hits {v.hero['name']}: {dmg} (life {v.hp}/{v.max_hp})")
     if m is not None:
         m.count(attacker.s, damage=dmg)
-    if v.dead:
+    if beaten:
+        duel.of(v.s).finish(v.s)
+    elif v.dead:
         guildrivals.on_kill(attacker.s, v.s)
         achievements.on_player_killed(attacker.s, v.s)
         v.fall()

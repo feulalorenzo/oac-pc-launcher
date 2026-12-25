@@ -14,6 +14,7 @@ import struct
 import time
 
 import chat
+import duel
 import pvp
 from common import BRIEF, log
 
@@ -111,6 +112,7 @@ def leave(s):
     """Load screen, Main Menu, disconnection: gone for the others."""
     if not in_world(s):
         return
+    duel.leave(s)
     for x in seen_by(s):
         hide(x, s)
     s.visible = False

@@ -38,6 +38,7 @@ import league
 import tournament
 import loot
 import equipment
+import duel
 import friends
 import guard
 import group
@@ -164,6 +165,9 @@ class Session:
                     if op not in QUIET and not BRIEF:
                         log(f"GS C->S 0x{op:03x} len={len(payload)}" + ("" if h else " (not handled)")
                             + f"\n{hexdump(payload[:1024])}")
+                    elif BRIEF and not h and op not in UNKNOWN and len(UNKNOWN) < 200:
+                        UNKNOWN.add(op)             # once: a button of the client that does nothing here
+                        log(f"GS C->S 0x{op:03x} len={len(payload)} (not handled)")
                     if h:
                         h(self, payload)
                 await self.w.drain()
@@ -182,6 +186,7 @@ SELECT_OPS = {0x05, 0x07, 0x2d, 0x33, 0x44, 0x46, 0x48, 0x4c, 0x4d, 0x5d}
 # Session attributes that belong to the connection, not to the hero in the world.
 SESSION_KEYS = {"r", "w", "peer", "ip", "uid", "token"}
 BEFORE_LOGIN = {0x04, 0x18}
+UNKNOWN = set()       # packets without a handler already named in the short log
 LOGIN_S, SILENCE_S = 30, 180         # seconds without a word
 MAX_WAITING = 8_000_000              # bytes a client has not taken yet
 
@@ -517,6 +522,7 @@ def on_load_map_finish(s, p):
     friends.send_lists(s)
     if first:
         friends.tell_friends(s)
+        asyncio.get_running_loop().call_later(8, in_world(lambda s, p: friends.on_enter(s)), s, b"")
         daily.on_enter(s)
         achievements.on_enter(s)
     wildmounts.start(s)
@@ -1057,7 +1063,7 @@ for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4)
                          (0x40e, group.on_leader, 8), (0x51b, friends.on_open, 0), (0x51f, friends.on_add, 6),
                          (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13),
                          (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS,
-                         *arena.HANDLERS, *battlefield.HANDLERS, *league.HANDLERS,
+                         *arena.HANDLERS, *duel.HANDLERS, *battlefield.HANDLERS, *league.HANDLERS,
                          *tournament.HANDLERS, *daily.HANDLERS, *guildspells.HANDLERS, *guildrivals.HANDLERS,
                          *achievements.HANDLERS):
     handler(_op)(in_world(_fn, _least))

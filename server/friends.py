@@ -12,8 +12,16 @@
   S->C 0x523 ADDED    u8 1: u32 server, str server name, u64 guid, str name, u8 online, [...];
                       u8 0: u64 guid, str name (0x55f378)
   S->C 0x524 REMOVED  u8 1 friend / 0 ignore, u64 guid (0x55f844)
+  S->C 0xa77 ASKED    u32, str name, u32 (0x568028): "%s has added you as a friend. Do you want to add %s as
+                      your friend?"; yes = 0x51f ADD with the name, no = nothing (0x3d78e0)
+
+A friendship needs a yes: ADD is a request, the other player gets ASKED (at the next entrance when not in the
+game) and only its own ADD puts each one in the list of the other. The requests received wait in the character
+("friend_asks": id of who asks -> has the question been shown). Taking a friend off the list takes one off the
+other's list too.
 """
 import struct
+import time
 
 import characters
 import chat
@@ -25,6 +33,9 @@ SERVER, SERVER_NAME = 1, "Tunnel 1"
 LIMIT = 100
 MYSELF, ALREADY, LIST_FULL = 0xa00a, 0xa00b, 0xa00c
 KEYS = ("ignored", "friends")
+ASKED = 0xa77
+ASK_AGAIN_S = 20
+ASKS = 50                       # requests waiting for an answer, at most
 
 
 def details(c):
@@ -88,20 +99,93 @@ def on_add(s, p):
         return group.error(s, ALREADY)
     if len(ids) >= LIMIT:
         return group.error(s, LIST_FULL)
+    was_friend = not as_friend and c["id"] in (s.hero.get("friends") or [])
     drop(s, c["id"], 1 - as_friend)            # friend or ignored, not both
-    s.hero[KEYS[as_friend]] = ids + [c["id"]]
-    save(s.hero)
+    if was_friend:
+        part(s, c["id"])
     if as_friend:
-        s.send(0x523, struct.pack("<BI", 1, SERVER) + pstr(SERVER_NAME) + friend(c))
-    else:
-        s.send(0x523, struct.pack("<BQ", 0, group.guid_of(c["id"])) + pstr(c["name"]))
-    log(f"{KEYS[as_friend]}: {s.hero['name']} adds {c['name']}")
+        x = group.online(c["id"])
+        other = x.hero if x is not None else c
+        if str(c["id"]) in asks(s.hero) or s.hero["id"] in (other.get("friends") or []):
+            befriend(s, x, other)
+        else:
+            ask(s, x, other)
+        return
+    if asks(s.hero).pop(str(c["id"]), None) is not None:
+        characters.update(s.hero["id"], friend_asks=asks(s.hero))
+    s.hero["ignored"] = ids + [c["id"]]
+    save(s.hero)
+    s.send(0x523, struct.pack("<BQ", 0, group.guid_of(c["id"])) + pstr(c["name"]))
+    log(f"ignored: {s.hero['name']} adds {c['name']}")
+
+
+def asks(c):
+    return c.setdefault("friend_asks", {})
+
+
+def ask(s, x, c):
+    """`s` would like to be a friend of the character `c` (x: its session, None when it is not in the game)."""
+    me, now = str(s.hero["id"]), time.monotonic()
+    told = s.__dict__.setdefault("friend_asked", {})
+    chat.system(s, f"Friend request sent to {c['name']}.")
+    if s.hero["id"] in (c.get("ignored") or []) or now - told.get(c["id"], -ASK_AGAIN_S) < ASK_AGAIN_S \
+            or (me not in asks(c) and len(asks(c)) >= ASKS):
+        return
+    told[c["id"]] = now
+    asks(c)[me] = x is not None
+    characters.update(c["id"], friend_asks=asks(c))
+    if x is not None:
+        question(x, s.hero["name"])
+    log(f"friends: {s.hero['name']} asks {c['name']}")
+
+
+def question(s, name):
+    s.send(ASKED, struct.pack("<I", 0) + pstr(name) + struct.pack("<I", 0), relay=False)
+
+
+def on_enter(s):
+    """The requests that came while the player was away."""
+    new = [int(i) for i, shown in asks(s.hero).items() if not shown]
+    for c in characters.by_ids(new):
+        question(s, c["name"])
+    if new:
+        s.hero["friend_asks"] = {i: True for i in asks(s.hero)}
+        characters.update(s.hero["id"], friend_asks=s.hero["friend_asks"])
+
+
+def befriend(s, x, c):
+    """Both said yes: each one in the list of the other."""
+    for one, me, you in ((s, s.hero, c), (x, c, s.hero)):
+        asks(me).pop(str(you["id"]), None)
+        if you["id"] not in (me.get("friends") or []):
+            me["friends"] = (me.get("friends") or []) + [you["id"]]
+            if one is not None:
+                one.send(0x523, struct.pack("<BI", 1, SERVER) + pstr(SERVER_NAME) + friend(you))
+        characters.update(me["id"], friend_asks=me["friend_asks"])
+        save(me)
+    log(f"friends: {s.hero['name']} and {c['name']}")
+
+
+def part(s, cid):
+    """`s` no longer has the character `cid` as a friend: nor the other way round."""
+    x, me = group.online(cid), s.hero["id"]
+    if x is not None:
+        drop(x, me, 1)
+        save(x.hero)
+        return
+    for c in characters.by_ids([cid]):
+        if me in (c.get("friends") or []):
+            c["friends"].remove(me)
+            save(c)
 
 
 def on_remove(s, p):
     g, as_friend = struct.unpack_from("<QB", p)
-    drop(s, g & 0xffffffff, 1 if as_friend else 0)
+    cid = g & 0xffffffff
+    drop(s, cid, 1 if as_friend else 0)
     save(s.hero)
+    if as_friend:
+        part(s, cid)
 
 
 def ignores(s, other):

@@ -129,10 +129,24 @@ static u64 hero() { u64 world = at(0x1644638); return world && ui() ? call_guest
 enum { W_HUD = 0x200, W_WHEEL = 0x218, W_CHAT = 0x258, W_BAR = 0x270, W_BASE = 0x290, W_LOOT = 0x298, W_MENU = 0x2d0, W_MAP = 0x338 };
 static bool in_world() { return ui() && hero() && vis(W_HUD); }
 static int menu_tab() { u64 m = win(W_MENU); return m && (*(u8*)(m + 0x438) & 1) ? *(int*)(m + 0x430) : -1; }
+// DlgBase is the parent of most windows (its children: +0x40..+0x48) and is shown with any of them, also with the small
+// ones that stay on the screen while playing: the frames of the group (as long as one is in a group), the dice for an
+// item, the offer icon, the animation of a new spell. Those do not count.
+static bool base_covers() {
+    if (!vis(W_BASE)) return false;
+    u64 b = win(W_BASE);
+    for (u64* c = *(u64**)(b + 0x40); c != *(u64**)(b + 0x48); c++) {
+        if (!*c || !(call_guest(*(u64*)(*(u64*)*c + 0xa8), {*c}) & 1)) continue;
+        bool small = false;
+        for (int w : {0x328, 0x2a8, 0x750, 0x3e0}) small |= *c == win(w);
+        if (!small) return true;
+    }
+    return false;
+}
 // a window over the whole screen (the main menu leaves the right side free and does not count)
 static bool covered() {
     if (menu_tab() >= 0) return false;
-    if (vis(W_BASE) || vis(W_CHAT)) return true;
+    if (base_covers() || vis(W_CHAT)) return true;
     for (int w : {0x338, 0x340, 0x248, 0x358, 0x5c0, 0x5c8, 0x5d8, 0x640, 0x648, 0x6d8, 0x710}) if (vis(w)) return true;
     return false;
 }
