@@ -38,22 +38,24 @@ _SPAWNS = [r for r in tables.load("staticobject_spawns")[1] if r[1] in _PROTO] +
 # staticobject_proto col 19: festival decorations (1 Christmas, 9 Easter, 12 Halloween, 20 Thanksgiving,
 # 2 anniversary...). Shown only in their season (month, day from, month, day to); OAC_FESTIVAL=n forces one.
 SEASONS = {1: ((12, 10), (1, 10)), 9: ((3, 25), (4, 25)), 12: ((10, 20), (11, 5)), 20: ((11, 20), (11, 30))}
+# Only the lights of the portals (kind 102), days from the update notes of 2016 (oac-head.com): the Anniversary, the
+# Amusement Park, open a few weeks at a time (the notes tell when it was announced or about to close), Spring Festival
+LIGHTS = {2: [((6, 29), (7, 27))], 7: [((2, 2), (3, 1))],
+          6: [((3, 1), (3, 9)), ((3, 22), (4, 5)), ((5, 17), (5, 31)), ((8, 23), (8, 30))]}
 
 
-def festival_on(fid, today=None):
+def festival_on(fid, today=None, light=False):
     if not fid:
         return True
     if os.environ.get("OAC_FESTIVAL", "") == str(fid):
         return True
-    span = SEASONS.get(fid)
-    if span is None:
-        return False
     d = today or datetime.date.today()
-    md, (a, b) = (d.month, d.day), span
-    return a <= md <= b if a <= b else md >= a or md <= b
+    md = (d.month, d.day)
+    spans = [SEASONS[fid]] if fid in SEASONS else LIGHTS.get(fid, []) if light else []
+    return any(a <= md <= b if a <= b else md >= a or md <= b for a, b in spans)
 
 
-SHOWN = set()       # protos shown all year: the circles of light on the portals, that work all year (teleport.py)
+SHOWN = set()       # protos shown all year: the circles of light on the portals, but the ways into a festival (teleport.py)
 HIDDEN = {621}      # protos never shown: the light of a portal of the Ziggurat that stays shut (teleport.py)
 
 
@@ -113,7 +115,7 @@ def near(map_id, pos, radius):
     out = []
     for r in _SPAWNS:
         if r[2] == map_id and (r[3] - x0) ** 2 + (r[5] - z0) ** 2 <= r2 \
-                and r[1] not in HIDDEN and (r[1] in SHOWN or festival_on(_PROTO[r[1]][19])):
+                and r[1] not in HIDDEN and (r[1] in SHOWN or festival_on(_PROTO[r[1]][19], light=_PROTO[r[1]][1] == 102)):
             o = _live.get(r[0])
             if o is None:
                 o = _live[r[0]] = StaticObject(r)

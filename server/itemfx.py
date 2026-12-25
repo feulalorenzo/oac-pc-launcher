@@ -79,7 +79,7 @@ AKAONI, SON_OF_AKAONI, DULLAHAN = "Akaoni", "Son of Akaoni", "Dullahan"
 # places and events that this server does not have: the item stays in the bag
 NOT_HERE = "This can only be used during its event or in a place that is not open."
 CLOSED = {
-    14235, 14693, 16044, 16718, 16719, 16720, 16406, 17943, 17740, 18549, 18548, 20688, 20689, 20591, 20647, 20733,
+    14235, 14693, 16044, 16406, 17943, 17740, 18549, 18548, 20688, 20689, 20591, 20647, 20733,
     20734, 20735, 20836, 20837, 20838, 21033, 21035, 21063, 21019, 13064, 13153, 15471, 20567,
     12013, 12014, 12015, 12016, 12017, 12018, 12019}
 
@@ -762,7 +762,13 @@ def quest_item(fight, spell, on, entry):
     return "keep"
 
 
+def altar(fight, spell, on):
+    import teleport
+    return teleport.sacrifice(fight, spell, on)
+
+
 SCRIPTS = {
+    16718: altar, 16719: altar, 16720: altar,
     13433: look(LOLLIPOP), 16488: look(STRANGERS), 17937: look(TRANSFORMATRON), 16828: look(HAMSTER_BALLS),
     12249: crazy_wand, 20464: new_red_envelope, 11847: well_packed_gift, 16027: naughty_ghost, 16041: nectar,
     15871: sulphur_egg, 13795: pumpkin_virus, 14436: firecracker, 14437: firecracker, 16487: scalpel, 16489: bonfire,

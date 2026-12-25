@@ -14,7 +14,8 @@ purchase request: 5 u32) and the server sends that NPC's list, priced in runes (
 
 Packets (the 1.3 ones + 0x15, from the item tip dlgGoodsDesc 0x3e3xxx and dlgSell 0x47xxxx):
   S->C 0x32a (1.3 0x315)  u32 tabs; per tab: u32 title (String_Creature id), u32 n, u32 mode
-                          (currency icon, libGame 0x369c8c: 0 money, 1..4, 5 runes, 6, 8, 9),
+                          (currency icon, libGame 0x369c8c: 0 money, 1..4, 5 runes, 6, 8, 9; 7: the
+                          price is in items, items col 113, "10612 * 10 + ..."),
                           n x (u64 item, item data)
   C->S 0x326 (1.3 0x311)  u64 npc, u32 0, u32 position in the tab, u32 entry, u32 quantity: buy
   S->C 0x329 (1.3 0x314)  u32 result (0x6000 = done; libGame 0x55d71c: text 0x2c / 0x2d)
@@ -22,8 +23,10 @@ Packets (the 1.3 ones + 0x15, from the item tip dlgGoodsDesc 0x3e3xxx and dlgSel
   S->C 0x327 (1.3 0x312)  u32 result, u8
 Tapping the merchant sends C->S 0x138 like any NPC: the server answers with the list.
 """
+import re
 import struct
 
+import crafting
 import currency
 import items
 import loot
@@ -37,7 +40,10 @@ for _r in tables.load("creature_machant_sell_program_item")[1]:
 PROTO = {r[0]: r for r in tables.load("creature_proto")[1]}
 LIST, BUY_RESULT, SELL_RESULT = 0x32a, 0x329, 0x327
 OK, FAIL = 0x6000, 0x6001
-COPPER, RUNES = 0, 5       # mode of a tab
+COPPER, RUNES, BARTER = 0, 5, 7       # mode of a tab
+C_BARTER = 113              # items: price in other items
+# Who is paid in items. Many others were too (tokens of the dungeons, of the festivals): here they still take copper
+BARTERERS = {6459}          # Liu Yao: Rattle-Drums
 C_PRICE = 103               # items: price when the mode is not COPPER
 RUNE_SHOP = 2612
 VENDOR_ID = 0x40000000      # ids of the goods: VENDOR_ID + program row
@@ -64,7 +70,13 @@ def tabs(entry):
 
 
 def mode(entry):
-    return RUNES if entry == RUNE_SHOP else COPPER
+    return RUNES if entry == RUNE_SHOP else BARTER if entry in BARTERERS else COPPER
+
+
+def barter_price(entry, count=1):
+    """[(item, how many)] to give for `count` of an item; [] if it has no price in items."""
+    text = items.ITEMS[entry][C_BARTER]
+    return [(int(a), int(b) * count) for a, b in re.findall(r"(\d+)\s*\*\s*(\d+)", text if isinstance(text, str) else "")]
 
 
 def is_merchant(entry):
@@ -104,6 +116,9 @@ class Merchant:
             self.s.send(BUY_RESULT, struct.pack("<I", FAIL))
             return
         count = max(r[3], 1) * max(n, 1)
+        if mode(shop) == BARTER:
+            self.barter(entry, count)
+            return
         runes = mode(shop) == RUNES
         cur = currency.RUNES if runes else currency.COPPER
         price = items.ITEMS[entry][C_PRICE if runes else items.C_BUY] * count
@@ -118,6 +133,17 @@ class Merchant:
         currency.give(self.s, cur, -price, items.name(entry))
         self.s.send(BUY_RESULT, struct.pack("<I", OK))
         log(f"GS bought {items.name(entry)} x{count} for {price} {currency.name(cur)}")
+
+    def barter(self, entry, count):
+        c, price = self.s.hero, barter_price(entry, count)
+        if not price or any(items.count_of(c, e) < n for e, n in price) or not items.give(self.s, entry, count):
+            log(f"GS buy {items.name(entry)}: not enough to give for it, or the bag is full")
+            self.s.send(BUY_RESULT, struct.pack("<I", FAIL))
+            return
+        for e, n in price:
+            crafting.take_count(self.s, e, n)
+        self.s.send(BUY_RESULT, struct.pack("<I", OK))
+        log(f"GS bought {items.name(entry)} x{count} for " + " + ".join(f"{n} {items.name(e)}" for e, n in price))
 
     def on_sell(self, npc, pos, item_id):
         c = self.s.hero

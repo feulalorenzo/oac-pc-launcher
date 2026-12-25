@@ -13,6 +13,7 @@ libGame 0x2d39f8). Same flow as 1.3 0x15d..0x15f:
 Tables teleport_spot (id, name, map, x, y, z, facing, hidden) and t_bus_route (id, from, to, copper
 price, ...): the price is the cheapest sum of hops.
 """
+import asyncio
 import heapq
 import math
 import random
@@ -441,8 +442,8 @@ PORTALS = {
     (6, 655): 157, (37, 645): 155,          # Halloween: Ghost Castle
     (4, 855): 204, (48, 856): 205,          # Thanksgiving: the Oven
     (4, 1073): 311, (57, 1074): 312,        # Christmas: Frostwind Keep
-    (1, 1083): 213, (49, 917): 217, (49, 913): (214, 215, 216),         # Valley of Dreams
-    (49, 922): (214, 215, 216),         # ... the hall around 913 is walled: from its door, where an item was checked
+    (1, 1083): 213, (49, 917): 217,         # Valley of Dreams
+    (49, 922): (215,), (49, 913): (215,),   # ... the door of its altar (altar() says where it leads); 913 is walled in
     (1, 1095): 320, (60, 1096): 321,        # Easter: Bunny Battle
     (13, 943): 262, (52, 732): 190, (52, 947): (263, 264),              # Reverie
     (13, 731): 171, (43, 732): 190,         # Seven Pagoda, floor by floor
@@ -484,6 +485,19 @@ def leads_to(map_id, proto):
     return spot if isinstance(spot, tuple) else (spot,)
 
 
+# The ways into the places of the festivals: their lights shine only while the festival lasts (staticobject_proto col 19),
+# those inside the places always. Out of season the way still works (our choice: else Seven Pagoda, the Amusement Park...
+# would be shut most of the year) but, as nobody can see it, only for who stands still on it for a moment.
+WORLD_MAPS = {1, 4, 6, 13, 51}
+STAND_S = 3.0
+
+
+def festival(map_id, proto):
+    """The festival a way in belongs to, 0 if none."""
+    import objects
+    return objects._PROTO[proto][19] if map_id in WORLD_MAPS and proto in objects._PROTO else 0
+
+
 def _portal_spawns():
     """[(map, position, where it leads, radius)]"""
     import objects
@@ -491,7 +505,7 @@ def _portal_spawns():
 
     def radius(r):
         return max(r[15], PORTAL_RADIUS) if r[15] <= PORTAL_RADIUS_MAX else PORTAL_RADIUS
-    objects.SHOWN.update(proto for _, proto in PORTALS)
+    objects.SHOWN.update(proto for m, proto in PORTALS if not festival(m, proto))
     found = [(r[2], (r[3], r[4], r[5]), PORTALS[(r[2], r[1])], radius(r)) for r in objects._SPAWNS
              if (r[2], r[1]) in PORTALS and set(leads_to(r[2], r[1])) <= SPOTS.keys()]
     for n, (a, b) in enumerate(_CAVE):
@@ -526,6 +540,85 @@ def shut_passage(s, spot):
         return False
     beaten = s.hero.get("bosses_fallen", {}).get("22L" if legend else "22", ())
     return bosses.name(cr) not in beaten or cr.guid in gs.fight(s).aggro
+
+
+# Valley of Dreams. In Normal mode there is only Wu Kong. In Legend the texts of three items say that each one, sacrificed
+# at the heart altar, opens the way to one of the bosses; their spells carry the id of the zone before its door (922).
+# Ours: the way stays open for three minutes (time of the zones in staticobject_proto) to the whole group.
+VALLEY, ALTAR = 49, (215,)
+OFFERINGS = {16718: (215, "Plentiful Mountain"), 16719: (214, "Blistering Mountain"), 16720: (216, "Boneyard")}
+OPEN_S = 180
+ALTAR_REACH = 10.0
+
+
+def at_altar(c):
+    """Near enough for a sacrifice: wider than the door (5 m), or who comes back while the way is still open would go
+    through it again before a new sacrifice could turn it elsewhere."""
+    if c.get("map", 1) != VALLEY:
+        return False
+    x, y, z = c.get("pos", (0, 0, 0))
+    return any(m == VALLEY and spot == ALTAR and math.hypot(px - x, pz - z) <= ALTAR_REACH and abs(py - y) <= PORTAL_HEIGHT
+               for m, (px, py, pz), spot, _ in _PORTAL_SPAWNS)
+
+
+def sacrifice(fight, spell, on):
+    """The use of one of the three items (itemfx.SCRIPTS)."""
+    import dungeon
+    import group
+    s = fight.s
+    if not at_altar(s.hero):
+        chat.system(s, "This can only be sacrificed at the heart altar of the Valley of Dreams.")
+        return False
+    if not dungeon.is_legend(s.hero, VALLEY):
+        chat.system(s, "The altar takes sacrifices only in Legend mode.")
+        return False
+    spot, place = OFFERINGS[spell]
+    for x in group.mates(s):
+        x.valley = (spot, time.monotonic() + OPEN_S)
+        if x.hero.get("map", 1) == VALLEY:
+            x.portal_armed = True
+            chat.system(x, f"The path to the {place} is open: step through the door.")
+    return "used up"
+
+
+def altar(s):
+    """Where the door of the altar leads this hero, None if it is shut."""
+    import dungeon
+    if not dungeon.is_legend(s.hero, VALLEY):
+        return ALTAR[0]
+    spot, until = getattr(s, "valley", (None, 0))
+    if spot is not None and time.monotonic() < until:
+        return spot
+    chat.system(s, "The door is shut. Sacrifice a Tasty Peach, a Bloody Heart or a Nose Ring here to open it: Liu Yao, "
+                   "by the entrance, trades them for Rattle-Drums.")
+    return None
+
+
+def unlit(map_id, pos):
+    """Is this the way into a festival that is not on?"""
+    import objects
+    x, y, z = pos
+    for r in objects._SPAWNS:
+        if r[2] == map_id and (map_id, r[1]) in PORTALS and festival(map_id, r[1]) \
+                and (r[3] - x) ** 2 + (r[5] - z) ** 2 <= max(r[15], PORTAL_RADIUS) ** 2 and abs(r[4] - y) <= PORTAL_HEIGHT:
+            return not objects.festival_on(festival(map_id, r[1]), light=True)
+    return False
+
+
+async def stand_still(s, spot):
+    """The hero is on an unlit way: it goes through if it stays there."""
+    chat.system(s, f"The festival is not on, but the way is still here: stand still for {STAND_S:.0f} seconds to go through.")
+    m, last, since = s.hero.get("map", 1), tuple(s.hero["pos"]), time.monotonic()
+    while True:
+        await asyncio.sleep(0.5)
+        pos = tuple(s.hero["pos"])
+        if s.hero.get("map", 1) != m or portal_at(m, pos) != spot or getattr(s, "teleport_then", None) is not None:
+            return
+        if math.dist(pos, last) > 0.5:
+            last, since = pos, time.monotonic()
+        elif time.monotonic() - since >= STAND_S:
+            break
+    through(s, spot)
 
 
 def way_out(c):
@@ -617,6 +710,19 @@ def on_move(s):
         s.portal_armed = False      # who fought there must step out and in again: time to loot
         return
     s.portal_armed = False
+    if spot == ALTAR:
+        spot = altar(s)
+        if spot is None:
+            return
+    elif unlit(c.get("map", 1), c["pos"]):
+        asyncio.ensure_future(stand_still(s, spot))
+        return
+    through(s, spot)
+
+
+def through(s, spot):
+    """The hero goes where a portal leads."""
+    c = s.hero
     import exhaustion
     if isinstance(spot, tuple):
         spot = random.choice(spot)

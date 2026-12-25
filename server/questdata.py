@@ -41,6 +41,10 @@ OBJECT_GIVERS = [(294, 783), (294, 784), (294, 785), (294, 826)]
 NPCS = {1009: 159, 2587: 70, 3795: 1044, 6140: 1713, 6515: 1761, 6408: 1748, 4382: 1318, 4945: 1425, 4282: 1223,
         5433: 1540, 2808: 766, 2892: 779}
 
+# --- sellers without a place: creature, map, x, height, z, facing. Liu Yao trades Rattle-Drums for what opens the altar of
+# the Valley of Dreams (teleport.py); that it stands with the merchants of its entrance is our estimate
+SELLERS = [(6459, 49, -298.6, 5.0, 314.5, 1.6)]
+
 # --- ground objects without a place: object, quest, how many around the centre of its first zone -----------------
 OBJECTS = [(57, 133, 1), (330, 858, 10), (907, 1750, 6)]
 # "Put out all 4 fires": four kinds of fire, only the third is in the world (five of them)
@@ -122,6 +126,10 @@ def npc_rows():
         z = _zone(q, 23)
         r = [0] * SPAWN_COLUMNS
         r[:7] = FIRST_NPC + i, entry, z[1], z[2], z[3], z[4], 0.0
+        out.append(r)
+    for i, row in enumerate(SELLERS):
+        r = [0] * SPAWN_COLUMNS
+        r[0], r[1:7] = FIRST_NPC + 1000 + i, row
         out.append(r)
     return out
 
