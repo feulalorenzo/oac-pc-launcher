@@ -1,4 +1,4 @@
-"""Battlefield (League > Battlefield): capture the flag, 4 against 4, on map 36. The queue's parties, the honor
+"""Battlefield (League > Battlefield): capture the flag, up to 4 against 4, on map 36. The queue's parties, the honor
 and the way home are those of arena.py; the fight itself is in pvp.py (a Battle is an arena.Match).
 
 Packets (libGame 4.2.5; str = u16 length + UTF-8):
@@ -31,7 +31,13 @@ its bridge is there, else the nearest of the other two), the 35 s of the Revival
 when it attacks or touches flag and switches, the flag back in the middle when its carrier leaves.
 Not here: the True Sight Observers (nobody is ever invisible on this server).
 There is one map: with a battle on, the next one waits.
-OAC_BATTLEFIELD_SIDE=n starts battles with n players a side, OAC_BATTLEFIELD_LEVEL=n changes the level needed.
+
+Not original, for a server with few players: the original waited for 8. Here a full battle starts at once, a smaller one
+(2, 4 or 6 players, always as many on both sides) when nobody has joined for GATHER_S. Teams stay together if equal
+sides can be made that way, else they are split. The fewest players are 2; to change it, also with the server running:
+tools/admin.py battlefield 2|4|6|8, that is the file data/battlefield_min (8: as in the original).
+For tests: OAC_BATTLEFIELD_SIDE=n = the most players a side, OAC_BATTLEFIELD_GATHER=n = GATHER_S,
+OAC_BATTLEFIELD_LEVEL=n = the level needed.
 """
 import asyncio
 import math
@@ -46,11 +52,13 @@ import combat
 import objects
 import tables
 from arena import MATCHES, guid_of, online, pstr
-from common import log
+from common import DATA_DIR, log
 
 MAP, MODE = 36, 3                                   # mode: key of the rating in data/arena.json
 SIDE = int(os.environ.get("OAC_BATTLEFIELD_SIDE", "4"))
 MIN_LEVEL = int(os.environ.get("OAC_BATTLEFIELD_LEVEL", "75"))
+GATHER_S = float(os.environ.get("OAC_BATTLEFIELD_GATHER", "20"))
+FEWEST, FEWEST_FILE = 2, os.path.join(DATA_DIR, "battlefield_min")       # players in all
 PREPARE_S, BATTLE_S, LEAVE_S, TO_WIN = 60, 900, 30, 3
 SETTLE_S = 5                # after a loading, before the client can show the result (seen: ready 0.4-1.3 s after 0x4e)
 HONOR = {"win": 300, "draw": 180, "loss": 60}
@@ -76,6 +84,8 @@ CAST_MS = {FLAG: 7000, SWITCH[0]: 7000, SWITCH[1]: 7000}
 SPELL = {FLAG: 12933, SWITCH[BLUE]: 12952, SWITCH[RED]: 12951}
 
 QUEUE = []                                          # [arena.Party]
+_free_since = 0.0                                   # when the last battle ended
+_timer = None                                       # the next look at the queue
 
 
 def base_of(side):
@@ -150,15 +160,69 @@ def drop(party):
     log(f"battlefield: {party.ids} out of the queue")
 
 
+def fewest():
+    """The fewest players a side."""
+    try:
+        with open(FEWEST_FILE, encoding="utf-8") as f:
+            n = int(f.read())
+    except (OSError, ValueError):
+        n = FEWEST
+    return max(1, min(SIDE, n // 2))
+
+
+def whole(parties, size):
+    """Two sides of `size` players made of whole parties, the oldest first, or None."""
+    def place(i, a, b):
+        na, nb = (sum(len(p.ids) for p in t) for t in (a, b))
+        if na == nb == size:
+            return a, b
+        if i == len(parties):
+            return None
+        p = parties[i]
+        n = len(p.ids)
+        return (na + n <= size and place(i + 1, a + [p], b)) or (nb + n <= size and place(i + 1, a, b + [p])) or \
+            place(i + 1, a, b)
+    return place(0, [], [])
+
+
+def sides():
+    """The two sides of the largest battle that the queue can make, or None."""
+    parties = QUEUE[:12]
+    ids = [i for p in parties for i in p.ids]
+    for n in range(min(SIDE, len(ids) // 2), fewest() - 1, -1):
+        found = whole(parties, n)
+        if found:
+            return found
+        # a team must be split: the first 2n players, one here and one there; who is left stays in the queue
+        singles, left = [], []
+        for p in parties:
+            k = min(len(p.ids), 2 * n - len(singles))
+            singles += [arena.Party([i], p.since) for i in p.ids[:k]]
+            left += [arena.Party(p.ids[k:], p.since)] if p.ids[k:] else []
+        QUEUE[:len(parties)] = singles + left
+        return singles[::2], singles[1::2]
+    return None
+
+
 def make_battle():
+    global _timer
+    if _timer is not None:
+        _timer.cancel()
+        _timer = None
     if any(isinstance(m, Battle) for m in MATCHES.values()):
         return
-    a = arena.fill(QUEUE, SIDE)
-    b = arena.fill([p for p in QUEUE if p not in a], SIDE) if a else None
-    if b:
-        for p in a + b:
+    if sum(len(p.ids) for p in QUEUE) < 2 * SIDE:
+        last = max([_free_since] + [p.since for p in QUEUE])
+        wait = last + GATHER_S - time.monotonic()
+        if wait > 0:
+            if QUEUE:
+                _timer = asyncio.get_running_loop().call_later(wait + 0.05, make_battle)
+            return
+    found = sides()
+    if found:
+        for p in found[0] + found[1]:
             QUEUE.remove(p)
-        Battle(a, b)
+        Battle(*found)
 
 
 # ---------------------------------------------------------------------- a battle
@@ -638,6 +702,8 @@ class Battle(arena.Match):
                 self.clock.cancel()
             for o in self.objects.values():
                 o.hidden = False
+            global _free_since
+            _free_since = time.monotonic()
             make_battle()
 
 

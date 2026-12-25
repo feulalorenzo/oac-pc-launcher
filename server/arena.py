@@ -188,8 +188,8 @@ def close_death(s):
 
 # ---------------------------------------------------------------------- the queue
 class Party:
-    def __init__(self, ids):
-        self.ids, self.since = ids, time.monotonic()
+    def __init__(self, ids, since=None):
+        self.ids, self.since = ids, time.monotonic() if since is None else since
 
 
 def party_of(cid):

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""The accounts of the server, from its own computer. The server must be stopped (but for "list" and "exhaustion"): it keeps the files in memory.
+"""The accounts of the server, from its own computer. The server must be stopped (but for "list", "exhaustion" and "battlefield"): it keeps the files in memory.
 
   python3 tools/admin.py list                 accounts and their characters
   python3 tools/admin.py password NAME        a new password (asked here)
   python3 tools/admin.py ban NAME             keeps an account out
   python3 tools/admin.py unban NAME
 
-This one also with the server running:
+These also with the server running:
   python3 tools/admin.py exhaustion on|off    off: Legend dungeons without a daily limit
+  python3 tools/admin.py battlefield 2|4|6|8  the fewest players that start a Battlefield (8: as in the original)
 """
 import getpass
 import os
@@ -22,6 +23,8 @@ import savefile  # noqa: E402
 from common import DATA_DIR  # noqa: E402
 
 EXHAUSTION_OFF = os.path.join(DATA_DIR, "exhaustion_off")        # exhaustion.py
+
+BATTLEFIELD_MIN = os.path.join(DATA_DIR, "battlefield_min")       # battlefield.py
 
 
 def running():
@@ -44,6 +47,11 @@ def main():
         elif os.path.exists(EXHAUSTION_OFF):
             os.remove(EXHAUSTION_OFF)
         print(f"exhaustion is {args[1]}")
+        return
+    if args[:1] == ["battlefield"] and args[1:] in (["2"], ["4"], ["6"], ["8"]):
+        with open(BATTLEFIELD_MIN, "w", encoding="utf-8") as f:
+            f.write(args[1])
+        print(f"a Battlefield starts with {args[1]} players or more")
         return
     if len(args) != 2 or args[0] not in ("password", "ban", "unban"):
         sys.exit(__doc__)

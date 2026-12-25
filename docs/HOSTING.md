@@ -108,6 +108,7 @@ machine can change without touching the players' PCs.
 | What the players wrote in "Report to GM" | `sudo cat /opt/oac-server/data/reports.txt` |
 | Accounts and characters | `sudo /opt/oac-server/admin.sh list` |
 | No daily limit for Legend dungeons (`on`: again) | `sudo /opt/oac-server/admin.sh exhaustion off` |
+| Fewest players that start a Battlefield (2, 4, 6 or 8; 2 if never set) | `sudo /opt/oac-server/admin.sh battlefield 4` |
 
 These need the server **stopped** first, and started again after:
 
