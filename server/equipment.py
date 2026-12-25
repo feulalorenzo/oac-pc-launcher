@@ -95,10 +95,10 @@ def look_packet(guid, fields, hero_extra):
 
 def weapon(c):
     """(min, max, ms) of the main-hand weapon, None without one."""
-    for it in equipped(c):
-        r = row(it)
-        if r is not None and r[items.C_CLASS] == 2 and r[48]:
-            return int(r[48]), int(r[49]), int(r[55]) or 2000
+    it = at(c, 13)
+    r = row(it) if it else None
+    if r is not None and r[items.C_CLASS] == 2 and r[48]:
+        return int(r[48]), int(r[49]), int(r[55]) or 2000
     return None
 
 

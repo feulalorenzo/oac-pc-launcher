@@ -238,9 +238,8 @@ def combat_range(c, m, w):
     """Damage range of a weapon in the hero's hands (as combat.damage_range for the main hand)."""
     import combat
     lo, hi = combat.damage_range(c, m)
-    main = equipment.weapon(c)
-    if main:                                   # swap the main-hand weapon's numbers for w's
-        lo, hi = lo - main[0] + w[0], hi - main[1] + w[1]
+    main = equipment.weapon(c) or (0, 0)       # swap the main-hand weapon's numbers for w's
+    lo, hi = lo - main[0] + w[0], hi - main[1] + w[1]
     return max(1, lo), max(1, hi)
 
 
