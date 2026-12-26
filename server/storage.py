@@ -40,7 +40,7 @@ def step(kind, col2, start):
 def open_box(s, guid):
     """C->S 0x30d: the hero taps on a storage box."""
     import objects
-    c, o = s.hero, objects.get(guid)
+    c, o = s.hero, objects.get(guid, s.hero.get("map", 1))
     if o is None or o.kind != BOX_KIND or o.map != c.get("map", 1) or math.dist(o.pos, c["pos"]) > REACH:
         log(f"GS storage: no box {guid:#x} near the hero")
         return

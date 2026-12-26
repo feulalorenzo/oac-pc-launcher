@@ -544,7 +544,7 @@ class Quests:
     def on_status(self, guid):
         if guid >> 32 == OBJECT_TYPE:
             import objects
-            self.show_objects([objects.get(guid)])
+            self.show_objects([objects.get(guid, self.hero.get("map", 1))])
             return
         cr = getattr(self.s, "creatures", {}).get(guid)
         if cr is not None and (cr.entry in STARTERS or cr.entry in FINISHERS or cr.entry in self.people()):
@@ -558,7 +558,7 @@ class Quests:
         for i in range(0, len(npcs), 200):
             self.s.send(0x454, self.status_packet(npcs[i:i + 200]))
         import objects
-        self.show_objects([objects.get(g) for g in getattr(self.s, "objects", ())])
+        self.show_objects([objects.get(g, self.hero.get("map", 1)) for g in getattr(self.s, "objects", ())])
 
     # --- dialog ----------------------------------------------------------------------------------
     def rewards(self, q):
@@ -908,7 +908,7 @@ class Quests:
     def use_object(self, guid):
         """Tap on a ground object a quest needs: gives the quest item, the object goes away for a while."""
         import objects
-        o = objects.get(guid)
+        o = objects.get(guid, self.hero.get("map", 1))
         if o is None or not o.available():
             return False
         x, _, z = self.hero.get("pos", (0, 0, 0))
@@ -1149,7 +1149,7 @@ class Quests:
     def on_read(self, guid, first=False):
         """C->S 0x442: a tap on a letter or notice with an icon."""
         import objects
-        ob = objects.get(guid)
+        ob = objects.get(guid, self.hero.get("map", 1))
         if ob is None or not ob.available() or self.read_object(ob) or not first:
             return
         for q in OBJECT_FINISHERS.get(ob.proto, []):

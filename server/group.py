@@ -64,7 +64,7 @@ class Group:
         self.heroes = {}          # id -> hero as last seen
         self.leader = leader.hero["id"]
         self.rule, self.quality = TEAM, 3
-        self.sent = None
+        self.sent, self.run = None, 0         # run: its dungeons (instances.py)
         self.add(leader)
         self.task = asyncio.ensure_future(self.loop())
 
@@ -73,6 +73,8 @@ class Group:
         self.ids.append(cid)
         self.heroes[cid] = s.hero
         GROUPS[cid] = self
+        import instances
+        instances.joined(self, s)
 
     def sessions(self):
         return [s for s in map(online, self.ids) if s is not None]
@@ -148,6 +150,8 @@ class Group:
             loot.left(s)
             s.send(0x412, struct.pack("<B", kicked))
         self.tell(0x40b, struct.pack("<QB", guid_of(cid), kicked))
+        import instances
+        instances.left(self, cid, s)
         if len(self.ids) < 2:
             self.disband()
             return

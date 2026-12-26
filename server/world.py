@@ -146,25 +146,28 @@ class Creature:
         return d
 
 
-_live = {}   # spawn id -> Creature: the state (life, death) is kept between one search and the next
+_live = {}   # (spawn id, legend, run of the dungeon: instances.py) -> Creature: the state (life, death) is kept between one search and the next
 SKIP_SPAWNS = set()   # spawns handled by other modules (wildmounts.py)
 AWAY = set()          # creatures that are not at their place now (chase.py)
 EXTRA = []            # functions map -> extra creatures (they move: the current position is used)
 
 
-def creature(spawn_id):
-    return _live.get((spawn_id, False))
+def _of(r, leg, place):
+    run = getattr(place, "run", 0)
+    c = _live.get((r[0], leg, run))
+    if c is None:
+        c = _live[(r[0], leg, run)] = Creature(r, leg)
+        if run:
+            c.map = place
+    return c
 
 
-def get(spawn_id, legend=False):
-    """The creature of a spawn, made if nobody has met it yet."""
+def get(spawn_id, legend=False, place=0):
+    """The creature of a spawn, made if nobody has met it yet. place: the map of who asks (its run of the dungeon)."""
     r = next((r for r in _spawns if r[0] == spawn_id), None)
     if r is None:
         return None
-    leg = bool(legend and r[35])
-    if (spawn_id, leg) not in _live:
-        _live[(spawn_id, leg)] = Creature(r, leg)
-    return _live[(spawn_id, leg)]
+    return _of(r, bool(legend and r[35]), place)
 
 
 def hostile(entry):
@@ -198,10 +201,8 @@ def creatures_near(map_id, pos, radius, legend=False):
         if r[2] == map_id and (r[3] - x0) ** 2 + (r[5] - z0) ** 2 <= r2 and r[0] not in SKIP_SPAWNS \
                 and in_season(r[1]):
             leg = bool(legend and r[35])
-            c = _live.get((r[0], leg))
-            if c is None:
-                c = _live[(r[0], leg)] = Creature(r, leg)
-            if not c.dead and not lostbosses.waiting(r[0], leg) and c not in AWAY:
+            c = _of(r, leg, map_id)
+            if not c.dead and not lostbosses.waiting(r[0], leg, map_id) and c not in AWAY:
                 out.append(c)
     out += [c for c in AWAY if c.map == map_id and c.legend == bool(legend and c.has_legend) and not c.dead
             and (c.pos[0] - x0) ** 2 + (c.pos[2] - z0) ** 2 <= r2]        # where they are now, not their place

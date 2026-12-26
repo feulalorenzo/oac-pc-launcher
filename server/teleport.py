@@ -144,6 +144,7 @@ def go(s, map_id, pos, then=None, arena=False):
     import arena as arenas
     import dungeon
     import exhaustion
+    import instances
     import pets
     import mounts
     import players
@@ -160,8 +161,8 @@ def go(s, map_id, pos, then=None, arena=False):
     if not same:
         trade.leave(s)
         players.leave(s)             # back when the new map is loaded (gs.on_load_map_finish)
-    c["map"], c["pos"] = map_id, [float(v) for v in pos]
-    characters.update(c["id"], map=map_id, pos=c["pos"])
+    c["map"], c["pos"] = instances.place(s, map_id), [float(v) for v in pos]
+    characters.update(c["id"], map=int(map_id), pos=c["pos"])
     s.teleport_then, s.left = (same, then), time.monotonic()
     log(f"GS teleport to map {map_id} ({pos[0]:.1f}, {pos[1]:.1f}, {pos[2]:.1f})")
     if not same:                 # leaving the map (0x54da74): the client forgets its creatures and ground objects, which
@@ -537,7 +538,7 @@ def shut_passage(s, spot):
     import gs
     import world
     legend = dungeon.is_legend(s.hero, 22)
-    cr = world.get(HEALIQUE, legend)
+    cr = world.get(HEALIQUE, legend, s.hero.get("map", 1))
     if cr is None or cr.dead:
         return False
     beaten = s.hero.get("bosses_fallen", {}).get("22L" if legend else "22", ())
@@ -647,6 +648,7 @@ def bottom(map_id):
     import dungeon
     if map_id not in dungeon.DUNGEON_MAPS:
         return None
+    map_id = int(map_id)
     if map_id not in _bottom:
         import objects
         import world

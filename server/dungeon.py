@@ -5,7 +5,7 @@ In the client: menu, Team, "Dungeon" tab (DlgTeamSetting: btndungeonmodeleft/rig
               hero+0xa4c0)
   S->C 0x691  u8 mode, u32 result (0x5652ac, as 1.3 0x70a): 0 = done; otherwise the choice goes back
   S->C 0x692  u8 mode (0x56536c, as 1.3 0x70b): the mode at login
-  C->S 0x689  empty: "Reset All Dungeons" after its confirmation (nothing to reset here)
+  C->S 0x689  empty: "Reset All Dungeons" after its confirmation (instances.py)
 
 Our rules (the real ones lived on Gameloft's server):
 - in Legend the dungeons (map_info col 2 = 2) use the legendary version of every monster
@@ -98,6 +98,7 @@ def bosses_of(map_id, legend):
     """Names of the bosses to beat to finish a dungeon."""
     import bosses
     import world
+    map_id = int(map_id)
     if (map_id, legend) not in _bosses:
         rows = [r for r in world.spawns(map_id) if bosses.is_boss(world.Creature(r, legend))]
         rows = [r for r in rows if len(r) > 35 and r[35] not in (0, r[1])] or rows

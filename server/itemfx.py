@@ -467,13 +467,13 @@ def on_cast(s, spell):
     if spell in (MAILBOX, STORAGE):
         proto = next(p for p, r in objects._PROTO.items() if r[1] == (8 if spell == MAILBOX else 9))
         box = Service(proto, s.hero.get("map", 1), place, o)
-        objects._live[box.id] = box
+        objects._live[box.id, 0] = box
         for x in [s, *players.seen_by(s)]:
             x.objects.add(box.guid)
             x.send(players.CREATE, struct.pack("<Q", box.guid) + box.data(), quiet=True, relay=False)
 
         def away():
-            objects._live.pop(box.id, None)
+            objects._live.pop((box.id, 0), None)
             players.gone_object(s, box)
         loop.call_later(SERVICE_S, away)
     else:

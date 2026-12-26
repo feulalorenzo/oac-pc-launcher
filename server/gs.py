@@ -46,6 +46,7 @@ import gems
 import guard
 import group
 import guild
+import instances
 import guildrivals
 import guildspells
 import usable
@@ -466,6 +467,7 @@ def on_char_login(s, p):
         c.update(starter.place(c.get("race", 0)))
     arena.go_back(c)               # the server stopped during a match
     s.hero_guid = guid(c)
+    c["map"] = instances.place(s, c.get("map", 1))
     m, (x, y, z) = c.get("map", 1), c.get("pos", (0.0, 0.0, 0.0))
     log(f"GS character login {c['name']!r} id={cid} map={m} pos={x:.1f},{y:.1f},{z:.1f}")
     # 0x44 (libGame 0x54cb68): u32 result (0x4001 ok, 0x4008 queue), u64 id, u16 map, 3 floats position,
@@ -758,7 +760,7 @@ async def accept_loop(lsock):
 async def run_seasons():
     """The ends of the League season and of the tournament week, also with nobody online."""
     while True:
-        for m in (league, tournament, guildspells, guildrivals, events, exhaustion, arcade):
+        for m in (league, tournament, guildspells, guildrivals, events, exhaustion, arcade, instances):
             try:
                 m.settle()
             except Exception as e:                  # one must not stop the other
@@ -801,7 +803,7 @@ def on_select_target(s, p):
     """C->S 0x138: u64 guid of the creature tapped (target)."""
     s.target = struct.unpack_from("<Q", p)[0] if len(p) >= 8 else 0
     if s.target >> 32 == quests.OBJECT_TYPE:
-        ob = objects.get(s.target)
+        ob = objects.get(s.target, s.hero.get("map", 1))
         if ob is None or not ob.datum:              # the others are touched with a spell: on_cast
             quests.of(s).use_object(s.target)
         return
@@ -945,7 +947,7 @@ def on_cast(s, p):
 
 def touch(s, spell, guid):
     """A ground object touched with its spell: the cast bar first, if a quest has a use for it."""
-    q, ob = quests.of(s), objects.get(guid)
+    q, ob = quests.of(s), objects.get(guid, s.hero.get("map", 1))
     if ob is None or not q.can_use(ob):
         fight(s).refuse(spell, castfx.CANNOT_USE, f"object {guid & 0xffffffff:#x}: nothing to do with it")
         return
@@ -1204,7 +1206,7 @@ def on_item_use(s, p):
         if battlefield.battle_of(s) is not None:
             battlefield.battle_of(s).on_use(s, target)
             return
-        ob = objects.get(target)
+        ob = objects.get(target, s.hero.get("map", 1))
         touch(s, ob.datum if ob is not None else 0, target)
         return
     usable.use(s, fight(s), pos, item, target)
@@ -1234,5 +1236,5 @@ def on_dungeon_mode(s, p):
 
 @handler(0x689)
 def on_dungeon_reset(s, p):
-    """C->S 0x689: "Reset All Dungeons" (nothing is kept per dungeon here)."""
-    chat.system(s, "All dungeons have been reset.")
+    """C->S 0x689: "Reset All Dungeons"."""
+    instances.reset(s)

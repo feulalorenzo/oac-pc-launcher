@@ -662,7 +662,7 @@ class Combat:
                 cr.max_hp = cr.full_hp
             cr.hp, cr.dead = cr.max_hp, False
             cr.pos = cr.home
-            if not lostbosses.waiting(cr.id, cr.legend):
+            if not lostbosses.waiting(cr.id, cr.legend, cr.map):
                 players.appear(cr)
             log(f"GS creature {cr.guid:#x} is back")
         except Exception as e:  # noqa: BLE001

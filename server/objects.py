@@ -97,16 +97,27 @@ class StaticObject:
         return d
 
 
-_live = {}
+_live = {}          # (spawn id, run of the dungeon: instances.py) -> StaticObject
 
 
-def get(guid):
-    return _live.get(guid & 0xffffffff)
+def _of(r, place=0):
+    run = getattr(place, "run", 0)
+    o = _live.get((r[0], run))
+    if o is None:
+        o = _live[r[0], run] = StaticObject(r)
+        if run:
+            o.map = place
+    return o
+
+
+def get(guid, place=0):
+    """The object with this guid, for a hero on the map `place`."""
+    return _live.get((guid & 0xffffffff, getattr(place, "run", 0)))
 
 
 def all_of(map_id, protos):
     """Every object of these kinds on a map, wherever it is."""
-    return [_live.setdefault(r[0], StaticObject(r)) for r in _SPAWNS if r[2] == map_id and r[1] in protos]
+    return [_of(r, map_id) for r in _SPAWNS if r[2] == map_id and r[1] in protos]
 
 
 def near(map_id, pos, radius):
@@ -116,9 +127,7 @@ def near(map_id, pos, radius):
     for r in _SPAWNS:
         if r[2] == map_id and (r[3] - x0) ** 2 + (r[5] - z0) ** 2 <= r2 \
                 and r[1] not in HIDDEN and (r[1] in SHOWN or festival_on(_PROTO[r[1]][19], light=_PROTO[r[1]][1] == 102)):
-            o = _live.get(r[0])
-            if o is None:
-                o = _live[r[0]] = StaticObject(r)
+            o = _of(r, map_id)
             if o.available():
                 out.append(o)
     return out

@@ -222,7 +222,7 @@ def line(kind, name, it):
 
 
 # ---------------------------------------------------------------------- the rules of a group
-DICE = {}                # (corpse, position) -> Dice
+DICE = {}                # (corpse, position, its loot: two teams can have the same corpse, each in its dungeon) -> Dice
 
 
 class Dice:
@@ -233,7 +233,7 @@ class Dice:
         self.it["dice"] = True
         self.points = {x.hero["id"]: None for x in viewers(lt)}       # None: no answer yet, 0: no
         self.names = {x.hero["id"]: x.hero["name"] for x in viewers(lt)}
-        DICE[lt["corpse"], i] = self
+        DICE[lt["corpse"], i, id(lt)] = self
         fake = {"id": 0x8000 + i, "entry": self.it["entry"], "count": self.it["count"], "slot": i}
         for x in viewers(lt):
             x.send(0x309, struct.pack("<QIQ", lt["corpse"], i, items.guid(fake)) + items.data(fake))
@@ -249,7 +249,7 @@ class Dice:
             self.end()
 
     def end(self):
-        if DICE.pop((self.lt["corpse"], self.i), None) is None:
+        if DICE.pop((self.lt["corpse"], self.i, id(self.lt)), None) is None:
             return
         self.timer.cancel()
         del self.it["dice"]
@@ -307,7 +307,7 @@ def leader_late(lt):
 
 def on_dice(s, p):
     corpse, i, wants = struct.unpack_from("<QIB", p)
-    d = DICE.get((corpse, i))
+    d = next((d for k, d in DICE.items() if k[:2] == (corpse, i) and s.hero["id"] in d.points), None)
     if d is not None:
         d.answer(s, wants)
 

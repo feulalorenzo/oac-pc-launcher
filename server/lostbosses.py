@@ -71,7 +71,7 @@ OUT = {26657, 26540}
 # Their loot comes from the wiki, that lists only the pieces of the boss: one is always there (our estimate)
 OWN_LOOT = {2651, 2654, 2655, 2670, 3651, 3711, 4229, 4231}
 
-_turn = {}                  # (place in LINES, Legend or not) -> whose turn it is
+_turn = {}                  # (place in LINES, Legend or not, run of the dungeon) -> whose turn it is
 
 
 def rows():
@@ -87,20 +87,20 @@ def _line(spawn_id):
     return next((i for i, (line, _) in enumerate(LINES) if spawn_id in line), None)
 
 
-def waiting(spawn_id, legend):
+def waiting(spawn_id, legend, place=0):
     """Is it not yet the turn of this boss?"""
     i = _line(spawn_id)
-    return i is not None and LINES[i][0][_turn.get((i, bool(legend)), 0)] != spawn_id
+    return i is not None and LINES[i][0][_turn.get((i, bool(legend), getattr(place, "run", 0)), 0)] != spawn_id
 
 
 def on_gone(cr):
     """The corpse of a boss has disappeared: the next of its line comes. None if there is no line."""
     import world
     i, legend = _line(cr.id), cr.legend
-    if i is None or waiting(cr.id, legend):
+    if i is None or waiting(cr.id, legend, cr.map):
         return None
     line, only_legend = LINES[i]
     if only_legend and not legend:
         return None
-    k = _turn[i, legend] = (line.index(cr.id) + 1) % len(line)
-    return world.get(line[k], legend)
+    k = _turn[i, legend, getattr(cr.map, "run", 0)] = (line.index(cr.id) + 1) % len(line)
+    return world.get(line[k], legend, cr.map)
