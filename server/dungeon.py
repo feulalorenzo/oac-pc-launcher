@@ -10,6 +10,7 @@ In the client: menu, Team, "Dungeon" tab (DlgTeamSetting: btndungeonmodeleft/rig
 Our rules (the real ones lived on Gameloft's server):
 - in Legend the dungeons (map_info col 2 = 2) use the legendary version of every monster
   (creature_spawns col 35, level 60-62); Swamp Eye has its own map (15 -> 16);
+- the level to enter is map_info col 4, in Legend mode 60 at least;
 - every legendary boss killed tires the hero (exhaustion.py);
 - a dungeon is finished when all its bosses fell to the same hero (or its team), in any order and also on
   different days; the bosses with no legendary version are left out (guests of the festivals: Nigel, Wukong...).
@@ -23,6 +24,7 @@ from common import log
 NORMAL, LEGEND = 0, 1
 MAP_INFO = {r[0]: r for r in tables.load("map_info")[1]}
 DUNGEON_MAPS = {m for m, r in MAP_INFO.items() if r[2] == 2 and m != 9}   # 9 = SandBox
+LEGEND_LEVEL = 60                       # map_info col 4 of map 16, and the wiki
 LEGEND_MAP = {15: 16}                    # dungeons with a separate legendary map
 POLYNIA, WORLD_BOSS_LEVEL = 23, 70      # Polynia Island; the open world's bosses made for a team
 
@@ -67,6 +69,26 @@ def on_set_mode(s, new):
     characters.update(c["id"], dungeon_mode=new)
     s.send(0x691, struct.pack("<BI", new, 0))
     log(f"GS dungeon mode: {'Legend' if new == LEGEND else 'Normal'}")
+
+
+def level_for(c, map_id):
+    """The level a dungeon asks for in the mode of the hero (0: not a dungeon)."""
+    m = target_map(c, map_id)
+    if m not in DUNGEON_MAPS:
+        return 0
+    return max(MAP_INFO[m][4], LEGEND_LEVEL if is_legend(c, m) else 0)
+
+
+def too_low(s, map_id):
+    """Is the hero, that comes from outside, too low for this dungeon? It is told so."""
+    import chat
+    c = s.hero
+    need = level_for(c, map_id)
+    if c.get("map", 1) in DUNGEON_MAPS or c.get("level", 1) >= need:
+        return False
+    log(f"GS dungeon {map_id}: {c['name']} is level {c.get('level', 1)}, {need} needed")
+    chat.system(s, f"You need to reach level {need} to access the dungeon.")        # String_Script 178
+    return True
 
 
 _bosses = {}

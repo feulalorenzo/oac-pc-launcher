@@ -152,7 +152,7 @@ def go(s, map_id, pos, then=None, arena=False):
         return
     mounts.of(s).cancel_cast("teleport")
     pets.of(s).dismiss("teleport")
-    if not arena and exhaustion.closed(s, map_id):
+    if not arena and (dungeon.too_low(s, map_id) or exhaustion.closed(s, map_id)):
         return
     map_id, pos = dungeon.entry(s.hero, map_id, pos)
     c = s.hero

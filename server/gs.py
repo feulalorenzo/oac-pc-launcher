@@ -541,6 +541,8 @@ def on_load_map_finish(s, p):
     asyncio.get_running_loop().call_later(
         7, lambda: getattr(s, "hero", None) and quests.of(s).sync_objects(reset=True))
     asyncio.get_running_loop().call_later(7, lambda: guildspells.refresh(s))
+    if guild.of(s) is not None:   # until the client knows its guild, the guild's page of the chat stays shut
+        asyncio.get_running_loop().call_later(7, in_world(guild.on_ask), s, b"")
     if usable.saved_buffs(c):     # scrolls and blessings still running (icons once the HUD is up)
         asyncio.get_running_loop().call_later(7, lambda: usable.restore(s, fight(s)))
     cf = crafting.fields(c)       # the profession page reads them only from updates

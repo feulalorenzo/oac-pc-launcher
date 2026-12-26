@@ -1,7 +1,8 @@
 """Guilds (client 4.2.5: DlgGuildCreate, the guild window, DlgPlayerLink). Saved in data/guilds.json.
 
 A Guild Manager (creature 1924) sells the Guild Stone (item 3800, 5 gold); using it opens the window where the
-name is written. Level 70 is needed to create or join a guild (the client's own text).
+name is written. Level 15 is needed to create or join a guild (the server's owner wants it so; the original: 70, as
+the client's own text still says).
 
   C->S 0x856 CREATE    str name, u64 stone, u32
   S->C 0x857           u32 result (> 0 done, -2 failed, -3 name in use, -4 Level 70 needed), u32 guild
@@ -48,7 +49,7 @@ import guildrivals          # noqa: E402  (they need this module)
 import guildspells          # noqa: E402
 
 STONE = 3800
-LEVEL = 70
+LEVEL = 15
 MAX_MEMBERS = 240         # the window of the client has no more places
 LEADER, ADMIN, MEMBER, NEW = 0, 1, 2, 3
 MAX_LEVEL = 10
@@ -59,7 +60,7 @@ SENT, INVITED, FULL, UNKNOWN, HAS_GUILD, OFFLINE = 1, 0x61, 0x62, 0x63, 0x64, 0x
 LEVEL_DONE, LEVEL_MAX, LEVEL_RIGHTS, LEVEL_VITALITY, LEVEL_EMBLEMS = range(5)
 JOINED, NEW_LEADER, RANK, KICKED, LEFT, NOTICE, DISBANDED = 0x86e, 0x86f, 0x870, 0x871, 0x872, 0x873, 0x876
 BROADCAST, LEVEL_UP, DONATED = 0x8a6, 0x8ab, 0x8ac
-NO_LEVEL = "You cannot create or join a guild before you reach Level 70."
+NO_LEVEL = f"You cannot create or join a guild before you reach Level {LEVEL}."
 
 INVITES = {}              # invited character id -> (guild id, inviter id, when)
 DB = SaveFile("guilds.json", lambda: {"next": 1, "guilds": {}})
@@ -179,7 +180,8 @@ def on_create(s, p):
     it = next((x for x in items.carried(c) if items.guid(x) == stone and x["entry"] == STONE), None)
     result = 1
     if c.get("level", 1) < LEVEL:
-        result = -4
+        chat.system(s, NO_LEVEL)       # not -4: the client would write Level 70
+        result = -2
     elif it is None or of(s) is not None or not 2 <= len(name) <= NAME_MAX or not name.isprintable():
         result = -2
     elif any(g["name"].lower() == name.lower() for g in db()["guilds"].values()):

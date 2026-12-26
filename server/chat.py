@@ -1,10 +1,11 @@
 """Chat between the players in the world (client 4.2.5; same layout as 1.3 0x400/0x401).
 
-  C->S 0x420 (0x5963ac, DlgChatControl 0x3b4444)  u32 channel, u64 target, str message, str name of
-             the addressee (whisper). str = u16 length + UTF-8 bytes.
+  C->S 0x420 (0x5963ac, DlgChatControl 0x3b4444)  u32 channel, u64 addressee (whisper), str message, str of the
+             channel ("L", a zone, the guild...; empty in a whisper). str = u16 length + UTF-8 bytes.
   S->C 0x421 (0x55bf30)  u64 sender, [str name if the sender is a player (0x20a); u32 entry if a
              creature (0x40a)], u64 addressee, [same], u32 channel (0..15), str message,
              channels 5 and 12: str + u32; channel 6: u32.
+Channels (the client's table at 0x1173fe8): 0 Say, 1 Yell, 2 Whisper, 3 Team, 4 Guild, 5 Local, 6 World.
 Our rules: Say to players within 40 m, Yell and Local to the whole map, Global to everybody, Team to the
 group, Guild to its members. Nothing reaches those who ignore the sender.
 """
@@ -14,7 +15,7 @@ import guard
 from common import log
 
 ONLINE = {}          # character id -> session (players in the world)
-SAY, YELL, TEAM, GUILD, LOCAL, GLOBAL = 0, 1, 2, 3, 5, 6
+SAY, YELL, WHISPER, TEAM, GUILD, LOCAL, GLOBAL = range(7)
 SAY_RANGE = 40.0
 TEXT_MAX = 500
 MESSAGE = 0x421
@@ -97,19 +98,19 @@ def listeners(s, channel):
 def on_chat(s, p):
     if len(p) < 14 or not getattr(s, "hero", None):
         return
-    channel, _target = struct.unpack_from("<IQ", p)
+    channel, target = struct.unpack_from("<IQ", p)
     pace = s.__dict__.setdefault("chat_pace", guard.Bucket(guard.CHAT_S, guard.CHAT_BURST))
     if pace.take() and not guard.local(s.ip):
         pace.left += 1                      # what is not said does not count
         return system(s, "You are writing too fast.")
     text, o = rstr(p, 12)
     text = text[:TEXT_MAX]
-    to = rstr(p, o)[0] if o + 2 <= len(p) else ""
-    log(f"GS chat [{channel}] {s.hero['name']}{' -> ' + to if to else ''}: {text}")
-    if to:
-        other = by_name(to)
+    if channel == WHISPER:
+        to = rstr(p, o)[0] if o + 2 <= len(p) else ""
+        other = ONLINE.get(target & 0xffffffff) if target else by_name(to)
+        log(f"GS chat [{channel}] {s.hero['name']} -> {other.hero['name'] if other else to or hex(target)}: {text}")
         if other is None:
-            system(s, f"{to} is not online.")
+            system(s, f"{to or 'This player'} is not online.")
             return
         pkt = message(s, channel, text, other)
         if s.hero["id"] not in (other.hero.get("ignored") or []):
@@ -117,6 +118,7 @@ def on_chat(s, p):
         if other is not s:
             s.send(MESSAGE, pkt)
         return
+    log(f"GS chat [{channel}] {s.hero['name']}: {text}")
     pkt = message(s, channel, text)
     for x in listeners(s, channel):
         x.send(MESSAGE, pkt)
