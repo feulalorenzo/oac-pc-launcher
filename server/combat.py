@@ -232,8 +232,11 @@ class Combat:
 
     def hero_status(self):
         c = self.hero
-        return struct.pack("<QIIIIII", self.hero_guid(), c.get("level", 1), max(self.hp, 0),
-                           c.get("mp", 0), self.max_hp, power.max_of(c), 0)
+        # the hero's own version (0x2ca118) reads the experience and its threshold too: with zeros there the yellow
+        # bar went empty at every change of life
+        lvl = c.get("level", 1)
+        return struct.pack("<QIIIIIII", self.hero_guid(), lvl, max(self.hp, 0), c.get("mp", 0), self.max_hp,
+                           power.max_of(c), c.get("xp", 0), xp_next(lvl))
 
     def set_hp(self, hp):
         self.hero["hp"] = max(0, min(int(hp), self.max_hp))
