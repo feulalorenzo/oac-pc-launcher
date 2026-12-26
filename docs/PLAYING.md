@@ -82,7 +82,7 @@ you use nowhere else: like the original, the game's connection is not encrypted.
 
 ## Controls
 
-**F11 shows all the keys and changes them**: click an action, or a place of the bar on the right, then press the new key.
+**F12 shows all the keys and changes them**: click an action, or a place of the bar on the right, then press the new key.
 
 | Default keys | Effect |
 |---|---|
@@ -90,7 +90,7 @@ you use nowhere else: like the original, the game's connection is not encrypted.
 | WASD, Space | move the hero (it closes the loot window), jump |
 | Arrow keys | turn the camera, also while you walk |
 | R | walk by itself, where the camera looks; R, W or S stops |
-| C, I, L, K, O, H, P, F12 | character, bag, quests, spells, social, activities, team, options |
+| C, I, L, K, O, H, P, Shift+F12 | character, bag, quests, spells, social, activities, team, options |
 | M, G, U, J, Y, N, T | map, guild, dungeons, league, events, daily bonus, shop |
 | Tab, Shift+Tab, X, E | nearest enemy (again: the next one farther away), next friend, no target, talk to or loot the target |
 | 1-6 | the spells of the wheel |
@@ -98,6 +98,7 @@ you use nowhere else: like the original, the game's connection is not encrypted.
 | 7 8 9 0 - =, Shift+1 to Shift+=, F1-F10 | the 28 places of that bar, also while it is closed |
 | Enter | chat: write at once, Enter sends |
 | Esc | closes the window on top |
+| F11 | full screen, and back to the window |
 
 Where the game asks for text a box shows what you write: Enter confirms, Esc cancels, Tab shows the password.
 

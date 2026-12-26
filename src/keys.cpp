@@ -12,7 +12,7 @@
 #include <set>
 #include <vector>
 
-enum Kind { AUTOWALK = -1, TAB, TOP, MAP, CHAT, GUILD, CALL, ENEMY, INTERACT, BAR, PAGE, WHEEL, SLOT, HOLD, KEYS };
+enum Kind { AUTOWALK = -1, TAB, TOP, MAP, CHAT, GUILD, CALL, ENEMY, INTERACT, BAR, PAGE, WHEEL, SLOT, HOLD, KEYS, FULL };
 struct Action { const char* id; const char* label; Kind kind; int arg; const char* def; int key; };
 static const int SHIFT = 0x10000;
 struct Group { const char* title; int first, count; };
@@ -22,7 +22,7 @@ struct Group { const char* title; int first, count; };
 static std::vector<Action> g_a = {
     {"character", "Character", TAB, 1, "C"}, {"bag", "Bag (inventory)", TAB, 0, "I"}, {"quests", "Quests", TAB, 2, "L"},
     {"spells", "Spells and talents", TAB, 3, "K"}, {"social", "Social (friends)", TAB, 4, "O"}, {"activities", "Activities", TAB, 5, "H"},
-    {"team", "Team", TAB, 6, "P"}, {"options", "Options", TAB, 7, "F12"}, {"map", "Map", MAP, 0, "M"}, {"chat", "Chat", CHAT, 0, "Return"},
+    {"team", "Team", TAB, 6, "P"}, {"options", "Options", TAB, 7, "Shift+F12"}, {"map", "Map", MAP, 0, "M"}, {"chat", "Chat", CHAT, 0, "Return"},
     {"guild", "Guild", GUILD, 0, "G"}, {"dungeons", "Dungeons", TOP, 0x2b0, "U"}, {"league", "League", TOP, 0x2a0, "J"},
     {"events", "Events", TOP, 0x2b8, "Y"}, {"daily", "Daily bonus", TOP, 0x298, "N"}, {"shop", "Shop", TOP, 0x2c0, "T"},
     {"lotto", "Lotto", TOP, 0x290, ""}, {"arcade", "Arcade", TOP, 0x2a8, ""},
@@ -33,7 +33,8 @@ static std::vector<Action> g_a = {
     {"target", "Nearest enemy", ENEMY, 0, "Tab"}, {"target_friend", "Next friend", CALL, 0x2bba58, "Shift+Tab"},
     {"target_none", "Clear target", CALL, 0x2bc05c, "X"}, {"interact", "Talk / loot the target", INTERACT, 0, "E"},
     {"autowalk", "Walk by itself", AUTOWALK, 0, "R"}, {"spell_bar", "Open / close spell bar", BAR, 0, "V"},
-    {"spell_bar_page", "Other page of the bar", PAGE, 0, "Shift+V"}, {"keys", "This window", KEYS, 0, "F11"},
+    {"spell_bar_page", "Other page of the bar", PAGE, 0, "Shift+V"}, {"keys", "This window", KEYS, 0, "F12"},
+    {"fullscreen", "Full screen", FULL, 0, "F11"},
     {"spell1", "Wheel 1", WHEEL, 0, "1"}, {"spell2", "Wheel 2", WHEEL, 1, "2"}, {"spell3", "Wheel 3", WHEEL, 2, "3"},
     {"spell4", "Wheel 4", WHEEL, 3, "4"}, {"spell5", "Wheel 5", WHEEL, 4, "5"}, {"spell6", "Wheel 6", WHEEL, 5, "6"},
 };
@@ -81,7 +82,7 @@ static std::string short_name(int key) {             // for the corner of an ico
 static std::filesystem::path file() { return std::filesystem::u8path(g_root_dir + "/keys.txt"); }
 static void save() {
     std::ofstream f(file(), std::ios::trunc);
-    f << "# Keys of the game: change them in the game (F11) or here, one \"action = key\" a line; nothing after = is no key.\n"
+    f << "# Keys of the game: change them in the game (F12) or here, one \"action = key\" a line; nothing after = is no key.\n"
          "# Names are those of a US keyboard; Shift+key and Mouse 2 (middle), Mouse 4, Mouse 5 can be used too.\n";
     for (auto& a : g_a) f << a.id << " = " << key_name(a.key, false) << "\n";
 }
@@ -94,7 +95,7 @@ void keys_init() {
         std::string id = "bar" + std::to_string(i + 1), label = "Bar " + std::to_string(i + 1);
         g_a.push_back({strdup(id.c_str()), strdup(label.c_str()), SLOT, i, slot_keys[i], 0});
     }
-    g_groups = {{"Windows", 0, 18}, {"Movement", 18, 5}, {"Camera", 23, 4}, {"Actions", 27, 8}, {"Spells: wheel", 35, 6}, {"Spells: bar on the right", g_first_slot, kSlots}};
+    g_groups = {{"Windows", 0, 18}, {"Movement", 18, 5}, {"Camera", 23, 4}, {"Actions", 27, 9}, {"Spells: wheel", 36, 6}, {"Spells: bar on the right", g_first_slot, kSlots}};
     defaults();
     std::ifstream f(file()); std::string line;
     if (!f) { save(); return; }
@@ -108,8 +109,16 @@ void keys_init() {
             if (!key.empty() && !a.key) logf("keys.txt: unknown key \"%s\" for %s", key.c_str(), a.id);
         }
     }
+    auto action = [&](const char* id) { return &*std::find_if(g_a.begin(), g_a.end(), [&](auto& a) { return !strcmp(a.id, id); }); };
+    bool old = !read.count(action("fullscreen"));
+    if (old && action("keys")->key == SDL_SCANCODE_F11) {   // up to 0.4.5 this window was on F11 and the options on F12
+        if (action("options")->key == SDL_SCANCODE_F12) action("options")->key = SHIFT | SDL_SCANCODE_F12;
+        bool taken = std::any_of(g_a.begin(), g_a.end(), [](auto& a) { return a.key == SDL_SCANCODE_F12; });
+        if (!taken) action("keys")->key = SDL_SCANCODE_F12;
+    }
     for (auto& a : g_a) if (a.key && !read.count(&a))      // an action newer than the file: its key may be taken there
         for (auto& b : g_a) if (read.count(&b) && b.key == a.key) { a.key = 0; break; }
+    if (old) save();
 }
 static void bind(int i, int key) {
     if (key) for (auto& a : g_a) if (a.key == key) a.key = 0;   // a key does one thing
@@ -312,9 +321,15 @@ bool keys_press(int key, bool shift) {
     }
     if (key == SDL_SCANCODE_ESCAPE) { if (g_open) g_open = false; else g_back = true; return true; }
     for (size_t i = 0; i < g_a.size(); i++) if (g_a[i].key == k && g_a[i].kind != HOLD) {
-        if (!g_open || g_a[i].kind == KEYS) g_pressed.push_back((int)i);
+        if (g_a[i].kind == FULL) platform_toggle_fullscreen();      // also before the hero is in the world
+        else if (!g_open || g_a[i].kind == KEYS) g_pressed.push_back((int)i);
         return true;
     }
+    return false;
+}
+bool keys_typing(int key, bool shift) {
+    if (key < SDL_SCANCODE_F1 || key > SDL_SCANCODE_F12) return false;
+    for (auto& a : g_a) if (a.kind == FULL && a.key == (key | (shift ? SHIFT : 0))) { platform_toggle_fullscreen(); return true; }
     return false;
 }
 static int g_test_hold[HOLD_COUNT];

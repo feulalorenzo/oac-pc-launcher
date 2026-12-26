@@ -122,7 +122,7 @@ tries translated code, threads, files, network and OpenGL without any game file,
 On first start the launcher extracts `libGame.so` and the fonts from your APK into
 `gamedata/`. Saves and settings also live in `gamedata/` (`data/`, `sdcard/`, `prefs.txt`).
 
-Controls: **every window and spell has a key, and F11 opens the window where they are chosen**
+Controls: **every window and spell has a key, and F12 opens the window where they are chosen**
 (kept in `gamedata/keys.txt`). The mouse acts as a finger (click = tap, drag = swipe), its **wheel
 moves the camera closer and farther**, within the game's own limits, and on the open map it zooms the map; the other buttons can be
 given to an action like keys.
@@ -131,10 +131,11 @@ given to an action like keys.
 |---|---|
 | WASD, Space, R | move, jump, walk by itself (W, S or R again stops) |
 | Arrows | turn the camera, also while walking: for trackpads, which many systems switch off while a key is down |
-| C, I, L, K, O, H, P, F12 | character, bag, quests, spells, social, activities, team, options |
+| C, I, L, K, O, H, P, Shift+F12 | character, bag, quests, spells, social, activities, team, options |
 | M, G, U, J, Y, N, T | map, guild, dungeons, league, events, daily bonus, shop |
 | Enter | chat: write at once, Enter sends |
 | Esc | closes the window on top (Android's Back button) |
+| F11 | full screen, and back to the window |
 | Tab, Shift+Tab, X, E | nearest enemy (again: the next one farther away), next friend, no target, talk to / loot the target |
 | 1-6 | the six spells of the wheel |
 | V, Shift+V | opens the bar on the right (drag spells and items there), turns its page |

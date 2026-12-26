@@ -3,6 +3,7 @@
 #include "elf_loader.h"
 void keys_init();                                      // reads gamedata/keys.txt (written with the defaults if missing)
 bool keys_press(int key, bool shift);                  // a key or mouse button went down; true = used
+bool keys_typing(int key, bool shift);                 // the same while a text is written: only full screen, on a function key
 bool keys_mouse(int x, int y, bool down);              // left button, game coordinates; true = the keys window took it
 void keys_update(LoadedModule& game);                  // once a frame, before the game draws
 void keys_draw(LoadedModule& game);                    // once a frame, between overlay_begin and overlay_end

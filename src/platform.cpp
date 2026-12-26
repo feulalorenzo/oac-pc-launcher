@@ -35,6 +35,11 @@ void platform_open_url(const std::string& url) {
 }
 void platform_swap() { SDL_GL_SwapWindow(g_win); }
 void platform_get_size(int& w, int& h) { w = g_gw; h = g_gh; }
+void platform_toggle_fullscreen() {   // the whole desktop, without changing the resolution of the screen
+    bool on = SDL_GetWindowFlags(g_win) & SDL_WINDOW_FULLSCREEN;
+    if (SDL_SetWindowFullscreen(g_win, on ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0) logf("full screen: %s", SDL_GetError());
+    else logf("full screen %s", on ? "off" : "on");
+}
 
 // ------------------------------------------------------------- soft keyboard
 // Mirrors com.gameloft...GloftMMHM.c: the game opens it with setKeyboard(mode != 0), polls
@@ -325,6 +330,7 @@ int platform_run(LoadedModule& game) {
                     if (!e.key.repeat && !(e.key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
                         keys_press(e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER ? SDL_SCANCODE_RETURN : e.key.keysym.scancode, e.key.keysym.mod & KMOD_SHIFT);
                 }
+                else if (!e.key.repeat && keys_typing(e.key.keysym.scancode, e.key.keysym.mod & KMOD_SHIFT)) {}
                 else if (e.key.keysym.sym == SDLK_BACKSPACE) { if (e.key.keysym.mod & KMOD_CTRL) platform_kb_set_text(""); else kb_backspace(); }
                 else if (e.key.keysym.sym == SDLK_TAB) { std::lock_guard<std::mutex> lk(g_kb_m); g_kb_show = !g_kb_show; }
                 else if (e.key.keysym.sym == SDLK_ESCAPE) kb_cancel();

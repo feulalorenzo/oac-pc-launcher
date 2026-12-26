@@ -4,6 +4,7 @@ int platform_run(LoadedModule& game);
 void platform_open_window();             // window and OpenGL context (platform_run does it by itself)
 void platform_swap();                    // GameRenderer.swapEGLBuffers
 void platform_get_size(int& w, int& h);
+void platform_toggle_fullscreen();
 extern const char* kPkg;                 // "com/gameloft/android/ANMP/GloftMMHM"
 
 void platform_message(const char* title, const char* text);   // native message box (no window needed)
