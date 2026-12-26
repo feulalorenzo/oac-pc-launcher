@@ -42,6 +42,7 @@ import skills
 import spells
 import stats
 import talents
+import world
 from common import log
 
 SWING_S = 2.0       # pace of the automatic attack
@@ -103,8 +104,8 @@ while len(XP_TABLE) < MAX_LEVEL - 1:
     XP_TABLE.append(2 * XP_TABLE[-1] - XP_TABLE[-2] + 4000)
 GRAY_LEVELS = 6        # wiki, Monsters: 6 or more levels below the hero = gray, no experience
 HIGHER_XP = 0.05       # more experience for each level the monster is above the hero (our guess)
-# training dummies: some have 100000..500000 life, where no blow moves the bar. The first blow brings the life down
-# to about this many like it; left alone they are whole again (both our guess)
+# training dummies: some have 100000..500000 life, where no blow moves the bar, others fall at the first one. The first
+# blow makes the life about this many like it; left alone they are whole again (both our guess)
 DUMMY_BLOWS, DUMMY_REST_S = 40, 8.0
 
 
@@ -599,7 +600,8 @@ class Combat:
 
     def dummy_hit(self, cr, dmg):
         if cr.hp == cr.max_hp and dmg > 0:
-            cr.hp = cr.max_hp = min(cr.max_hp, max(dmg, 5) * DUMMY_BLOWS)
+            life = max(dmg, 5) * DUMMY_BLOWS
+            cr.hp = cr.max_hp = min(cr.max_hp, life) if cr.entry in world.QUEST_DUMMIES else life
         if cr.rest is not None:
             cr.rest.cancel()
 

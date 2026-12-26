@@ -40,6 +40,7 @@ TELEPORTER_RANGE = 8.0
 
 
 DUMMIES = {784, 1040, 1041, 1042, 1043, 1226, 2885, 2886, 2887, 3270, 4275, 5030}   # "Dummy", "Training Dummy"
+QUEST_DUMMIES = {1042, 5030}          # a quest wants them down: never more life than in the table
 
 
 class Creature:

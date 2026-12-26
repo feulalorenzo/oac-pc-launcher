@@ -38,6 +38,9 @@ ANY_BAG_SLOT = 0xffffffff
 # packet has more than the 1.3 one: 51..54
 VISIBLE_FIELDS = {0: 38, 2: 39, 3: 40, 4: 41, 5: 42, 6: 43, 7: 44, 12: 45, 13: 46, 14: 48, 15: 50,
                   16: 51, 17: 52, 18: 53, 19: 54}
+# class and subclass (items col 1 and 2) of what is in the hands, two fields each: from them the client takes the gestures
+# of that weapon (0x2f0118: "combat_load" + "_bow"). With 0 a shot has no gesture and the bow is never seen
+WEAPON_FIELDS = {13: 25, 14: 27, 15: 29}
 
 
 def row(it):
@@ -80,10 +83,13 @@ def why_not(c, it, slot):
 
 
 def look_fields(c):
-    f = {k: 0 for k in VISIBLE_FIELDS.values()}
+    f = {k: 0 for k in (*VISIBLE_FIELDS.values(), *range(25, 31))}
     for it in equipped(c):
         if it["slot"] in VISIBLE_FIELDS:
             f[VISIBLE_FIELDS[it["slot"]]] = it["entry"]
+        if it["slot"] in WEAPON_FIELDS and row(it):
+            k = WEAPON_FIELDS[it["slot"]]
+            f[k], f[k + 1] = row(it)[items.C_CLASS], row(it)[2]
     return f
 
 

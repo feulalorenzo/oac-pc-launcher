@@ -33,7 +33,7 @@ UNIT_FIRST = {0x92, 0x507, STATUS, VALUES, 0x13a, 0x13d, 0x13e, 0x24a, 0x24b, 0x
 SHOUT = 0x421                   # of a boss; the players' chat has its own rules (chat.py)
 RELAYED = UNIT_FIRST | {AURA_REMOVE, REMOVE, 0x96, SHOUT}
 # hero fields the others may know: level, sex, race, model, life, mana, speed, class, look, equipment
-PUBLIC = {3, 4, 5, 6, 7, 8, 10, 11, 19, 20, 21, 22, *range(33, 55)}
+PUBLIC = {3, 4, 5, 6, 7, 8, 10, 11, 19, 20, 21, 22, *range(25, 31), *range(33, 55)}
 
 
 def in_world(s):
