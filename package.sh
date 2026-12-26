@@ -11,7 +11,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/scripts/env.sh"
 DIST=$ROOT/dist
-VER=${VER:-0.4.5}
+VER=${VER:-0.4.6}
 
 "$ROOT/scripts/fetch-deps.sh"
 "$ROOT/scripts/build-dynarmic.sh" linux
