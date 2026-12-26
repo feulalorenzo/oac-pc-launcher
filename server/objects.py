@@ -67,7 +67,7 @@ class StaticObject:
         self.scale = (row[11] or 1.0, row[12] or 1.0, row[13] or 1.0)
         p = _PROTO[self.proto]
         self.kind, self.display, self.datum = p[1], p[3], p[8]
-        if self.kind in TOUCHED and not self.datum:
+        if self.kind in (*TOUCHED, 105) and not self.datum:      # 105: the summoning stones (summons.py)
             self.datum = p[12]
         self.state = 0
         self.solid = False

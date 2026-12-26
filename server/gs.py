@@ -47,6 +47,7 @@ import guard
 import group
 import guild
 import instances
+import summons
 import guildrivals
 import guildspells
 import usable
@@ -932,6 +933,8 @@ def on_cast(s, p):
             battlefield.battle_of(s).on_use(s, tgt)
             return
         battlefield.battle_of(s).stop_use(s)        # another spell: the flag is no longer being taken
+    if summons.on_cast(s, spell, tgt):
+        return
     if tgt >> 32 == quests.OBJECT_TYPE:
         touch(s, spell, tgt)
         return
@@ -1101,7 +1104,7 @@ def in_world(fn, least=0):
 
 
 for _op, _fn, _least in ((0x404, group.on_rule, 4), (0x405, group.on_quality, 4), (0x406, group.on_invite, 6),
-                         (0x408, group.on_answer, 1), (0x40a, group.on_quit, 0), (0x40d, group.on_kick, 8),
+                         (0x408, group.on_answer, 1), (0x68c, summons.on_answer, 1), (0x40a, group.on_quit, 0), (0x40d, group.on_kick, 8),
                          (0x40e, group.on_leader, 8), (0x51b, friends.on_open, 0), (0x51f, friends.on_add, 6),
                          (0x520, friends.on_remove, 9), (0x307, loot.on_assign, 20), (0x30a, loot.on_dice, 13),
                          (0x687, trade.on_action, 12), (0x688, trade.on_offer, 36), *guild.HANDLERS, *auction.HANDLERS,
