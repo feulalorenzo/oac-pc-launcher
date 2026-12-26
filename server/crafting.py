@@ -23,6 +23,7 @@ import struct
 import castfx
 import characters
 import items
+import racial
 import tables
 from common import log
 
@@ -112,7 +113,7 @@ class Crafting:
             log(f"GS craft {name}: missing " + ", ".join(f"{items.name(e)} x{n}" for e, n in missing))
             self.fail(spell)
             return True
-        ms = SPELLS[spell][16] or 1000
+        ms = int((SPELLS[spell][16] or 1000) * racial.time(c, racial.CRAFTS))
         castfx.start(self.s, self.s.hero_guid, spell, ms, self.target())
         x, _, z = c.get("pos", [0, 0, 0])
         self.pos, self.spell = (x, z), spell

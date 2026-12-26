@@ -147,6 +147,8 @@ def known(c):
     out += [s for s in guildspells.casts(c) if s not in out]
     import gearfx
     out += [s for s in gearfx.abilities(c) if s not in out]
+    import racial
+    out += [s for s in racial.known(c) if s not in out]
     ups = [s for u in talents.learned(c) for s in talents.SKILLS.get(u, []) if talents.passive(s) or s in given(u)]
     return out + [s for s in dict.fromkeys(ups) if s not in out]
 

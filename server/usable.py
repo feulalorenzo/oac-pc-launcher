@@ -42,6 +42,7 @@ import time
 import castfx
 import characters
 import items
+import racial
 import tables
 from common import log
 
@@ -506,6 +507,9 @@ class Usable:
     # ------------------------------------------------------------------ food
     def start_over_time(self, fight, per_tick, pct_tick, mana_tick, mana_pct, interval, secs, eat):
         self.stop_over_time()
+        if eat:
+            part = racial.time(self.s.hero, racial.FOOD)
+            interval, secs = interval * part, secs * part
         x, _, z = self.s.hero["pos"]
         self.eat_pos = (x, z)
         self.over_time = asyncio.ensure_future(

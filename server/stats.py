@@ -34,10 +34,8 @@ STR, AGI, STA, WIS = 11, 12, 13, 14
 START = {1: (20, 15, 20, 9), 2: (10, 10, 15, 25), 3: (10, 25, 15, 10), 4: (14, 11, 20, 20), 5: (20, 15, 20, 9)}
 GROWTH = {1: (2, 1, 2, .5), 2: (.5, .5, 1.5, 2), 3: (1, 2, 1.5, .5), 4: (1, 1, 1.5, 2), 5: (2, 1, 2, .5)}
 # race (character_race: 0 Human, 1 Elf, 2 Orc, 3 Undead, 7 Mendel) -> str, agi, sta from the Warrior and
-# Ranger tables of the wiki; race masteries: Orc/Undead +1% critical, Mendel +1% dodge
+# Ranger tables of the wiki; the race masteries are in racial.py
 RACE = {0: (0, 0, 0), 1: (-2, 3, -2), 2: (3, -3, 3), 3: (-1, -1, -1), 7: (-1, 0, 1)}
-RACE_CRIT = {2: 1.0, 3: 1.0}
-RACE_DODGE = {7: 1.0}
 # life = base + 10 x stamina, mana = base + 15 x wisdom (wiki, Attributes); bases: level 1 from the
 # wiki's starting life (warrior 311 with 20 stamina, ranger 236 with 15) to the level-70 monk (6236 life,
 # 4242 mana before stamina and wisdom)
@@ -120,7 +118,7 @@ def crit_pct(c, m=None):
     if m is None:
         m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
-    return BASE_CRIT + CRIT_PER_AGI * a[AGI] + RACE_CRIT.get(c.get("race", 0), 0) + m.get("crit", (0, 0))[1] \
+    return BASE_CRIT + CRIT_PER_AGI * a[AGI] + m.get("crit", (0, 0))[1] \
         + flat(m, "crit_melee") + levels(c, m, "crit_lv") * LEVEL_PCT
 
 
@@ -129,7 +127,7 @@ def dodge_pct(c, m=None):
     if m is None:
         m = talents.mods(c, combat_buffs(c))
     a = buffed(c, m)
-    return DODGE_PER_AGI * a[AGI] + RACE_DODGE.get(c.get("race", 0), 0) + levels(c, m, "dodge_lv") * LEVEL_PCT \
+    return DODGE_PER_AGI * a[AGI] + levels(c, m, "dodge_lv") * LEVEL_PCT \
         + flat(m, "dodge_pct")
 
 

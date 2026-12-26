@@ -89,7 +89,8 @@ def passives(c):
     """The passive spells that count now: of the talents (some need a kind of item worn, e.g. a shield) and of
     the gear."""
     import classfx
-    return classfx.passives(c) + gear(c)
+    import racial
+    return classfx.passives(c) + gear(c) + racial.passives(c)
 
 
 def gear(c):

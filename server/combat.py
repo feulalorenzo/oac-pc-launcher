@@ -37,6 +37,7 @@ import lostbosses
 import power
 import procs
 import pvp
+import racial
 import skills
 import spells
 import stats
@@ -784,6 +785,8 @@ class Combat:
             self.refuse(spell, castfx.NOT_READY, "another spell is being cast")
             return
         ms = int(castfx.SPELLS[spell][castfx.C_CAST] or 0) if spell in castfx.SPELLS else 0
+        if spell == racial.MINING:
+            ms = int(ms * racial.time(self.hero, racial.MINERALS))
         on = target_struct(ob.guid, ob.pos)
         castfx.start(self.s, self.hero_guid(), spell, ms, on)
         self.casting = asyncio.ensure_future(self.work_later(spell, on, ms, then)), spell, tuple(self.hero["pos"])

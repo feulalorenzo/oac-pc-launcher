@@ -30,6 +30,7 @@ import struct
 import time
 
 import defence
+import racial
 import tables
 import talents
 from common import BRIEF, log
@@ -79,11 +80,11 @@ NEXT = {10542, 17863, 16834}    # for the next spell of their family, without a 
 MORPHS = {17175, 17276, 17560}  # "Transforms the enemy into an animal": the time is in the text only, 4 s
 MORPH_S, NO_TIME_S = 4.0, 3.0
 # immediate effects that come back every interval ("every 1 sec for 4 sec"), by first rank
-WAVES = {16805, 17201, 17770, 18001}
+WAVES = {16805, 17201, 17770, 18001, racial.NOCTURNE, racial.EDIFICATION}
 # "The caster must channel": they end when the hero moves
-CHANNELS = {16805, 17235, 17291, 17312, 17856, 17770, 18001}
+CHANNELS = {16805, 17235, 17291, 17312, 17856, 17770, 18001, racial.NOCTURNE, racial.EDIFICATION}
 SPENDS = {16833}                # Shredder: all the morale, not its cost
-PEACEFUL = {16376, 17977, 17424, 17568, 17577}     # "You cannot use this skill during combat"
+PEACEFUL = {16376, 17977, 17424, 17568, 17577, *racial.ACTIVE}     # "You cannot use this skill during combat"
 RUSH, RUSH_STOP = 0x252, 2.0    # packet of a Charge; metres from the target where it stops (estimate)
 KILLS = 17961                   # Deadly Strike
 # passive spells that only another talent mentions, and what a talent that shares its 5th effect's mask really turns on
@@ -140,6 +141,7 @@ def _closure():
     import skills
     todo = [s for s in skills.OURS if s in SPELLS] + [s for v in talents.SKILLS.values() for s in v]
     todo += [s for _, v in FINISH.values() for s in v] + [17081, 17995, 17652, 17653]
+    todo += racial.ACTIVE
     seen = set()
     while todo:
         s = todo.pop()
@@ -677,6 +679,10 @@ class Act:
         elif t == 43:
             if foe:
                 interrupt(u)
+        elif t == 20:
+            if f is not None:
+                import items
+                items.give(f.s, misc, max(1, base))
         else:
             n = self.amount(e, u)
             if n and foe:

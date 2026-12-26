@@ -66,13 +66,13 @@ def advance(cr, dest, metres):
 
 
 # ---------------------------------------------------------------------- who is attacked
-def radius(level, cr):
+def radius(level, cr, part=1.0):
     """How near a hero of this level can go to the monster."""
     import combat
     diff = cr.level - level
     if diff <= -combat.GRAY_LEVELS:
         return 0.0
-    return min(max(AGGRO + diff, AGGRO_MIN), AGGRO_MAX)
+    return min(max(AGGRO + diff, AGGRO_MIN), AGGRO_MAX) * part
 
 
 def busy(cr):
@@ -80,10 +80,10 @@ def busy(cr):
     return foe is not None and cr.guid in foe.aggro
 
 
-def notices(cr, pos, level):
+def notices(cr, pos, level, part=1.0):
     if not cr.aggressive or cr.friendly or cr.dead or cr.hp <= 0 or cr.returning or getattr(cr, "wild", False):
         return False
-    r = radius(level, cr)
+    r = radius(level, cr, part)
     return r > 0 and abs(cr.pos[1] - pos[1]) <= HEIGHT and flat(cr.pos, pos) <= r and not busy(cr)
 
 
@@ -98,6 +98,7 @@ async def watch(fight):
     import arena
     import battlefield
     import classfx
+    import racial
     import teleport
     s = fight.s
     try:
@@ -109,8 +110,9 @@ async def watch(fight):
             pos, level = s.hero["pos"], s.hero.get("level", 1)
             if in_cemetery(s.hero.get("map", 1), pos):
                 continue
+            part = racial.SNEAK if classfx.stacks(fight, racial.PRETENDER) else 1.0
             for cr in list(s.creatures.values()):
-                if cr.map == s.hero.get("map", 1) and notices(cr, pos, level):
+                if cr.map == s.hero.get("map", 1) and notices(cr, pos, level, part):
                     log(f"GS {cr.guid:#x} (level {cr.level}) notices the hero at {flat(cr.pos, pos):.1f} m")
                     fight.provoke(cr)
     except asyncio.CancelledError:

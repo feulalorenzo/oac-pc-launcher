@@ -36,6 +36,7 @@ import struct
 import castfx
 import arena
 import characters
+import racial
 import tables
 from common import log
 
@@ -238,7 +239,7 @@ class Mounts:
     def start_cast(self, spell):
         """The summoning: cast bar and gesture (0x24a), then the mount. Moving cancels it."""
         x, _, z = self.s.hero["pos"]
-        ms = SPELLS[spell][CAST_MS]
+        ms = int(SPELLS[spell][CAST_MS] * racial.time(self.s.hero, racial.MOUNTS))
         if not ms:
             spell_go(self.s, spell)
             self.mount(spell)
