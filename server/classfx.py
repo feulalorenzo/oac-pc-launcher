@@ -662,7 +662,7 @@ class Act:
             if foe:
                 self.jump(u)
         elif t in (61, 62):
-            if f is None and not u.returning:
+            if f is None and not u.returning and not u.dummy:
                 x, y, z = where(self.f)
                 d = chase.flat(u.pos, (x, y, z))
                 if d > chase.STOP:

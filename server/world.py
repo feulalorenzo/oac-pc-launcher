@@ -39,6 +39,9 @@ def fl(x):
 TELEPORTER_RANGE = 8.0
 
 
+DUMMIES = {784, 1040, 1041, 1042, 1043, 1226, 2885, 2886, 2887, 3270, 4275, 5030}   # "Dummy", "Training Dummy"
+
+
 class Creature:
     def __init__(self, row, legend=False):
         self.id = row[0]
@@ -81,6 +84,11 @@ class Creature:
         self.dead = False
         self.friendly = bool(p and p[6] == FRIENDLY)
         self.aggressive = bool(p and p[6] == 0)   # monsters attack on their own, neutral ones (2) do not
+        # training dummies: they never fight, move or chase (combat.provoke), whatever their row says
+        self.dummy = self.entry in DUMMIES
+        self.full_hp, self.rest = self.max_hp, None        # life of the table; timer that fills it again
+        if self.dummy:
+            self.aggressive = False
         self.returning = False                    # it is going back home: it does not engage again
         self.team = TEAM_FRIEND if self.friendly else TEAM_MONSTER
         # creature_proto col 11: NPC flags (+0x6fc), read by the client on tap (0x14008a410):

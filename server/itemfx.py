@@ -482,9 +482,6 @@ def on_cast(s, spell):
         bosses.Fight._next_id += 1
         cr = world.Creature([bosses.Fight._next_id, entry, s.hero.get("map", 1), *place, o + math.pi])
         cr.temp = True
-        if spell == DUMMY:
-            cr.aggressive = False
-            cr.dummy = True                     # it does not hit back (combat.provoke)
         players.appear(cr)
         loop.call_later(SERVICE_S, lambda: players.gone(cr))
     log(f"GS service: {SPELLS[spell][3]} for {SERVICE_S:.0f} s")

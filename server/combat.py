@@ -101,6 +101,10 @@ XP_TABLE = [250, 600, 1050, 1600, 2250, 3000, 3850, 4800, 5850, 7000, 8150, 9400
 while len(XP_TABLE) < MAX_LEVEL - 1:
     XP_TABLE.append(2 * XP_TABLE[-1] - XP_TABLE[-2] + 4000)
 GRAY_LEVELS = 6        # wiki, Monsters: 6 or more levels below the hero = gray, no experience
+HIGHER_XP = 0.05       # more experience for each level the monster is above the hero (our guess)
+# training dummies: some have 100000..500000 life, where no blow moves the bar. The first blow brings the life down
+# to about this many like it; left alone they are whole again (both our guess)
+DUMMY_BLOWS, DUMMY_REST_S = 40, 8.0
 
 
 def xp_next(level):
@@ -112,11 +116,14 @@ def kill_xp(hero_level, mob_level, elite=False):
     """Experience of a kill: 50 + 5 x the hero's level, double for elites. It matches the monster tables of
     the wiki (The Great Desert, Sinskaald Rift): 245 at level 39 also from level 43 monsters, 295 at 49,
     320 at 54, 345 at 59 from a level 60 one, elites 500 / 540 / 600 / 640 / 680. Gray monsters give
-    nothing (wiki, Monsters); how much the green ones (3..5 levels below) lose is our guess."""
+    nothing (wiki, Monsters). The wiki also says that it depends on the difference of level, without the
+    numbers: how much the green ones (3..5 levels below) lose and HIGHER_XP are our guess."""
     diff = mob_level - hero_level
     if diff <= -GRAY_LEVELS:
         return 0
     xp = (50 + 5 * hero_level) * (2 if elite else 1)
+    if diff > 0:
+        return round(xp * (1 + HIGHER_XP * diff))
     return xp if diff > -3 else xp * (GRAY_LEVELS + diff) // 4
 
 
@@ -271,6 +278,8 @@ class Combat:
             return
         if cr.friendly or cr.returning or cr.guid in self.aggro or self.dead or classfx.hidden(self):
             return
+        if cr.dummy:
+            return                      # a training dummy stays there and takes the blows
         foe = getattr(cr, "foe", None)
         if foe is not None and foe is not self and cr.guid in foe.aggro and not foe.dead:
             cr.hunters.add(self)      # it is busy with another player: this one is next
@@ -571,7 +580,10 @@ class Combat:
         if not magic:
             import gearfx
             dmg = gearfx.bare(cr, dmg)
-        dmg = min(itemfx.taken(cr, dmg), cr.hp)
+        dmg = itemfx.taken(cr, dmg)
+        if cr.dummy:
+            self.dummy_hit(cr, dmg)
+        dmg = min(dmg, cr.hp)
         cr.hp -= dmg
         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
         if not dot:
@@ -583,6 +595,19 @@ class Combat:
         else:
             self.provoke(cr)
             classfx.after_hit(self, cr, dot)
+
+    def dummy_hit(self, cr, dmg):
+        if cr.hp == cr.max_hp and dmg > 0:
+            cr.hp = cr.max_hp = min(cr.max_hp, max(dmg, 5) * DUMMY_BLOWS)
+        if cr.rest is not None:
+            cr.rest.cancel()
+
+        def whole():
+            cr.rest = None
+            if not cr.dead:
+                cr.hp = cr.max_hp = cr.full_hp
+                self.s.send(0x93, status(cr))
+        cr.rest = asyncio.get_running_loop().call_later(DUMMY_REST_S, whole)
 
     def kill(self, cr):
         log(f"GS creature {cr.guid:#x} dead")
@@ -615,6 +640,8 @@ class Combat:
             currency.on_kill(x)
 
     def share_kill(self, cr, part=1.0):
+        if cr.dummy:
+            return                      # training is no fight: no experience (our guess)
         xp = kill_xp(self.hero.get("level", 1), cr.level, getattr(cr, "rank", 0) >= 1)
         xp = talents.apply(xp, talents.mods(self.hero, self.auras.active_buffs()), "kill_xp")
         self.give_xp(round(xp * part))
@@ -631,6 +658,8 @@ class Combat:
             if after is not None and not after.dead:
                 players.appear(after)
             await asyncio.sleep(RESPAWN_S)
+            if cr.dummy:
+                cr.max_hp = cr.full_hp
             cr.hp, cr.dead = cr.max_hp, False
             cr.pos = cr.home
             if not lostbosses.waiting(cr.id, cr.legend):

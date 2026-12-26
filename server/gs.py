@@ -256,6 +256,8 @@ def char_fields(c):
     f[5] = c.get("race", 0)
     f[6] = race_model(f[5], f[4])
     f[33] = c.get("kind", 1)
+    # experience: without it the bar in the character selection is drawn full
+    f[combat.XP], f[combat.XP_NEXT] = c.get("xp", 0), combat.xp_next(f[3])
     looks = (list(c.get("looks", [])) + [0] * 5)[:5]
     f[34:38] = looks[:4]
     f[79] = looks[4]  # fifth value of the look (to be checked)
