@@ -86,7 +86,7 @@ you use nowhere else: like the original, the game's connection is not encrypted.
 
 | Default keys | Effect |
 |---|---|
-| Mouse click / drag / wheel | tap / swipe, as with a finger; drag turns the camera; the wheel moves it closer or farther |
+| Mouse click / drag / wheel | tap / swipe, as with a finger; drag turns the camera; the wheel moves it closer or farther. On the open map the wheel zooms the map: the icons of merchants, teleporters and others near you show when it is close, and only if the round map at the top right is open (its + button) |
 | WASD, Space | move the hero (it closes the loot window), jump |
 | Arrow keys | turn the camera, also while you walk |
 | R | walk by itself, where the camera looks; R, W or S stops |

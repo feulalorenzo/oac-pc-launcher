@@ -124,7 +124,7 @@ On first start the launcher extracts `libGame.so` and the fonts from your APK in
 
 Controls: **every window and spell has a key, and F11 opens the window where they are chosen**
 (kept in `gamedata/keys.txt`). The mouse acts as a finger (click = tap, drag = swipe), its **wheel
-moves the camera closer and farther**, within the game's own limits; the other buttons can be
+moves the camera closer and farther**, within the game's own limits, and on the open map it zooms the map; the other buttons can be
 given to an action like keys.
 
 | Default keys | |

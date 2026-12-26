@@ -120,8 +120,25 @@ static bool zoom_window_open(u64 base) {
     return false;
 }
 
+// The two maps, though, get the zoom of two fingers (0x320970: 1 = closer, 0 = farther, one step at a time): the icons of merchants,
+// teleporters and the like are on the big map only when it is close enough.
+static bool zoom_map(u64 base) {
+    u64 ui = *(u64*)(base + 0x1644628);
+    if (!ui) return false;
+    for (int off : {0x340, 0x338}) {
+        u64 win = *(u64*)(ui + off);
+        if (!win || !(call_guest(*(u64*)(*(u64*)win + 0xa8), {win}) & 1)) continue;
+        int steps = std::clamp((int)std::lround(g_zoom * 2), -20, 20);     // a trackpad sends small fractions: they add up
+        for (int i = 0; i < std::abs(steps); i++) call_guest(base + 0x320970, {0, steps > 0 ? 1u : 0u});
+        if (steps) g_zoom = 0;
+        return true;
+    }
+    return false;
+}
+
 static void zoom_update(LoadedModule& game) {
     if (!g_zoom && g_zoom_to < 0) return;
+    if (g_zoom && zoom_map((u64)game.base)) { g_zoom_to = -1; return; }
     u64 base = (u64)game.base, view = *(u64*)(base + 0x1644620), hold = view ? *(u64*)(view + 0x190) : 0;
     u64 cam = hold ? *(u64*)(hold + 0x30) : 0;
     // the test the game makes before it moves the camera (0x30a9c0): it follows the hero, no scene is playing
@@ -350,7 +367,7 @@ int platform_run(LoadedModule& game) {
                     else if (what == 'u') ui_dump(game);
                     else if (what == 'h') { for (size_t i = 1; i < rest.size(); i++) keys_test_hold(rest[i], (int)d); }   // "h 40:wd" keys held for 40 frames
                     else if (what == 'c') live_call(game, rest);
-                    else if (what == 'w') g_zoom += (float)atof(rest.c_str());
+                    else if (what == 'w' && !rest.empty()) g_zoom += (float)atof(rest.c_str() + 1);
                     else if (what == 'x') {   // "x 0:Shift+V" a key, as from the keyboard
                         std::string k = rest.substr(1); SDL_Event w{}; w.type = SDL_KEYDOWN;
                         if (k.rfind("Ctrl+", 0) == 0) { w.key.keysym.mod = KMOD_LCTRL; k = k.substr(5); }
