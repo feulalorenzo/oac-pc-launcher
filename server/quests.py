@@ -4,7 +4,8 @@ Packets (libGame 4.2.5; the 1.3 number in brackets):
   C->S 0x443 QUEST_STATUS   u64 creature: the client asks for the icon over its head (0x500)
   C->S 0x138 (attack) on a friendly NPC: the server opens the dialog
   S->C 0x455 QUEST_GET_QUEST  dialog window (0x555ddc -> 0x2f63a4), like 0x50b in 1.3: u64 npc,
-        u32 quest, u32, u32, u32 kind; kinds 4..8: u32 x 3 text ids (4 adds a u32 text);
+        u32 quest, u32, u32, u32 kind; kinds 4..8: u32 x 3 text ids (4 adds a u32 text and
+        a u32 0: without it the client takes the id of the first fixed reward for the number of rewards and crashes);
         then 24 u32, u32 money, 4 item lists (u32 n + n x (u64, item data))
   C->S 0x446 QUEST_ACCEPT     u64 npc, u32 quest (Accept button) (0x502)
   S->C 0x456 QUEST_ACCEPT     (0x2f6f8c) u32 quest, u32 place in the log (0-11), log entry
@@ -578,7 +579,7 @@ class Quests:
         if kind == DIALOG_REWARD:
             d += struct.pack("<III", r[C_TITLE], r[C_DONE_TEXT], 0)
         elif kind == DIALOG_INCOMPLETE:
-            d += struct.pack("<IIII", r[C_TITLE], r[C_OBJECTIVE], r[C_LOG], r[C_INCOMPLETE_TEXT] or r[C_LOG])
+            d += struct.pack("<5I", r[C_TITLE], r[C_OBJECTIVE], r[C_LOG], r[C_INCOMPLETE_TEXT] or r[C_LOG], 0)
         else:
             d += struct.pack("<III", r[C_TITLE], r[C_OBJECTIVE], r[C_OFFER])
         self.s.send(0x455, d + self.rewards(q))
