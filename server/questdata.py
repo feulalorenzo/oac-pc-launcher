@@ -43,7 +43,9 @@ NPCS = {1009: 159, 2587: 70, 3795: 1044, 6140: 1713, 6515: 1761, 6408: 1748, 438
 
 # --- sellers without a place: creature, map, x, height, z, facing. Liu Yao trades Rattle-Drums for what opens the altar of
 # the Valley of Dreams (teleport.py); that it stands with the merchants of its entrance is our estimate
-SELLERS = [(6459, 49, -298.6, 5.0, 314.5, 1.6)]
+# The other two are elsewhere too, but stand also in the hand-in zone of "Final Test" (Roar Military School) and of "Say
+# Hello to Brechet Darksear" (Greenmont), where there was nobody.
+SELLERS = [(6459, 49, -298.6, 5.0, 314.5, 1.6), (2261, 7, -2730.7, 28.3, 120.7, 1.6), (2480, 13, -170.9, -5.0, 28.8, 0.0)]
 
 # --- ground objects without a place: object, quest, how many around the centre of its first zone -----------------
 OBJECTS = [(57, 133, 1), (330, 858, 10), (907, 1750, 6)]

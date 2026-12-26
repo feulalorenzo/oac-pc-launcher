@@ -1,6 +1,7 @@
 """Creatures of the world, from the client's original tables (creature_spawns, creature_proto,
 creature_appearance). Object type 0x40a: with 0x94 the 4.2.5 client creates a creature (libGame 0x2c1120)
 and reads its data with 0x2c3afc (same format as 1.3, but 31 + 20 fields instead of 30 + 20)."""
+import datetime
 import math
 import struct
 
@@ -167,12 +168,27 @@ def spawns(map_id):
     return [r for r in _spawns if r[2] == map_id]
 
 
+# Monsters of a festival, that the tables put in the world all year: creature -> its days (month, day from, month, day to).
+# The Rock Goblins (level 25, also by the first village) are only for "A Bridge to Love III", of the Chinese Valentine's
+# Day: the seventh day of the seventh moon, in August. The days are our estimate.
+FESTIVAL_MONSTERS = {4976: ((8, 1), (8, 31))}
+
+
+def in_season(entry, today=None):
+    if entry not in FESTIVAL_MONSTERS:
+        return True
+    d = today or datetime.date.today()
+    first, last = FESTIVAL_MONSTERS[entry]
+    return first <= (d.month, d.day) <= last
+
+
 def creatures_near(map_id, pos, radius, legend=False):
     x0, _, z0 = pos
     r2 = radius * radius
     out = []
     for r in _spawns:
-        if r[2] == map_id and (r[3] - x0) ** 2 + (r[5] - z0) ** 2 <= r2 and r[0] not in SKIP_SPAWNS:
+        if r[2] == map_id and (r[3] - x0) ** 2 + (r[5] - z0) ** 2 <= r2 and r[0] not in SKIP_SPAWNS \
+                and in_season(r[1]):
             leg = bool(legend and r[35])
             c = _live.get((r[0], leg))
             if c is None:

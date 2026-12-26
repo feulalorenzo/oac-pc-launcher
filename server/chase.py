@@ -6,7 +6,9 @@
 The client has no rule for any of this (the original server decided): creature_proto col 6 says which
 monsters attack on their own (0) and which only answer (2). The distances and the speed are our estimates:
 AGGRO metres for a monster of the hero's level, one more or less for each level of difference; gray
-monsters (combat.GRAY_LEVELS) leave the hero alone. The server knows no walls: they run in a straight line.
+monsters (combat.GRAY_LEVELS) leave the hero alone, and nobody attacks first who stands in a cemetery (SAFE metres):
+some have monsters a few steps away, as the Fish Men of the one above Silence, and who had just come back to life died
+again at once. The server knows no walls: they run in a straight line.
 """
 import asyncio
 import math
@@ -26,6 +28,7 @@ TICK = 0.3
 STOP = 1.8             # m from the hero where the monster stops
 LEASH, BOSS_LEASH = 40.0, 60.0      # m from its place: there it gives up
 LANDING_S = 4.0        # peace after a loading
+SAFE = 20.0            # m around the point of a cemetery
 
 _walks = set()
 
@@ -84,6 +87,12 @@ def notices(cr, pos, level):
     return r > 0 and abs(cr.pos[1] - pos[1]) <= HEIGHT and flat(cr.pos, pos) <= r and not busy(cr)
 
 
+def in_cemetery(map_id, pos):
+    import teleport
+    g = teleport.nearest_graveyard(map_id, pos)
+    return g is not None and abs(g[2] - pos[1]) <= HEIGHT and flat(g[1:4], pos) <= SAFE
+
+
 async def watch(fight):
     """The monsters around the hero of this fight notice it."""
     import arena
@@ -98,6 +107,8 @@ async def watch(fight):
                     or arena.match_of(s) is not None or battlefield.battle_of(s) is not None:
                 continue
             pos, level = s.hero["pos"], s.hero.get("level", 1)
+            if in_cemetery(s.hero.get("map", 1), pos):
+                continue
             for cr in list(s.creatures.values()):
                 if cr.map == s.hero.get("map", 1) and notices(cr, pos, level):
                     log(f"GS {cr.guid:#x} (level {cr.level}) notices the hero at {flat(cr.pos, pos):.1f} m")

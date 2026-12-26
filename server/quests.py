@@ -75,6 +75,7 @@ DAILY, REPEATABLE = 2, 4
 NO_CHOICE = 0xffffffff
 OBJECT_TYPE, CREATURE_TYPE = 0x12, 0x40a
 DROP_CHANCE = 0.6           # chance that a source creature leaves a needed quest item (our guess: neither the wiki nor the client tables give one)
+HAND_IN_ZONE = 1000000      # ids of the zones that are not in the table
 ZONE_MARGIN = 15.0          # metres past the objective zone where monsters still count
 USE_RANGE = 8.0             # metres from a ground object to pick it up
 REACH_MARGIN = 4.0          # metres past a zone that has to be reached
@@ -217,6 +218,25 @@ def zone_block(zid):
     if not zid or z is None:
         return b"\x00"
     return b"\x01" + struct.pack("<II8f", z[0], z[1], *z[2:10])
+
+
+_HAND_IN = {}
+
+
+def hand_in_block(q):
+    """The place of the hand-in for the map and the arrow. The zone of some quests ("Lost Records") is where nobody
+    stands: then it is the place of the nearest character, on the same map, who closes the quest."""
+    if q not in _HAND_IN:
+        import world
+        z = ZONES.get(QUESTS[q][C_ZONE + 4])
+        if z is not None and z[0]:
+            who = {e for e, qs in FINISHERS.items() if q in qs}
+            at = [r for r in world.spawns(z[1]) if r[1] in who]
+            near = min(at, key=lambda r: (r[3] - z[2]) ** 2 + (r[5] - z[4]) ** 2, default=None)
+            if near is not None and not inside(z, z[1], near[3:6], 5.0):
+                z = [HAND_IN_ZONE + q, z[1], *near[3:6], 0.0, 8.0, 8.0, 8.0, 0.0]
+        _HAND_IN[q] = b"\x00" if z is None or not z[0] else b"\x01" + struct.pack("<II8f", z[0], z[1], *z[2:10])
+    return _HAND_IN[q]
 
 
 def zones(q, i=None):
@@ -462,6 +482,9 @@ class Quests:
             return None
         if q in questdata.CLOSED or not self.unlocked(q):
             return None
+        import world
+        if not all(world.in_season(e) for o in objectives(q) for e in o.creatures):
+            return None
         return self.hero.get("level", 1) >= QUESTS[q][C_MIN_LEVEL]
 
     def unlocked(self, q):
@@ -613,7 +636,7 @@ class Quests:
             d += struct.pack("<6I", k[o.i], 0, self.have(o), o.item, o.items, 0) + struct.pack("<4I", *cs)
             d += struct.pack("<III", 0, o.kills, o.name)
         d += struct.pack("<I", 0) + bytes(4 * 4)
-        return d + b"".join(zone_block(r[C_ZONE + i]) for i in range(5))
+        return d + b"".join(zone_block(r[C_ZONE + i]) for i in range(4)) + hand_in_block(q)
 
     def slot(self, q):
         slots = self.hero.setdefault("quest_slots", {})
