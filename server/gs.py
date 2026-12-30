@@ -442,16 +442,16 @@ def on_create(s, p):
         log("GS name already used")
         s.send(0x48, struct.pack("<I", 0x5004))
         return
-    c = characters.create(s.uid, name, kind=kind, sex=sex, race=race, looks=looks, **starter.place(race),
+    if not starter.allowed(kind, characters.of_account(s.uid)):
+        log("GS creation refused: a Flame Knight needs another character of level 70")
+        s.send(0x48, struct.pack("<I", 0x5012))
+        return
+    c = characters.create(s.uid, name, kind=kind, sex=sex, race=race, looks=looks, **starter.place(race, kind),
                           **starter.outfit(kind))
     log(f"GS created character {name!r} id={c['id']}")
     s.send(0x48, struct.pack("<I", CREATE_OK))
 
 
-@handler(0x43)  # PLAY: u64 id of the chosen character
-def on_char_login(s, p):
-    cid = Reader(p).u64() & 0xffffffff
-    c = next((c for c in characters.of_account(s.uid) if c["id"] == cid), None)
 @handler(0x49)  # Delete on the character list, after "are you sure": u64 id, name string
 def on_delete(s, p):
     """-> 0x4a (libGame 0x54dc34) u32 result, u32: with DELETE_OK the client asks for the list again. (0x5013 and some
@@ -475,6 +475,10 @@ def on_delete(s, p):
     s.send(0x4a, struct.pack("<II", DELETE_OK, 1))
 
 
+@handler(0x43)  # PLAY: u64 id of the chosen character
+def on_char_login(s, p):
+    cid = Reader(p).u64() & 0xffffffff
+    c = next((c for c in characters.of_account(s.uid) if c["id"] == cid), None)
     if c is None:
         log(f"GS character login: {cid} not found")
         s.send(0x44, struct.pack("<I", 0x4002))
@@ -1167,6 +1171,8 @@ def on_npc_script(s, p):
     cr = getattr(s, "creatures", {}).get(npc)
     if cr is None:
         return
+    if quests.of(s).on_answer(cr, teleport.answers(teleport.menu_of(cr.entry), n)):
+        return
     if kind == 1:
         teleport.on_menu_link(s, cr, n, page)
     else:
@@ -1194,8 +1200,6 @@ def on_revive_cemetery(s, p):
 
 @handler(0x513)
 def on_break_away(s, p):
-    if quests.of(s).on_answer(cr, teleport.answers(teleport.menu_of(cr.entry), n)):
-        return
     if getattr(s, "hero", None) is not None:
         teleport.break_away(s)
 
