@@ -22,10 +22,18 @@ Packets (the 1.3 ones + 0x15, from the item tip dlgGoodsDesc 0x3e3xxx and dlgSel
   C->S 0x328 (1.3 0x313)  u64 npc, u32 bag position, u64 item: sell the whole stack
   S->C 0x327 (1.3 0x312)  u32 result, u8
 Tapping the merchant sends C->S 0x138 like any NPC: the server answers with the list.
+
+Buyback Merchant ("The Merchant's Employee", creature_proto col 74 & 4): a tap sends C->S 0x325 like the shops. This
+client has no window for what was sold (1.3 had a tab, with packets of its own), only the goods list: the last KEPT
+items the hero sold, anywhere, are its goods. The price is the one the client writes there, the buying price of the
+item (about three times what it was sold for), never less than what the merchant gave.
 """
 import re
 import struct
+import time
 
+import characters
+import chat
 import crafting
 import currency
 import items
@@ -38,6 +46,9 @@ PROGRAM_ITEMS = {}
 for _r in tables.load("creature_machant_sell_program_item")[1]:
     PROGRAM_ITEMS.setdefault(_r[1], []).append(_r)
 PROTO = {r[0]: r for r in tables.load("creature_proto")[1]}
+BUYBACK = {e for e, r in PROTO.items() if r[74] & 4}
+BUYBACK_TITLE = 37144       # String_Creature "Buyback Merchant"
+KEPT = 12                   # sold items that can be bought back: as many as the 1.3 server, saved with the hero
 LIST, BUY_RESULT, SELL_RESULT = 0x32a, 0x329, 0x327
 OK, FAIL = 0x6000, 0x6001
 COPPER, RUNES, BARTER = 0, 5, 7       # mode of a tab
@@ -108,7 +119,27 @@ def mode(npc, entry):
 
 
 def is_merchant(entry):
-    return bool(tabs(entry))
+    return entry in BUYBACK or bool(tabs(entry))
+
+
+def sold(c):
+    """What the hero sold and can have back, the last one first."""
+    now = time.time()
+    c["sold"] = [it for it in c.get("sold", []) if it["entry"] in items.ITEMS and it.get("until", now + 1) > now][:KEPT]
+    return c["sold"]
+
+
+def back_price(it):
+    r = items.ITEMS[it["entry"]]
+    return max(r[items.C_BUY], r[items.C_SELL]) * it.get("count", 1)
+
+
+def buyback_packet(its):
+    d = struct.pack("<IIII", 1, BUYBACK_TITLE, len(its), COPPER)
+    for i, it in enumerate(its):
+        it = {**it, "id": VENDOR_ID + i, "slot": i}
+        d += struct.pack("<Q", items.guid(it)) + items.data(it)
+    return d
 
 
 def list_packet(entry):
@@ -126,16 +157,46 @@ class Merchant:
     def __init__(self, s):
         self.s = s
         self.entry = None       # merchant whose list is on screen
+        self.back = []          # what the Buyback Merchant shows
 
     def open(self, entry):
         self.entry = entry
+        if entry in BUYBACK:
+            self.back = list(sold(self.s.hero))
+            log(f"GS buyback merchant: {[items.name(it['entry']) for it in self.back]}")
+            if self.back:
+                self.s.send(LIST, buyback_packet(self.back))
+            else:
+                chat.system(self.s, "You have not sold anything yet.")
+            return
         log(f"GS merchant {entry}: programs {programs(entry)}, {sum(len(t) for _, t in tabs(entry))} goods")
         if entry == RUNE_SHOP:
             currency.send_runes(self.s)
         self.s.send(LIST, list_packet(entry))
 
+    def buy_back(self, pos, entry):
+        """An item goes back to the hero as it was: gems, stones, number of pieces."""
+        c = self.s.hero
+        it = next((x for x in self.back[pos:pos + 1] + self.back if x["entry"] == entry and any(x is y for y in sold(c))), None)
+        price = back_price(it) if it else 0
+        if it is None or loot.money(c) < price or not items.fits(c, [entry]):
+            log(f"GS buy back {items.name(entry)}: " + ("not here" if it is None else f"needs {price} copper and a free cell"))
+            self.s.send(BUY_RESULT, struct.pack("<I", FAIL))
+            return
+        c["sold"] = [x for x in sold(c) if x is not it]
+        characters.update(c["id"], sold=c["sold"])
+        items.receive(self.s, it)
+        loot.give_money(self.s, -price)
+        self.s.send(BUY_RESULT, struct.pack("<I", OK))
+        log(f"GS bought back {items.name(entry)} x{it.get('count', 1)} for {price} copper")
+        self.back = list(c["sold"])
+        self.s.send(LIST, buyback_packet(self.back))
+
     def on_buy(self, npc, pos, entry, n):
         cr = getattr(self.s, "creatures", {}).get(npc)
+        if cr.entry in BUYBACK if cr is not None else self.entry in BUYBACK:
+            self.buy_back(pos, entry)
+            return
         shop = self.entry if self.entry == RUNE_SHOP or cr is None else cr.entry
         found = [(i, r, k) for _, t, k in (priced_tabs(shop) if shop else []) for i, r in enumerate(t) if r[2] == entry]
         r, kind = next(((r, k) for i, r, k in found if i == pos), found[0][1:] if found else (None, None))
@@ -182,8 +243,11 @@ class Merchant:
             return
         n = it.get("count", 1)
         price = items.ITEMS[it["entry"]][items.C_SELL] * n
+        kept = {k: v for k, v in it.items() if k not in ("id", "slot")}      # as it was: take() empties it
         items.take(self.s, it)
         loot.give_money(self.s, price)
+        c["sold"] = [kept, *sold(c)][:KEPT]
+        characters.update(c["id"], sold=c["sold"])
         self.s.send(SELL_RESULT, struct.pack("<IB", OK, 0))
         items.refresh(self.s)
         log(f"GS sold {items.name(it['entry'])} x{n} for {price} copper")
