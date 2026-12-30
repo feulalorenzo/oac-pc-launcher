@@ -53,15 +53,29 @@ TICK = 1.0
 MOVE = 0x96
 TEST_WANT = int(os.environ.get("OAC_TEST_WILD", "0"))   # tests: this mount, at the point nearest the hero
 
-MAP_NAMES = {}
-for _r in tables.load("map_info")[1]:
-    MAP_NAMES[_r[0]] = next((x for x in _r[1:] if isinstance(x, str) and x), "")
+# The names the player reads on the map and on entering a place (String_Zones), not those of map_info ("under world",
+# "DraronBorn World"): col 2 the zone around this one, 3 map, 4 and 6 / 8 and 10 the corners
+_ZONE_NAMES = {r[0]: " ".join(r[-1].rstrip("\x00").split()) for r in tables.load("String_Zones_en")[1]}
+_ZONES = {r[0]: r for r in tables.load("zones")[1] if _ZONE_NAMES.get(r[0], "zone") not in ("", "zone")}
+
+
+def place_name(map_id, x, z):
+    """"Mushroom Marsh, Under Realm": the smallest place with a name around this point, and its region."""
+    around = [r for r in _ZONES.values() if r[3] == map_id and r[4] <= x <= r[8] and r[6] <= z <= r[10]]
+    if not around:
+        return "a faraway land"
+    zone = region = min(around, key=lambda r: (r[8] - r[4]) * (r[10] - r[6]))
+    while region[2] in _ZONES and region[2] != region[0]:
+        region = _ZONES[region[2]]
+    return ", ".join(dict.fromkeys((_ZONE_NAMES[zone[0]], _ZONE_NAMES[region[0]])))
+
 
 SPAWNS = {}
 for _r in world._spawns:
     if _r[1] in mounts.PROTO_SPELL and (_r[26] or _r[28]) and mounts.PROTO_SPELL[_r[1]] in mounts.BOND_ITEM:
         SPAWNS.setdefault(_r[2], []).append(_r)
 world.SKIP_SPAWNS |= {r[0] for rows in SPAWNS.values() for r in rows}
+SPAWNS.pop(35, None)        # "Sky-Summit": no portal, route or teleport of the game leads there
 
 
 def move_packet(guid, dest, speed=WALK_SPEED):
@@ -209,7 +223,7 @@ def spawn(map_id, want=0, near=None):
             _, row, entry, rare = best
     w = ACTIVE[map_id] = Wild(row, entry)
     q = quality(entry)
-    where = MAP_NAMES.get(map_id) or "the world"
+    where = place_name(map_id, row[3], row[5])
     log(f"wild mounts: {name(entry)} on {where} ({map_id}), quality {q}{', rare' if rare else ''}, "
         f"point {row[0]} {tuple(round(x) for x in row[3:6])}")
     if rare:
