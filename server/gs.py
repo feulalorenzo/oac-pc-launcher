@@ -1171,6 +1171,8 @@ def on_revive_cemetery(s, p):
 
 @handler(0x513)
 def on_break_away(s, p):
+    if quests.of(s).on_answer(cr, teleport.answers(teleport.menu_of(cr.entry), n)):
+        return
     if getattr(s, "hero", None) is not None:
         teleport.break_away(s)
 

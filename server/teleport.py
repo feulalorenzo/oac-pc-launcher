@@ -266,6 +266,15 @@ def option_text(menu, link=None, script=None):
     return ""
 
 
+_IF_QUEST = re.compile("\x12has_quest=(\\d+)\x13(.*?)\x12/has_quest\x13", re.S)
+
+
+def answers(menu, n):
+    """The quests the option n of a dialog is for (the client shows it only while they are in the log)."""
+    return [int(q) for q, part in _IF_QUEST.findall(menu_text(menu)) for m in _OPTION.finditer(part)
+            if str(n) in (m.group(1).split(",")[0], dict(x.split("=", 1) for x in m.group(1).split(",")[1:] if "=" in x).get("script"))]
+
+
 def nearest(rows, map_id, pos):
     rows = [r for r in rows if r[2] == map_id]
     return min(rows, key=lambda r: (r[3] - pos[0]) ** 2 + (r[5] - pos[2]) ** 2) if rows else None

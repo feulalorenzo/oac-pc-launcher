@@ -170,8 +170,9 @@ def on_kill(who, cr, test=False):
         its.append((pet, 1))
     items_ = [{"entry": e, "count": n} for e, n in its]
     d = DB.get(getattr(cr, "entry", None))
+    luck = {}
     for x in who:
-        for e, n in quests.of(x).extra_loot(cr):         # each one finds the quest items it needs
+        for e, n in quests.of(x).extra_loot(cr, luck):         # each one finds the quest items it needs
             items_.append({"entry": e, "count": n, "for": x.hero["id"]})
         for e in (d["given"] if d else []):
             if e in ITEMS and items.give(x, e, 1):        # "Given on kill": straight into the bag
@@ -401,7 +402,9 @@ class Loot:
                 collected(self.s, it)
                 for x in viewers(lt):
                     x.send(0x302, struct.pack("<QIQ", corpse, i, self.s.hero_guid))
-                if "for" not in it:
+                if "for" in it:
+                    self.share(lt, it["entry"])
+                else:
                     tell(lt, struct.pack("<IQIII", 0, self.s.hero_guid, it["entry"], 0, it["count"]), self.s)
         if any(it and it.get("leader") for it in lt["items"]) and idx != ALL:
             return                        # the window stays as it is under the leader's list
@@ -409,6 +412,15 @@ class Loot:
         if not lt["money"] and not any(lt["items"]):
             for x in viewers(lt):
                 of(x).corpses.pop(corpse, None)
+
+    def share(self, lt, entry):
+        """A quest item has been taken from the corpse: the others of the group who need it get theirs with it."""
+        for i, it in enumerate(lt["items"]):
+            x = next((x for x in viewers(lt) if it and it["entry"] == entry and x.hero["id"] == it.get("for")), None)
+            if x is not None and x is not self.s and items.give(x, entry, it["count"]):
+                lt["items"][i] = None
+                collected(x, it)
+                x.send(0x302, struct.pack("<QIQ", lt["corpse"], i, x.hero_guid))
 
     def ask_leader(self, lt, i, it, tapped):
         """Leader allotment: S->C 0x306 opens the list of who can get the item."""

@@ -839,8 +839,8 @@ class Quests:
                     out.setdefault(o.item, (q, o))
         return out
 
-    def extra_loot(self, cr):
-        """Quest items the killed monster leaves: if it is one of the item's sources, or (no source
+    def extra_loot(self, cr, luck=None):
+        """Quest items the killed monster leaves (luck: the draws of this monster, the same for the whole group): if it is one of the item's sources, or (no source
         known) if its place is in the objective's zone. Never items that come from ground objects."""
         out = []
         for e, (q, o) in self.wanted().items():
@@ -849,7 +849,7 @@ class Quests:
             src, ok = drop_sources(o), place_drop(e, cr)
             if ok is None:
                 ok = cr.entry in src if src else o.item not in questdata.ITEM_FROM and in_zone(q, cr.map, cr.home)
-            if ok and (random.random() < DROP_CHANCE or getattr(cr, "temp", False)):
+            if ok and ((luck if luck is not None else {}).setdefault(e, random.random()) < DROP_CHANCE or getattr(cr, "temp", False)):
                 out.append((e, 1))
         starts = [e for e in questdata.START_DROPS.get(cr.entry, ()) if self.available(START_ITEMS[e]) and not self.owned(e)]
         if starts:
@@ -906,6 +906,11 @@ class Quests:
             or any(self.complete(q) for q in OBJECT_FINISHERS.get(ob.proto, []))
             or any(self.available(q) for q in OBJECT_STARTERS.get(ob.proto, [])))
 
+    def helpers(self, ob):
+        """The quests of the group members near a ground object: what one of them gathers counts for all."""
+        import group
+        return [of(x) for x in group.sharing(self.s, ob) if x is not self.s]
+
     def use_object(self, guid):
         """Tap on a ground object a quest needs: gives the quest item, the object goes away for a while."""
         import objects
@@ -931,6 +936,13 @@ class Quests:
         players.gone_object(self.s, o)                      # back after o.respawn seconds
         log(f"GS picked up object {o.id} (proto {o.proto}) -> {items.name(item)} for quest {q}")
         self.update_items()
+        for x in self.helpers(o):
+            for q, item in x.object_needs(o.proto)[:1]:
+                if items.give(x.s, item, 1):
+                    log(f"GS   also to {x.hero['name']}: {items.name(item)} for quest {q}")
+                    x.update_items()
+                else:
+                    say(x.s, "Your bag is full.")
         return True
 
     # --- the other objectives --------------------------------------------------------------------
@@ -1036,6 +1048,21 @@ class Quests:
                     self.update_items()
                 else:
                     say(self.s, "Your bag is full.")
+
+    def on_answer(self, cr, asked):
+        """An option of a dialog that is there only for the quests `asked` ("Mendels' Fruits. Here you are."): what the
+        quest wants done with this character is done. True if it was one of those."""
+        done = False
+        for q, o in self.to_do("event", "cast"):
+            t = targets(q, o)
+            if q not in asked or cr.entry not in t.talk | t.marks:
+                continue
+            if self.missing(q, o):
+                say(self.s, f"You need: {items.name(self.missing(q, o).item)}.")
+                continue
+            many = sum(1 for e in t.talk | t.marks for _ in _places(e)) >= o.kills
+            done = self.credit(q, o, key=cr.id if many else None) or done
+        return done
 
     def challenge(self, cr):
         """A friendly character the quest wants beaten: it fights as a hostile copy, and comes back afterwards."""
@@ -1182,6 +1209,11 @@ class Quests:
             ob.use()
             import players
             players.gone_object(self.s, ob)
+            for x in self.helpers(ob):
+                for q2, o2 in x.to_do("object"):
+                    if o2.object == ob.proto and not x.missing(q2, o2):
+                        x.credit(q2, o2)
+                        break
             return self.credit(q, o)
         return False
 
