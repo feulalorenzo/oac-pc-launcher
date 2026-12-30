@@ -193,6 +193,7 @@ template <class Touch> static void scroll_end(LoadedModule& game, Touch touch) {
 template <class Touch> static void scroll_update(LoadedModule& game, bool mouse_down, Touch touch) {
     static const float kNotch = 80, kStep = 40;              // points for a notch, and at most in a frame
     static const int kPage = 13, kPageStep = 24;             // frames of the finger that turns a page, and points for each
+    static const int kPageShake = 12;   // outside of the bag the game (0x517598) only follows a finger that also goes up or down
     Scroll& s = g_scroll;
     u64 base = (u64)game.base;
     if (g_zoom && !mouse_down && (s.list || s.down || s.wait || ((keys_window_open() || zoom_window_open(base)) && !zoom_map(base)))) {
@@ -206,7 +207,7 @@ template <class Touch> static void scroll_update(LoadedModule& game, bool mouse_
     if (mouse_down) { if (s.list || s.down) scroll_end(game, touch); s = {}; return; }
     if (s.wait) { s.wait--; return; }
     if (s.page) {                                            // a page is being turned
-        if (s.still++ < (s.tap ? 2 : kPage)) { if (!s.tap) touch("nativeTouchMoved", s.x += s.page * kPageStep, s.y); return; }
+        if (s.still++ < (s.tap ? 2 : kPage)) { if (!s.tap) touch("nativeTouchMoved", s.x += s.page * kPageStep, s.y + (s.still & 1) * kPageShake); return; }
         touch("nativeTouchReleased", s.x, s.y);
         s.down = false; s.page = 0; s.still = 0; s.wait = 8;
         return;

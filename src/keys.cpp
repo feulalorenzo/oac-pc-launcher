@@ -164,6 +164,7 @@ WheelHow keys_wheel_at(int& x, int& y, bool up) {
     bool side = x > 290 && x < 912;
     if (menu_tab() >= 0 && x >= 912) return WHEEL_NONE;                                      // beside the menu: the world
     if (vis(0x358) && !vis(0x378)) { x = up ? 320 : 524; y = 674; return WHEEL_TAP; }       // the shop: its two arrows
+    if (vis(0x360) && x >= 440 && x < 850) { x = up ? 446 : 712; y = 375; return WHEEL_PAGE; }        // the bag beside a merchant's Sell
     if (menu_tab() == 0 && vis(0x2b0) && side) { x = up ? 370 : 668; y = 294; return WHEEL_PAGE; }   // the bag: between its cells
     // In the options a finger on a slider moves it (camera sensitivity, volume): it comes down lower, where there are none.
     if (vis(0x408) && side) y = up ? 440 : 640;
