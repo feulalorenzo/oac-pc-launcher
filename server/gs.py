@@ -38,6 +38,7 @@ import quests
 import items
 import itemfx
 import league
+import life
 import tournament
 import loot
 import equipment
@@ -567,6 +568,7 @@ def on_load_map_finish(s, p):
         daily.on_enter(s)
         achievements.on_enter(s)
     wildmounts.start(s)
+    life.start()
     dungeon.on_loaded(s)
     if mail.mailbox(c["id"]):    # the head mail icon: lit while a letter is unread
         asyncio.get_running_loop().call_later(7, lambda: mail.of(s).send_list(8))

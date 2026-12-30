@@ -72,7 +72,7 @@ class Creature:
         self.group = row[34] if len(row) > 34 and row[34] else self.id
         self.pos = (row[3], row[4], row[5])
         self.home = self.pos           # spawn point: it goes back there when it stops chasing
-        self.facing = row[6]
+        self.facing = self.home_facing = row[6]
         p = _proto.get(self.entry)
         self.level = p[4] if p else 1
         self.max_hp = (p[7] + p[8]) // 2 if p and p[8] else 50
@@ -99,6 +99,7 @@ class Creature:
             self.max_hp = max(1, int(self.max_hp * SOLO_BOSS_HP))
             self.dmg = (max(1, int(self.dmg[0] * SOLO_BOSS_DMG)), max(1, int(self.dmg[1] * SOLO_BOSS_DMG)))
             self.hp = self.max_hp
+        self.foe, self.tapped = None, None      # the Combat of the hero it is after; of the last one that hit it
         self.temp = False          # helper summoned by a boss (bosses.py): does not respawn
         self.dead = False
         self.friendly = bool(p and p[6] == FRIENDLY)

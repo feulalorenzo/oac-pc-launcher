@@ -160,8 +160,9 @@ async def step(fight, cr):
 
 def go_home(cr):
     """The fight is over and the monster is alive: back to its place, with all its life."""
-    if cr.dead or cr.returning or getattr(cr, "wild", False):
-        return
+    import life
+    if cr.dead or cr.returning or getattr(cr, "wild", False) or life.held(cr):
+        return                          # held: a character of the town goes on with it
     cr.returning = True
     t = asyncio.ensure_future(_home(cr))
     _walks.add(t)
@@ -185,4 +186,4 @@ async def _home(cr):
             cr.hp = cr.max_hp
             send(cr, players.STATUS, combat.status(cr))
     finally:
-        cr.returning = False
+        cr.returning, cr.tapped = False, None

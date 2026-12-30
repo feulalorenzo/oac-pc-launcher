@@ -669,6 +669,7 @@ class Combat:
             self.dummy_hit(cr, dmg)
         dmg = min(dmg, cr.hp)
         cr.hp -= dmg
+        cr.tapped = self
         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
         if not dot:
             self.power.on_hit_dealt()
@@ -750,7 +751,7 @@ class Combat:
             if cr.dummy:
                 cr.max_hp = cr.full_hp
             cr.hp, cr.dead = cr.max_hp, False
-            cr.pos = cr.home
+            cr.pos, cr.tapped = cr.home, None
             if not lostbosses.waiting(cr.id, cr.legend, cr.map):
                 players.appear(cr)
             log(f"GS creature {cr.guid:#x} is back")
