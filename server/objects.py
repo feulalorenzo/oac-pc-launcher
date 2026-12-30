@@ -56,6 +56,7 @@ def festival_on(fid, today=None, light=False):
 
 
 SHOWN = set()       # protos shown all year: the circles of light on the portals, but the ways into a festival (teleport.py)
+SHUT = set()        # spawns of the doors that are shut, and solid, until some bosses are dead (gates.py)
 HIDDEN = {621}      # protos never shown: the light of a portal of the Ziggurat that stays shut (teleport.py)
 
 
@@ -70,7 +71,7 @@ class StaticObject:
         if self.kind in (*TOUCHED, 105) and not self.datum:      # 105: the summoning stones (summons.py)
             self.datum = p[12]
         self.state = 0
-        self.solid = False
+        self.solid = self.id in SHUT
         self.hidden = False        # the bridges and the flag of the battlefield
         self.used_until = 0.0      # picked up: back after a while
         self.respawn = max(p[16], 30)   # proto col 16: seconds before it comes back (at least 30)

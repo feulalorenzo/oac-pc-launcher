@@ -5,7 +5,8 @@ over). Who has no team has its own.
 The map of a hero or creature inside a dungeon is a Place: the number of the map, and the run. Two Places are equal
 only if both are; next to a plain number only the map counts. So whatever asks "same map?" sees teams apart.
 
-Ours: who leaves the team inside a dungeon is taken out of it; a run nobody is in any more ends after KEEP_S.
+Who is killed in a run stays dead until it ends. Ours: who leaves the team inside a dungeon is taken out of it; a run nobody
+is in any more ends after KEEP_S, and one whose bosses are all dead when somebody comes in again from outside.
 """
 import itertools
 import time
@@ -58,6 +59,16 @@ def inside(run):
             if getattr(s, "hero", None) is not None and run_of(s.hero.get("map", 1)) == run]
 
 
+def done(run, map_id, legend):
+    """Are all the bosses of this dungeon dead in this run?"""
+    import bosses
+    import world
+    names = dungeon.bosses_of(map_id, legend)
+    dead = {bosses.name(cr) for (_, leg, r), cr in world._live.items()
+            if r == run and cr.map == map_id and cr.dead and leg == bool(legend and cr.has_legend)}
+    return bool(names) and all(x in dead for x in names)
+
+
 def place(s, map_id):
     """The map as the hero of `s` enters it, with its run if it is a dungeon."""
     import group
@@ -72,6 +83,10 @@ def place(s, map_id):
             if g.run not in RUNS:
                 g.run = new()
             run = g.run
+        if done(run, map_id, dungeon.is_legend(s.hero, map_id)) and not inside(run):
+            run = OWN[s.hero["id"]] = new()
+            if g is not None:
+                g.run = run
     RUNS[run] = time.monotonic()
     log(f"GS dungeon {map_id}: {s.hero['name']} is in run {run}")
     return Place(map_id, run)

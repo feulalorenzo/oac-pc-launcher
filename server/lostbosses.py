@@ -111,5 +111,7 @@ def on_gone(cr):
     line, only_legend = LINES[i]
     if only_legend and not legend:
         return None
+    if getattr(cr.map, "run", 0) and cr.id == line[-1]:
+        return None                 # in a dungeon of one's own nobody comes back
     k = _turn[i, legend, getattr(cr.map, "run", 0)] = (line.index(cr.id) + 1) % len(line)
     return world.get(line[k], legend, cr.map)

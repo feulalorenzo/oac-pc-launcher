@@ -32,7 +32,9 @@ import classfx
 import defence
 import duel
 import equipment
+import gates
 import gearfx
+import instances
 import lostbosses
 import power
 import procs
@@ -144,18 +146,58 @@ def death_cost(level):
 
 REGEN_S, REGEN_PCT, PEACE_S = 3.0, 0.05, 6.0   # out of combat for PEACE_S: +5% life every 3 s
 PACK_RANGE = 10.0                                 # mates of a pack this near fight together (our guess)
+PACK_STEP, PACK_HEIGHT = 6.0, 4.0                 # dungeon_packs
+ANIMAL = 9                                        # creature_proto col 1: rabbits, frogs, snakes
 REACH = MELEE_RANGE                               # a monster hits from here, otherwise it comes nearer (chase.py)
 CLOSER = 0.5                                      # and between two hits as well, down to chase.STOP and this
 UNIT_DIED = 0x507
 UNIT_REVIVE = 0x92   # S->C u64 unit -> unit vfunc +0x298 (next to status +0x2c0): guess for 1.3 0x105
 
 
+_packs = {}
+
+
+def dungeon_packs(map_id):
+    """Spawn id -> number of its pack, on the map of a dungeon ({} elsewhere). In the dungeons monsters stand in groups, and
+    many have theirs written in the table (creature_spawns col 34: the leader). Of the others, who stands within PACK_STEP
+    of another, step by step, is of the same (our estimate). A boss has only the companions of the table."""
+    import dungeon
+    if map_id not in dungeon.DUNGEON_MAPS:
+        return {}
+    map_id = int(map_id)
+    if map_id not in _packs:
+        rows = [r for r in world.spawns(map_id) if world.hostile(r[1]) and world._proto[r[1]][1] != ANIMAL]
+        written = {r[34] for r in rows if r[34]}
+
+        def linked(a, b):
+            if {a[34], b[34]} != {0} or a[0] in written or b[0] in written:
+                return (a[34] or a[0]) == (b[34] or b[0])
+            return max(world._proto[a[1]][3], world._proto[b[1]][3]) < world.BOSS_RANK \
+                and (a[3] - b[3]) ** 2 + (a[5] - b[5]) ** 2 <= PACK_STEP ** 2 and abs(a[4] - b[4]) <= PACK_HEIGHT
+        left, out = list(rows), {}
+        while left:
+            todo = [left.pop()]
+            n = todo[0][0]
+            while todo:
+                r = todo.pop()
+                out[r[0]] = n
+                near = [q for q in left if linked(r, q)]
+                left = [q for q in left if q not in near]
+                todo += near
+        _packs[map_id] = out
+    return _packs[map_id]
+
+
 def pack_mates(creatures, cr):
-    """The living monsters of cr's pack (world.Creature.group) near it. Bosses are left out: they start
+    """The living monsters of cr's pack near it: in a dungeon dungeon_packs, elsewhere world.Creature.group. Bosses are left out: they start
     their own fight only when somebody hits them."""
     import bosses
-    return [o for o in creatures if o is not cr and o.group == cr.group and o.map == cr.map
-            and not (o.dead or o.friendly or o.hp <= 0 or bosses.is_boss(o))
+    near = [o for o in creatures if o is not cr and o.map == cr.map
+            and not (o.dead or o.friendly or o.hp <= 0 or bosses.is_boss(o))]
+    pack = dungeon_packs(cr.map)
+    if pack:
+        return [o for o in near if o.id in pack and pack[o.id] == pack.get(cr.id)]
+    return [o for o in near if o.group == cr.group
             and (o.pos[0] - cr.pos[0]) ** 2 + (o.pos[2] - cr.pos[2]) ** 2 <= PACK_RANGE ** 2]
 
 
@@ -672,6 +714,7 @@ class Combat:
                 tournament.on_boss_killed(x, cr)
                 daily.on_boss_killed(x, cr)
                 exhaustion.on_boss_killed(x, cr)
+        gates.on_kill(cr)
         stay = loot.on_kill(team, cr, LOOT_TEST)
         asyncio.ensure_future(self.corpse(cr, stay or CORPSE_S))
         for x in team:
@@ -688,7 +731,8 @@ class Combat:
         self.give_xp(round(xp * part))
 
     async def corpse(self, cr, stay=CORPSE_S):
-        """The corpse stays for `stay` seconds, then disappears; then the monster comes back (world.respawn_s)."""
+        """The corpse stays for `stay` seconds, then disappears; then the monster comes back (world.respawn_s), but not in
+        a dungeon: who is dead there stays dead until its run ends (instances.py)."""
         try:
             await asyncio.sleep(stay)
             import players
@@ -698,6 +742,8 @@ class Combat:
             after = lostbosses.on_gone(cr)      # bosses that come one at a time
             if after is not None and not after.dead:
                 players.appear(after)
+            if instances.run_of(cr.map) and not cr.friendly:
+                return
             await worldboss.wait(cr, world.respawn_s(cr, RESPAWN_S))
             if cr.dummy:
                 cr.max_hp = cr.full_hp
