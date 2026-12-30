@@ -32,6 +32,7 @@ Packets (4.2.5):
 """
 import asyncio
 import os
+import random
 import struct
 
 import castfx
@@ -61,6 +62,9 @@ def _effects(spell):
     return [EFFECTS[e] for e in (r[33:38] if r else []) if e in EFFECTS]
 
 
+STABILITY = {}          # spell -> % of the blows that do not throw the rider off ("drop resist PCT")
+
+
 def _mounts():
     """spell -> (mountprototype, % speed)"""
     out = {}
@@ -72,6 +76,7 @@ def _mounts():
         for e in _effects(sid):
             if str(e[22]).startswith("MOUNT: <base"):
                 proto = e[11]
+                STABILITY[sid] = e[9]
             elif str(e[22]).startswith("MOUNT: Speedup"):
                 speed = e[9]
         if proto:
@@ -223,7 +228,7 @@ class Mounts:
             log(f"GS mount {spell} not known")
         elif arena.match_of(self.s) is not None:
             log("GS mount: not in an arena")
-        else:
+        elif not self.refused():
             self.start_cast(spell)
         return True
 
@@ -234,8 +239,27 @@ class Mounts:
             return True
         if self.casting or arena.match_of(self.s) is not None and spell not in ARENA_MOUNTS:
             return False
+        if self.refused():
+            return False
         self.start_cast(spell)
         return True
+
+    def refused(self):
+        """No mount in the middle of a fight: the client says so."""
+        import gs
+        import teleport
+        if not gs.fight(self.s).fighting:
+            return False
+        log("GS mount: not during a fight")
+        teleport.in_combat(self.s)
+        return True
+
+    def on_hit(self):
+        """The hero was hit: the summoning stops, and the mount may throw it off ("the chance of falling from your mount is
+        determined by the Stability of the mount", String_Menu 8242: a stability of 30 holds 30 blows out of 100)."""
+        self.cancel_cast("the hero was hit")
+        if self.mounted and random.random() * 100 >= STABILITY.get(self.mounted, 0):
+            self.dismount("thrown off by a blow")
 
     def start_cast(self, spell):
         """The summoning: cast bar and gesture (0x24a), then the mount. Moving cancels it."""
@@ -255,7 +279,8 @@ class Mounts:
         await asyncio.sleep(secs)
         self.casting = None
         fight = getattr(self.s, "combat", None)
-        if fight is not None and fight.dead:
+        if fight is not None and (fight.dead or fight.fighting):
+            castfx.stop(self.s, self.s.hero_guid, spell)
             return
         spell_go(self.s, spell)
         self.mount(spell)

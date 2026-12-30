@@ -204,6 +204,7 @@ class Combat:
         self.cooldowns = spells.Cooldowns(s)
         self.casting = None      # (task, spell, where the hero was) of a spell with a casting time
         self.cast_at = 0.0       # when that began
+        self.rival_hit = -1e9    # when a blow between this hero and another player last fell
         self.power = power.Power(s, lambda: bool(self.aggro) or (self.task is not None and not self.task.done()))
 
     def close(self):
@@ -285,6 +286,17 @@ class Combat:
         except asyncio.CancelledError:
             return
 
+    @property
+    def fighting(self):
+        """Is the hero in combat? While a monster is after it, in a duel, and PEACE_S after a blow between players."""
+        d = duel.of(self.s)
+        return bool(self.aggro) or d is not None and d.accepted or time.monotonic() - self.rival_hit < PEACE_S
+
+    def shaken(self):
+        """A blow reached the hero: it may fall from its mount (mounts.py)."""
+        if getattr(self.s, "mounts", None):
+            self.s.mounts.on_hit()
+
     def provoke(self, cr, pack=True):
         """cr runs to the hero and fights until one of them dies (or the hero gets away), and its pack with it."""
         if isinstance(cr, pvp.Rival):
@@ -300,6 +312,8 @@ class Combat:
         cr.foe = self
         cr.hunters = getattr(cr, "hunters", set()) - {self}
         self.aggro[cr.guid] = asyncio.ensure_future(self.monster_loop(cr))
+        if getattr(self.s, "mounts", None):
+            self.s.mounts.cancel_cast("a fight began")
         if pack:
             for mate in pack_mates(list(getattr(self.s, "creatures", {}).values()), cr):
                 self.provoke(mate, pack=False)
@@ -395,6 +409,8 @@ class Combat:
         self.s.send(0x13e, melee_hit(cr.guid, self.hero_guid(), dmg, crit, HIT_BLOCK if blocked else None), quiet=True)
         self.power.on_hit_taken()
         self.set_hp(self.hp - dmg)
+        if dmg:
+            self.shaken()
         shown = f"{dmg}, blocked up to {blocked}" if blocked else dmg
         log(f"GS {cr.guid:#x} hits the hero: {shown} (life {self.hp}/{self.max_hp})")
         if self.dead:

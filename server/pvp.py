@@ -153,12 +153,14 @@ def hit(attacker, rival, dmg, crit, magic, blocked=0, dot=False):
     beaten = duel.opponent(v.s) is attacker.s and dmg >= v.hp
     if beaten:                          # a duel ends before anybody dies
         dmg = v.hp - 1
-    v.last_hit = attacker.last_hit = time.monotonic()
+    v.last_hit = attacker.last_hit = v.rival_hit = attacker.rival_hit = time.monotonic()
     attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, dmg, crit,
                                                      combat.HIT_BLOCK if blocked else None), quiet=True)
     attacker.power.on_hit_dealt()
     v.power.on_hit_taken()
     v.set_hp(v.hp - dmg)
+    if dmg:
+        v.shaken()
     log(f"GS {attacker.hero['name']} hits {v.hero['name']}: {dmg} (life {v.hp}/{v.max_hp})")
     if m is not None:
         m.count(attacker.s, damage=dmg)

@@ -105,12 +105,16 @@ NOT_READY, NOT_HERE, IN_COMBAT = 0x200b, 0x201e, 0x20c9     # "Spell is not read
 ALERT = 4                                                   # area.", "You can't do this while in combat."; the colour
 
 
+def in_combat(s):
+    """The line "You can't do this while in combat." on the screen."""
+    s.send(0x834, struct.pack("<III", IN_COMBAT, ALERT, 4000), relay=False)
+
+
 def break_away(s):
     """Options > Help > "Break Away" (C->S 0x513, empty): who is stuck goes to the nearest cemetery. The client checks
     nothing and expects no answer: a refusal is a line on the screen, over the menu (0x834, texts of the client)."""
     import arena
     import combat
-    import duel
     import gs
     c, f = s.hero, gs.fight(s)
     if arena.match_of(s) is not None:
@@ -121,8 +125,8 @@ def break_away(s):
     if f.dead:                  # as "Revive from cemetery", for who has no window to tap (our choice)
         gs.on_revive_cemetery(s, b"")
         return
-    if f.aggro or time.monotonic() - f.last_hit < combat.PEACE_S or duel.of(s) is not None and duel.of(s).accepted:
-        s.send(0x834, struct.pack("<III", IN_COMBAT, ALERT, 4000), relay=False)
+    if f.fighting or time.monotonic() - f.last_hit < combat.PEACE_S:
+        in_combat(s)
         return
     left = c.get("break_away", 0) + BREAK_AWAY_S - time.time()
     if 0 < left <= BREAK_AWAY_S:
