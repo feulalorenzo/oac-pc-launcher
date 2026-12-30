@@ -116,7 +116,6 @@ class Trade:
         for s, diff in ((a, mb - ma), (b, ma - mb)):
             if diff:
                 loot.give_money(s, diff)
-            items.refresh(s)
         log(f"trade: {a.hero['name']} gives {[items.name(i['entry']) for i in ga]} + {ma}, "
             f"{b.hero['name']} gives {[items.name(i['entry']) for i in gb]} + {mb}")
         self.end(DONE)

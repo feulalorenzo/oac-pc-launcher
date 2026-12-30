@@ -11,6 +11,7 @@ import struct
 import time
 
 import characters
+import skills
 import tables
 from common import log
 
@@ -199,12 +200,7 @@ def send_count(s, it):
     """New stack size: S->C 0x9e value update on the item guid (0x55b014 -> item vfunc +0x28),
     item field 3 = count."""
     s.send(0x9e, struct.pack("<QII", guid(it), 4, 1 << 3) + struct.pack("<I", it.get("count", 1)))
-
-
-def refresh(s):
-    """S->C 0x32c u8, u8 1 (0x55b614): the Bag window redraws (0x408b68) and the shop's Sell grid
-    follows (event 0x18). Needed after items leave the bag (sell, sort)."""
-    s.send(0x32c, bytes([1, 1]))
+    skills.show_count(s, it["entry"])
 
 
 def remove_item(s, it):
@@ -347,7 +343,7 @@ def sort_bag(s):
     with S->C 0x312 (the client swaps it with the item already there)."""
     n = sum(sort_cells(s, list(bag_range(s.hero, k))) for k in range(len(BAGS)))
     save(s.hero)
-    refresh(s)
+    s.send(0x32c, bytes([1, 1]))     # (0x55b614) the windows redraw; whatever the bytes the client says "Auto Sort complete": for nothing else
     log(f"GS bag sorted: {n} items")
 
 

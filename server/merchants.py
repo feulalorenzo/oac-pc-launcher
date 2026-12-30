@@ -249,7 +249,6 @@ class Merchant:
         c["sold"] = [kept, *sold(c)][:KEPT]
         characters.update(c["id"], sold=c["sold"])
         self.s.send(SELL_RESULT, struct.pack("<IB", OK, 0))
-        items.refresh(self.s)
         log(f"GS sold {items.name(it['entry'])} x{n} for {price} copper")
 
 

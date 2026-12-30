@@ -245,7 +245,6 @@ def on_sell(s, p):
     d["next_id"] += 1
     d["auctions"].append(a)
     save()
-    items.refresh(s)
     log(f"auction {a['id']}: {c['name']} sells {goods(a)} from {bid}, fixed {buyout}, {seconds // 3600} h")
     answer(s, 0x80d, DONE)
 

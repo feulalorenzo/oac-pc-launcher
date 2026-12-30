@@ -215,6 +215,15 @@ def shortcuts(c):
     return out
 
 
+def show_count(s, entry):
+    """The bar on the right writes how many of an item are left only when it is told one of its buttons again: S->C 0x243
+    (libGame 0x5583b4) u32 button, u32 what, u8 1 = an item, u16."""
+    for i, (what, item, extra) in enumerate(shortcuts(s.hero)):
+        if item and what == entry:
+            s.send(0x243, struct.pack("<IIBH", 6 + i, what, item, extra))
+            return
+
+
 def set_shortcut(c, i, what, item, extra):
     saved = dict(c.get("shortcuts") or {})
     if what and (item or what in SPELLS):
