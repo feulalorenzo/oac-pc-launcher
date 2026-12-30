@@ -89,6 +89,10 @@ NOTHING = {r[0] for r in tables.load("creature_proto")[1]
            and not (DB.get(r[0]) and (DB[r[0]]["coins"] or DB[r[0]]["drops"]))}
 
 
+def one_of(own):
+    return [(random.choices(own, [QUALITY_CHANCE.get(ITEMS[e][5], 0.001) for e in own])[0], 1)]
+
+
 def db_roll(d, level, entry=None):
     money = random.randint(*d["coins"]) if d["coins"] else 0
     out = []
@@ -105,8 +109,11 @@ def db_roll(d, level, entry=None):
     random.shuffle(out)
     out = out[:MAX_DROPS]
     if entry in lostbosses.OWN_LOOT and not out:      # a list of a boss's own pieces only: always one of them
-        own = [e for e in d["drops"] if e in ITEMS]
-        out = [(random.choices(own, [QUALITY_CHANCE.get(ITEMS[e][5], 0.001) for e in own])[0], 1)]
+        out = one_of([e for e in d["drops"] if e in ITEMS])
+    if entry in creaturedb.BOSS_LOOT:                 # always something to wear, if its list has any (our estimate)
+        gear = [e for e in d["drops"] if ITEMS[e][1] in (2, 4) and e not in pets.PET_ITEMS]
+        if gear and not any(e in gear for e, _ in out):
+            out = one_of(gear) + out[:MAX_DROPS - 1]
     if random.random() < 0.25:                        # healing potions, as before
         entry = max((e for lv, e in POTIONS if lv <= level), default=POTIONS[0][1])
         out.append((entry, 1))
@@ -123,7 +130,10 @@ def roll(level, test=False, entry=None):
     if test:
         pool = [r for r in EQUIP if abs(equip_level(r) - level) <= 2] or EQUIP
         return 20 * level, [(POTIONS[0][1], 2), (material_for(level), 1), (random.choice(pool)[0], 1)]
-    money = random.randint(3 * level, 9 * level) + random.randint(0, 5)
+    if entry in creaturedb.COINS:
+        money = random.randint(*creaturedb.COINS[entry])
+    else:
+        money = random.randint(3 * level, 9 * level) + random.randint(0, 5)
     out = []
     if random.random() < 0.35:
         entry = max((e for lv, e in POTIONS if lv <= level), default=POTIONS[0][1])
