@@ -55,13 +55,13 @@ for _i, _d in DB.items():
         _d["coins"] = COINS.get(_i, _d["coins"])
 
 
-def _by_name():
-    """item name -> its rows (weapons, armour, materials, consumables), and names without their signs."""
+def _by_name(key):
+    """item name -> its rows (weapons, armour, materials, consumables), and key: how the name is written."""
     text = {r[0]: str(r[-1]).rstrip("\x00") for r in tables.load("String_Item_en")[1]}
     out = {}
     for r in tables.load("items")[1]:
         if r[3] in text:
-            out.setdefault(plain(text[r[3]]), []).append(r)
+            out.setdefault(key(text[r[3]]), []).append(r)
     return out
 
 
@@ -72,7 +72,8 @@ def plain(name):
 def _boss_loot(path):
     """creature -> item ids. Of several items with the same name: the one that a hero of the boss's level can wear, the
     best of those."""
-    found, lists, missing = _by_name(), {}, set()
+    found, lists, missing = _by_name(plain), {}, set()
+    sets = _by_name(str.lower)
     level = {r[0]: r[4] for r in tables.load("creature_proto")[1]}
     for ln in open(path, encoding="utf-8"):
         if "|" in ln and not ln.startswith("#"):
@@ -95,9 +96,9 @@ def _boss_loot(path):
         its = []
         for n in names_of(who):
             if n.endswith("*"):
-                first = plain(n)
-                rows = [r for k, rs in found.items() if k.startswith(first) for r in rs
-                        if r[1] in (2, 4) and r[16] <= lv + 3 and r[5] >= 3 and "test" not in k]
+                first = n[:-1].lower() + " "
+                rows = [r for k, rs in sets.items() if k.startswith(first) for r in rs
+                        if r[1] in (2, 4) and (r[16] == 0 or lv - 7 <= r[16] <= lv + 3) and r[5] >= 3]
                 its += sorted({r[0] for r in rows} - set(its))
                 if not rows:
                     missing.add(n)

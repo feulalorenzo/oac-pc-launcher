@@ -193,7 +193,7 @@ SCRIPTS = {
     2974: P("Shield Bash", "Trident Throw", "Well Power"),
     2975: P("Stun", "Feeble Soul", "Fire Ball", "Multiple Water Arrow", "Rock Shield", "Sacrificial Flame",
             phases=[(80, "stronger"), (60, "stronger"), (40, "stronger"), (20, "enrage")], enrage=6665),  # Endless Power
-    3110: P("Nightmare", enrage=7446),
+    3110: P("Nightmare", enrage=7446, more=True),
     3111: P("Asphyxia", "Lethargy", "Sleepwalking", enrage=7446),
     3129: P("Courage", "Hypersomnia", phases=[(50, "adds:3"), (20, "enrage")], enrage=7446, more=True),
     3680: P("Electrostatic Field", more=True),

@@ -44,6 +44,7 @@ SLOW_PCT, FEEBLE_PCT = 40, 25          # % less speed, % less damage of the hero
 CAST_WARN = 0.6          # s of extra margin after the cast bar to dodge
 _shouts = {r[0]: r for r in tables.load("creature_shout")[1]}
 _shout_text = {r[0]: r[-1] for r in tables.load("String_ShoutContent_en")[1]}
+_spell_text = {r[0]: str(r[-1]).rstrip("\x00") for r in tables.load("String_Spell_en")[1]}
 _cname = {r[0]: str(r[-1]).rstrip("\x00") for r in tables.load("String_Creature_en")[1]}
 
 # --- abilities ------------------------------------------------------------------------------
@@ -450,7 +451,8 @@ class Fight:
 
     def sname(self, ab):
         import skills
-        return ab.get("name") or skills.name(ab["spell"])
+        r = auras.SPELLS.get(ab["spell"])
+        return ab.get("name") or r and _spell_text.get(r[5]) or skills.name(ab["spell"])
 
     # --- helpers -------------------------------------------------------------------------
     def add_entry(self):

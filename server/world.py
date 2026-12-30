@@ -47,9 +47,10 @@ def boss_damage(level):
     """For the bosses that hit for 1 in the table (Healique, Nacher, Teresa, Syphax Zotar: a script did the rest): the
     median of the hits of the other bosses of about that level. Our estimate."""
     if level not in _boss_damage:
-        hits = sorted((int(p[14] * p[12] / 1000), int(p[15] * p[12] / 1000)) for p in _proto.values()
-                      if p[3] >= BOSS_RANK and p[6] != FRIENDLY and p[12] and abs(p[4] - level) <= 2
-                      and p[15] * p[12] / 1000 >= level)
+        near = [p for p in _proto.values() if p[3] >= BOSS_RANK and p[6] != FRIENDLY and abs(p[4] - level) <= 2]
+        hits = [creaturedb.DB.get(p[0], {}).get("damage") or (int(p[14] * p[12] / 1000), int(p[15] * p[12] / 1000))
+                for p in near]
+        hits = sorted(h for h in hits if h[1] >= level)
         _boss_damage[level] = hits[len(hits) // 2] if hits else None
     return _boss_damage[level]
 
