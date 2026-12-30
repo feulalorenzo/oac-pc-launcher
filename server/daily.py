@@ -196,7 +196,7 @@ def on_boss_killed(s, cr):
     if cr.map not in dungeon.DUNGEON_MAPS:
         if cr.level >= dungeon.WORLD_BOSS_LEVEL:
             events.add(s, events.WORLD_BOSS)
-            if cr.map == dungeon.POLYNIA:
+            if cr.map in dungeon.POLYNIA:
                 count(s, WORLD_BOSS)
     elif dungeon.finished(s, cr):
         legend = dungeon.is_legend(s.hero, cr.map)

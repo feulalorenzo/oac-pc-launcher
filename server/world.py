@@ -3,6 +3,7 @@ creature_appearance). Object type 0x40a: with 0x94 the 4.2.5 client creates a cr
 and reads its data with 0x2c3afc (same format as 1.3, but 31 + 20 fields instead of 30 + 20)."""
 import datetime
 import math
+import random
 import struct
 
 import creaturedb
@@ -169,6 +170,21 @@ def get(spawn_id, legend=False, place=0):
     if r is None:
         return None
     return _of(r, bool(legend and r[35]), place)
+
+
+MAP_INFO = {r[0]: r for r in tables.load("map_info")[1]}
+OPEN_WORLD, RARE, DAY = 1, 1, 86400        # map_info col 2; creature_proto col 3
+
+
+def respawn_s(cr, usual):
+    """Seconds before a dead creature comes back: the time of the game's table (creature_proto col 19/20, from-to) for
+    the rare monsters and the bosses of the open world, `usual` (ours, shorter than the table's 3 minutes) for the
+    others. A day at most: some rows say weeks."""
+    if MAP_INFO.get(int(cr.map), (0, 0, 0))[2] != OPEN_WORLD or not (cr.rank == RARE or cr.rank >= BOSS_RANK):
+        return usual
+    p = _proto.get(lostbosses.WORLD_BOSSES.get(cr.entry, cr.entry))
+    lo, hi = sorted(min(int(v), DAY) for v in p[19:21]) if p else (0, 0)
+    return random.uniform(max(lo, usual), hi) if hi > 180 else usual
 
 
 def hostile(entry):

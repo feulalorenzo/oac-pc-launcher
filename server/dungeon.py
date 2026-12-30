@@ -26,7 +26,7 @@ MAP_INFO = {r[0]: r for r in tables.load("map_info")[1]}
 DUNGEON_MAPS = {m for m, r in MAP_INFO.items() if r[2] == 2 and m != 9}   # 9 = SandBox
 LEGEND_LEVEL = 60                       # map_info col 4 of map 16, and the wiki
 LEGEND_MAP = {15: 16}                    # dungeons with a separate legendary map
-POLYNIA, WORLD_BOSS_LEVEL = 23, 70      # Polynia Island; the open world's bosses made for a team
+POLYNIA, WORLD_BOSS_LEVEL = (51, 23), 70      # Polynia Island and Eternal Frostlund; the open world's bosses made for a team
 
 
 def mode(c):

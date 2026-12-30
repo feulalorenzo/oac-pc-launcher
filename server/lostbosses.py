@@ -17,6 +17,8 @@ Where they stand is worked out from the client's own data, never written there a
 - the seven of the Seven Pagoda: each floor has a hidden creature (5873) in the middle; the bosses follow each other in
   creature_proto, that they follow each other on the floors in the same order is our estimate. Normal mode has only
   two of them in the tables;
+- the World Bosses of Polynia Island: where the hidden creature that called each one in stands ("mangler_main_control",
+  "abyssal_main_control"; Rammer's, "dragon_main_control", is told only by the place, the mine where the wiki puts him);
 - Wu Kong: his room is certain (teleport "teleport_to_monkey"), the point is that of a sound of the room.
 Rebirth of Faith: the five came one at a time, Gunnar-Thyne last, chosen in a dialog; here each one comes when the
 one before has fallen (LINES), in a fixed order.
@@ -58,7 +60,13 @@ WHERE = [
     (26, 5873, 5692, 43, 1086.6, 5.3, -440.3, 3.1),             # Envy's Tree
     (27, 6404, 6397, 49, -51.9, 6.62, 365.7, 2.0),              # Wu Kong
     (28, 6339, 0, 40, -50.0, 44.6, 353.0, 2.4),                 # Surma
+    (29, 6838, 0, 51, 866.92, 0.82, -239.17, 0.0),              # Mangler (Prism Shoal)
+    (30, 7320, 0, 51, 1051.24, 11.96, 498.76, 0.0),             # Abyssal Lord (Ice Geyser Marsh)
+    (31, 7521, 0, 51, 712.77, 29.9, 283.5, 0.0),                # Rammer (Xenocine Mine)
 ]
+# The World Bosses of Polynia Island -> the hidden creature that called them in: its place is theirs, and its times in
+# creature_proto say how long until they come back (10 minutes to 2, 4 and 6 hours)
+WORLD_BOSSES = {6838: 7404, 7320: 7405, 7521: 7524}
 SHADOW_PRINCE = 28470
 CORE, EMBLEMACH = 26530, 28739
 # Places that hold one boss at a time: their spawn ids in the order they come, and whether the ones after the first
