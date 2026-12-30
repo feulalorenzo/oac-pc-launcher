@@ -19,8 +19,12 @@ In a group (group.py has the rules):
        0 picked up: u64 player, item          1 money: u64 player, u32 copper
        2 passes / 3 wants it: str name, item  4 dice: u32 n, n x (str name, u32 points), str winner, item
        5 nobody wants it: item                6 leader too late: u8 n, n x item
+
+The window of a corpse shows what is left on all those around it (TOGETHER metres), as if it were one: Loot.window knows which
+corpse each position belongs to. The rules of a group are still those of each corpse. How far is our choice.
 """
 import asyncio
+import math
 import os
 import random
 import struct
@@ -38,6 +42,7 @@ ALL = 0xffffffff
 MONEY = 59           # hero field with the copper (top bar of the menu: verified in game)
 CORPSE_LOOT_S = 60  # a corpse with loot stays this long
 DICE_S = 60.0       # the client's dice window answers "no" by itself after 60 s (0x42bb98)
+TOGETHER, WINDOW_MOST = 15.0, 60      # m; items in one window
 ASSIGN_S = 60.0     # leader allotment: then "Leader allotment timed out." and the dice
 
 ITEMS = items.ITEMS
@@ -296,7 +301,7 @@ def hand_over(lt, i, x):
         lt["items"][i] = None
         collected(x, it)
         for y in viewers(lt):
-            y.send(0x302, struct.pack("<QIQ", lt["corpse"], i, x.hero_guid))
+            of(y).removed(lt, i, x.hero_guid)
         return True
     for y in viewers(lt):
         y.send(0x308, pstr(x.hero["name"]))
@@ -326,7 +331,7 @@ def on_dice(s, p):
 def on_assign(s, p):
     """The leader gives an item: u64 corpse, u32 position, u64 player."""
     corpse, i, to = struct.unpack_from("<QIQ", p)
-    lt = of(s).corpses.get(corpse)
+    lt, i = of(s).find(corpse, i)
     it = lt["items"][i] if lt and i < len(lt["items"]) else None
     x = next((x for x in viewers(lt) if x.hero_guid == to), None) if lt else None
     if not it or it.get("leader") != s.hero["id"] or x is None:
@@ -351,19 +356,57 @@ class Loot:
     def __init__(self, s):
         self.s = s
         self.corpses = {}     # guid -> {"money", "items": [ {entry, count...} | None ], "who"}, shared
+        self.window = None    # (corpse tapped, the loot of the corpses in it, [(loot, position there)])
 
     def forget(self, guid):
         self.corpses.pop(guid, None)
 
+    def gather(self, corpse):
+        """The window of this corpse: what its neighbours have goes into it too."""
+        main = self.corpses.get(corpse)
+        if main is None and self.window is not None and self.window[0] == corpse:
+            main = self.window[1][0]              # emptied, with the others still full
+        if main is None:
+            self.window = None
+            return
+        x, y, z = main["pos"]
+
+        def far(lt):
+            return math.dist(lt["pos"], (x, y, z))
+        lts = [main] + sorted((lt for lt in self.corpses.values() if lt is not main and lt["map"] == main["map"]
+                               and far(lt) <= TOGETHER and (lt["money"] or visible(lt, self.s))), key=far)
+        self.window = corpse, lts, [(lt, i) for lt in lts for i, _ in visible(lt, self.s)][:WINDOW_MOST]
+
+    def find(self, corpse, k):
+        """(loot, position there) of the position k of a window."""
+        if self.window is not None and self.window[0] == corpse:
+            return self.window[2][k] if k < len(self.window[2]) else (None, k)
+        return self.corpses.get(corpse), k
+
+    def removed(self, lt, i, by):
+        """Somebody took something from a corpse this hero shares: it goes from the window, whichever corpse that is of."""
+        corpse = lt["corpse"]
+        if self.window is not None and any(x is lt for x in self.window[1]):
+            corpse, lts, places = self.window
+            if i == ALL:
+                if any(x["money"] for x in lts):
+                    return
+            else:
+                i = next((k for k, (x, j) in enumerate(places) if x is lt and j == i), None)
+                if i is None:
+                    return
+        self.s.send(0x302, struct.pack("<QIQ", corpse, i, by))
+
     def response(self, corpse):
-        lt = self.corpses.get(corpse)
-        if lt is None:
+        self.gather(corpse)
+        if self.window is None:
             return struct.pack("<QIB", corpse, 0, 0)
-        out = visible(lt, self.s)
-        d = struct.pack("<QIB", corpse, lt["money"], len(out))
-        for i, it in out:
-            fake = {"id": 0x8000 + i, "entry": it["entry"], "count": it["count"], "slot": i}
-            d += struct.pack("<Q", items.guid(fake)) + items.data(fake) + struct.pack("<I", i)
+        _, lts, places = self.window
+        d = struct.pack("<QIB", corpse, sum(lt["money"] for lt in lts), len(places))
+        for k, (lt, i) in enumerate(places):
+            it = lt["items"][i]
+            fake = {"id": 0x8000 + k, "entry": it["entry"], "count": it["count"], "slot": k}
+            d += struct.pack("<Q", items.guid(fake)) + items.data(fake) + struct.pack("<I", k)
         return d
 
     def open(self, corpse):
@@ -373,8 +416,9 @@ class Loot:
     def take_money(self, lt):
         """The coins, in equal parts for those who share the corpse."""
         import achievements
-        who = viewers(lt)
-        part, rest = divmod(lt["money"], len(who))
+        who, total = viewers(lt), lt["money"]
+        lt["money"] = 0
+        part, rest = divmod(total, len(who))
         for x in who:
             n = part + (rest if x is self.s else 0)
             if n:
@@ -382,14 +426,26 @@ class Loot:
                 achievements.on_money(x, n)
                 if len(who) > 1:
                     x.send(0x30c, struct.pack("<IQI", 1, x.hero_guid, n))
-            x.send(0x302, struct.pack("<QIQ", lt["corpse"], ALL, self.s.hero_guid))
-        log(f"GS money looted: {lt['money']} for {len(who)} (total {money(self.s.hero)})")
-        lt["money"] = 0
+            of(x).removed(lt, ALL, self.s.hero_guid)
+        log(f"GS money looted: {total} for {len(who)} (total {money(self.s.hero)})")
 
     def take(self, corpse, idx):
-        lt = self.corpses.get(corpse)
-        if lt is None:
+        """idx: a position of the window, or ALL."""
+        if self.window is None or self.window[0] != corpse:
+            self.gather(corpse)
+        if self.window is None:
             return
+        if idx != ALL:
+            lt, i = self.find(corpse, idx)
+            if lt is not None:
+                self.take_from(lt, i)
+            return
+        for lt in list(self.window[1]):
+            self.take_from(lt, ALL)
+
+    def take_from(self, lt, idx):
+        if self not in [of(x) for x in viewers(lt)]:
+            return                                # the corpse is gone
         if idx == ALL and lt["money"]:
             self.take_money(lt)
         for i, it in visible(lt, self.s):
@@ -401,7 +457,7 @@ class Loot:
                 lt["items"][i] = None
                 collected(self.s, it)
                 for x in viewers(lt):
-                    x.send(0x302, struct.pack("<QIQ", corpse, i, self.s.hero_guid))
+                    of(x).removed(lt, i, self.s.hero_guid)
                 if "for" in it:
                     self.share(lt, it["entry"])
                 else:
@@ -411,7 +467,7 @@ class Loot:
         show_state(lt)
         if not lt["money"] and not any(lt["items"]):
             for x in viewers(lt):
-                of(x).corpses.pop(corpse, None)
+                of(x).corpses.pop(lt["corpse"], None)
 
     def share(self, lt, entry):
         """A quest item has been taken from the corpse: the others of the group who need it get theirs with it."""
@@ -420,7 +476,7 @@ class Loot:
             if x is not None and x is not self.s and items.give(x, entry, it["count"]):
                 lt["items"][i] = None
                 collected(x, it)
-                x.send(0x302, struct.pack("<QIQ", lt["corpse"], i, x.hero_guid))
+                of(x).removed(lt, i, x.hero_guid)
 
     def ask_leader(self, lt, i, it, tapped):
         """Leader allotment: S->C 0x306 opens the list of who can get the item."""
@@ -431,7 +487,10 @@ class Loot:
             return
         if tapped:
             who = viewers(lt)
-            self.s.send(0x306, struct.pack("<QIB", lt["corpse"], i, len(who))
+            corpse, k = lt["corpse"], i
+            if self.window is not None and (lt, i) in self.window[2]:
+                corpse, k = self.window[0], self.window[2].index((lt, i))
+            self.s.send(0x306, struct.pack("<QIB", corpse, k, len(who))
                         + b"".join(struct.pack("<Q", x.hero_guid) + pstr(x.hero["name"]) for x in who))
 
 
