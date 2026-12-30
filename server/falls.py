@@ -51,7 +51,8 @@ def on_land(s, p):
     if h < SAFE_M or f.dead or teleport.landing(s, SETTLE_S) or arena.match_of(s) is not None \
             or battlefield.battle_of(s) is not None:
         return
-    dmg = max(1, int(f.max_hp * share(h) * random.uniform(0.98, 1.02)))
+    part = share(h)
+    dmg = max(1, int(f.max_hp * part * (1 if part >= 1 else random.uniform(0.98, 1.02))))
     if SOFT in f.auras.active_buffs():
         dmg = max(1, int(dmg * SOFT_PART))
     d = duel.of(s)
