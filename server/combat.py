@@ -246,6 +246,7 @@ class Combat:
         self.cooldowns = spells.Cooldowns(s)
         self.casting = None      # (task, spell, where the hero was) of a spell with a casting time
         self.cast_at = 0.0       # when that began
+        self.fell = False        # killed by a fall (falls.py)
         self.rival_hit = -1e9    # when a blow between this hero and another player last fell
         self.power = power.Power(s, lambda: bool(self.aggro) or (self.task is not None and not self.task.done()))
 
@@ -522,6 +523,7 @@ class Combat:
         import teleport
         if teleport.lift(self.s, lambda: self.revive(part)):
             return
+        self.fell = False
         self.hero["hp"] = max(1, int(self.max_hp * part))
         self.s.send(UNIT_REVIVE, struct.pack("<Q", self.hero_guid()))
         self.set_hp(self.hero["hp"])

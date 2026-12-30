@@ -32,6 +32,7 @@ import daily
 import dungeon
 import events
 import exhaustion
+import falls
 import power
 import quests
 import items
@@ -692,6 +693,8 @@ def on_move(s, p, moving, op=0x223):
         if battlefield.battle_of(s) is not None:
             battlefield.battle_of(s).on_move(s)
         mounts.of(s).on_move()
+        if op == falls.LANDING:
+            falls.on_land(s, p)
         if not moving:
             characters.update(c["id"], pos=c["pos"], facing=o)
 

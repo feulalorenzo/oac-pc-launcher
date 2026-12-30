@@ -16,6 +16,7 @@ import struct
 
 import currency
 import dungeon
+import falls
 from common import log
 
 PRICES = {False: (5, 15), True: (10, 30)}       # in a dungeon? -> (runes, emblems)
@@ -32,7 +33,7 @@ def send_prices(s):
 
 
 def on_revive(s, fight, runes):
-    if not fight.dead:
+    if not fight.dead or falls.on_revive_here(s):
         return
     cur = currency.RUNES if runes else currency.EMBLEMS
     price = PRICES[in_dungeon(s.hero)][0 if runes else 1]
