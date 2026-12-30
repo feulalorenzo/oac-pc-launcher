@@ -151,7 +151,7 @@ def go(s, map_id, pos, then=None, arena=False):
     if arenas.match_of(s) is not None and not arena:
         log("GS teleport: not from an arena")
         return
-    mounts.of(s).cancel_cast("teleport")
+    mounts.of(s).dismount("teleport")     # the client's hero arrives on foot
     pets.of(s).dismiss("teleport")
     if not arena and (dungeon.too_low(s, map_id) or exhaustion.closed(s, map_id)):
         return

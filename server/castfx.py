@@ -40,6 +40,9 @@ def speed(spell):
 
 
 def start(s, unit, spell, ms, target):
+    if unit == getattr(s, "hero_guid", None):        # the client gets its own hero off the mount for any cast bar
+        import mounts
+        mounts.of(s).dismount("cast bar")
     s.send(START, struct.pack("<QIII", unit, spell, ms, visual(spell)) + target)
 
 

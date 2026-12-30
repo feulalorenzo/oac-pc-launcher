@@ -17,7 +17,8 @@ How it works in the game:
      Effect "MOUNT: <base..., misc: model" misc = mountprototype, "MOUNT: Speedup" base = % speed.
      The casting time is spell_new col 16: S->C 0x24a (bar and gesture), 0x24b when done, 0x24d if the
      hero moves (castfx.py).
-  Casting it again, attacking or dying gets the hero off.
+  Casting it again, attacking, dying, any cast bar (gathering, using something...) and any teleport get the hero off:
+  the client does it by itself, the server tells everybody (or the others would go on seeing the mount).
 
   Catching: a "Capture Trap" (effect "Capture mount", base = % chance) used on a wild mount
   ("Trappable Mount", wildmounts.py) puts its bond item in the bag.
