@@ -43,6 +43,7 @@ import spells
 import stats
 import talents
 import world
+import worldboss
 from common import log
 
 SWING_S = 2.0       # pace of the automatic attack
@@ -573,6 +574,7 @@ class Combat:
     def hit(self, cr, dmg, crit=False, magic=False, blocked=0, spell=None, dot=False):
         """magic: the school of a spell (1 fire .. 6 shadow), or True for one without a school; spell: the class skill
         that does it; dot: not a blow (an aura, a reflection)."""
+        import bosses
         import itemfx
         dmg = classfx.received(self, cr, dmg, magic, spell)
         if isinstance(cr, pvp.Rival):
@@ -585,7 +587,7 @@ class Combat:
         if not magic:
             import gearfx
             dmg = gearfx.bare(cr, dmg)
-        dmg = itemfx.taken(cr, dmg)
+        dmg = bosses.guarded(cr, itemfx.taken(cr, itemfx.dealt(self, dmg)))
         if cr.dummy:
             self.dummy_hit(cr, dmg)
         dmg = min(dmg, cr.hp)
@@ -653,7 +655,7 @@ class Combat:
         self.give_xp(round(xp * part))
 
     async def corpse(self, cr, stay=CORPSE_S):
-        """The corpse stays for `stay` seconds, then disappears; after RESPAWN_S the monster comes back."""
+        """The corpse stays for `stay` seconds, then disappears; then the monster comes back (world.respawn_s)."""
         try:
             await asyncio.sleep(stay)
             import players
@@ -663,7 +665,7 @@ class Combat:
             after = lostbosses.on_gone(cr)      # bosses that come one at a time
             if after is not None and not after.dead:
                 players.appear(after)
-            await asyncio.sleep(RESPAWN_S)
+            await worldboss.wait(cr, world.respawn_s(cr, RESPAWN_S))
             if cr.dummy:
                 cr.max_hp = cr.full_hp
             cr.hp, cr.dead = cr.max_hp, False

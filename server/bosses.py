@@ -10,6 +10,10 @@ and their shouts (creature_shout). The rules are ours, built on that data:
     bolt    cast bar, then a ranged hit (get out of range to avoid it);
     dot     poison/bleeding on the hero (icon on the hero, damage every 2 s);
     stun    a hit that stuns the hero for the spell's duration (at most 3 s): no attacks or spells;
+    silence a hit, then no abilities for the spell's duration (at most 4 s); slow: less speed (at most 8 s);
+    feeble  a hit, then the hero hits less hard (at most 8 s);
+    heal    cast bar, then the boss gets life back: interrupt it (mult: share of its life);
+    shield  for `radius` seconds it takes less damage (mult: how much less); rage: it hits harder (mult: how much);
 - shouts from creature_shout: col 6-10 on aggro, 11-15 on death, 16-20 during the fight.
 Damage is a multiple of the boss's attack (already lowered for solo play in world.py).
 
@@ -23,28 +27,26 @@ import struct
 import time
 
 import auras
+import bossskills
 import castfx
 import classfx
 import defence
 import players
 import tables
 import world
+from bossskills import A
 from common import log
 
 YELL = 1
 ADD_HP, ADD_DMG = 0.3, 0.25   # the helpers are elite group monsters: for solo play
 ABILITY_GAP = 6.0          # minimum s between two abilities (normal attacks in the middle)
+SLOW_PCT, FEEBLE_PCT = 40, 25          # % less speed, % less damage of the hero
 CAST_WARN = 0.6          # s of extra margin after the cast bar to dodge
 _shouts = {r[0]: r for r in tables.load("creature_shout")[1]}
 _shout_text = {r[0]: r[-1] for r in tables.load("String_ShoutContent_en")[1]}
 _cname = {r[0]: str(r[-1]).rstrip("\x00") for r in tables.load("String_Creature_en")[1]}
 
 # --- abilities ------------------------------------------------------------------------------
-# (kind, spell for animation/name, damage multiplier, cooldown s, cast ms, radius/range)
-def A(kind, spell, mult, cd, cast=0, radius=0.0):
-    return {"kind": kind, "spell": spell, "mult": mult, "cd": cd, "cast": cast, "radius": radius}
-
-
 GENERIC = {
     0: [A("cleave", 6045, 2.0, 10),                       # Power Attack
         A("nova", 6649, 2.6, 18, 2500, 8),                # Fury Sweep
@@ -61,58 +63,14 @@ GENERIC = {
 }
 ENRAGE = {0: 6572, 1: 7446, 2: 6572}                       # Bloody Fury / Fierce Rage
 
-# Dungeon bosses with abilities chosen among those that carry their name or their theme.
+# Bosses whose own abilities nobody lists: chosen among those that carry their name or their theme (the others:
+# bossskills.py).
 # phases: [(life %, action)], actions "adds:N" (helpers), "stronger" (hits harder from then on) and "enrage"
 SCRIPTS = {
-    2666: {"abilities": [A("bolt", 2412, 1.8, 8, 3000, 25),          # Executioner of Knahswahs
-                         A("nova", 2438, 2.5, 18, 2500, 10),          # deafening roar
-                         A("dot", 2406, 0.35, 20)],                   # retard poison
-           "phases": [(60, "adds:2"), (25, "enrage")]},
-    2668: {"abilities": [A("dot", 5696, 0.45, 14),                    # Ariel: Acute toxicity II
-                         A("cleave", 2416, 2.0, 9),                   # claw strike
-                         A("nova", 2439, 2.4, 20, 2500, 10)],         # soul growl
-           "phases": [(50, "adds:2"), (20, "enrage")]},
-    2737: {"abilities": [A("cleave", 3957, 2.2, 9),                   # Barstikar: Claw Attack
-                         A("nova", 3958, 2.8, 17, 2500, 10)],         # Fury Thud
-           "phases": [(30, "enrage")], "enrage": 3919},               # Crazy
-    2738: {"abilities": [A("bolt", 3968, 2.2, 10, 2000, 25),          # Ansurui: Lance Throwing
-                         A("dot", 3942, 0.4, 16),                     # Laceration
-                         A("cleave", 3956, 1.8, 8)],                  # Tear Attack
-           "phases": [(50, "adds:2"), (20, "enrage")]},
-    2739: {"abilities": [A("bolt", 3922, 1.8, 7, 2500, 30),           # Ultanjin: Multi Frostbolt
-                         A("ground", 3923, 2.6, 14, 3000, 7),         # Multi Fireball
-                         A("nova", 3935, 2.2, 22, 2000, 12)],         # Lightning Ball
-           "phases": [(30, "enrage")]},
-    2740: {"abilities": [A("nova", 3916, 2.4, 14, 2000, 5),           # Gindular: Circled Cut
-                         A("dot", 3954, 0.45, 15),                    # Neurotoxin
-                         A("cleave", 3956, 1.8, 8)],                  # Tear Attack
-           "phases": [(30, "enrage")]},
-    2743: {"abilities": [A("cleave", 3927, 2.0, 9),                   # Khaphichelur: Flame Breath
-                         A("nova", 3928, 2.8, 18, 2500, 12),          # Burn Out
-                         A("ground", 3930, 2.4, 13, 2500, 6),         # Ice Meteor
-                         A("nova", 3933, 2.2, 26, 2000, 14)],         # Earthquake
-           "phases": [(50, "adds:3"), (20, "enrage")]},
     2530: {"abilities": [A("cleave", 3953, 2.2, 10),                  # The One: The One's Threat
                          A("nova", 3952, 2.6, 16, 2500, 12),          # Electrostatic Field
                          A("ground", 3939, 2.4, 13, 2500, 7)],        # Crystal Missile
            "phases": [(66, "adds:2"), (33, "adds:3"), (15, "enrage")]},
-    2881: {"abilities": [A("nova", 6553, 2.6, 16, 2500, 10),          # Titehelm: Storm Shell
-                         A("ground", 6554, 2.4, 12, 2000, 6),         # Bug Blast
-                         A("dot", 6551, 0.4, 18),                     # Slash Knee
-                         A("ground", 6561, 2.2, 20, 2500, 8)],        # Spikeweed
-           "phases": [(50, "adds:2"), (30, "enrage")], "enrage": 6556},   # Titehelm's Frenzy
-    2852: {"abilities": [A("bolt", 6580, 2.0, 8, 2500, 30),           # Kha-Anata: Poison Fang Attack
-                         A("dot", 6655, 0.4, 16),                     # Repugnant Discharge
-                         A("ground", 6660, 2.4, 14, 2500, 7)],        # Burning Pool
-           "phases": [(60, "adds:2"), (30, "adds:2"), (15, "enrage")]},
-    3110: {"abilities": [A("ground", 7438, 2.6, 12, 2000, 6),         # Healique: Dream Shock
-                         A("dot", 7429, 0.45, 16),                    # Nightmare
-                         A("nova", 7444, 2.4, 22, 3000, 12)],         # Hubris
-           "phases": [(50, "adds:2"), (20, "enrage")], "enrage": 7446},
-    3129: {"abilities": [A("cleave", 7471, 2.2, 9),                   # Nacher: Flame Breath
-                         A("nova", 7505, 2.8, 18, 2500, 12),          # Greedy Fire
-                         A("dot", 7440, 0.4, 15)],                    # Whisper Curses
-           "phases": [(50, "adds:3"), (20, "enrage")], "enrage": 7446},
     # the bosses of lostbosses.py: what the wiki tells of them, with the spells that carry their name
     2619: {"abilities": [A("bolt", 2417, 1.8, 7, 2500, 30),           # Hathraad: water ball
                          A("nova", 2419, 2.2, 16, 2500, 12)],         # multi-water ball ("Tempest")
@@ -125,23 +83,19 @@ SCRIPTS = {
                          A("dot", 2670, 0.4, 15),                     # ignite
                          A("nova", 2443, 3.0, 30, 3500, 15)],         # wraith blast
            "phases": [(20, "enrage")]},
-    2974: {"abilities": [A("bolt", 6675, 2.0, 9, 2000, 30),           # Crethiyum: Trident Throw
-                         A("nova", 6676, 2.6, 17, 2500, 10),          # Transverse Wave
-                         A("stun", 6674, 1.2, 24)],                   # Shield Bash
-           "phases": [(50, "adds:2"), (20, "enrage")]},
-    2975: {"abilities": [A("cleave", 6577, 2.0, 9),                   # Zargis: Shadow Attack
-                         A("nova", 6579, 2.4, 17, 2500, 9),           # Power Sweep
-                         A("dot", 6662, 0.4, 18)],                    # Feeble Soul
-           "phases": [(80, "stronger"), (60, "stronger"), (40, "stronger"), (20, "enrage")]},
-    3111: {"abilities": [A("bolt", 7437, 2.0, 12, 1500, 35),          # Wethvive: Dream Charge
-                         A("nova", 7441, 2.4, 17, 2500, 9),           # Nightmare Scream
-                         A("dot", 7429, 0.45, 16)],                   # Nightmare
-           "phases": [(50, "adds:2"), (20, "enrage")], "enrage": 7446},
 }
+SCRIPTS.update(bossskills.SCRIPTS)
+SCRIPTS.update({2651: SCRIPTS[2619], 2654: SCRIPTS[2620], 2655: SCRIPTS[2621]})       # Relic's Key in Legend mode
 
 
 def dist2(a, b):
     return (a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2
+
+
+def guarded(cr, dmg):
+    """Damage on a creature after its shield."""
+    end, less = getattr(cr, "guarded", (0.0, 0.0))
+    return int(dmg * (1 - less)) if end > time.monotonic() else dmg
 
 
 def is_boss(cr):
@@ -201,6 +155,7 @@ class Fight:
         self.done_phases = set()
         self.gap_until = 0.0
         self.enraged = False
+        self.fury = None         # the ability that makes it hit harder now
         self.adds = []
         self.next_shout = now + random.uniform(20, 35)
         self.base_attack_ms, self.base_dmg = cr.attack_ms, cr.dmg
@@ -213,7 +168,7 @@ class Fight:
     def reset(self):
         """The hero ran away or died: the boss goes back to normal and the helpers disappear."""
         cr = self.cr
-        cr.attack_ms, cr.dmg = self.base_attack_ms, self.base_dmg
+        self.calm_down()
         if self.enraged:
             auras.remove(self.s, cr.guid, cr.guid, self.enrage_spell)
         self.despawn_adds()
@@ -224,7 +179,7 @@ class Fight:
         if self.enraged:
             auras.remove(self.s, self.cr.guid, self.cr.guid, self.enrage_spell)
         self.despawn_adds()
-        self.cr.attack_ms, self.cr.dmg = self.base_attack_ms, self.base_dmg
+        self.calm_down()
         log(f"boss: {name(self.cr)} defeated")
 
     def on_hero_died(self):
@@ -249,8 +204,10 @@ class Fight:
         for i, ab in enumerate(self.abilities):
             if now < self.ready[i]:
                 continue
-            reach = {"bolt": ab["radius"], "ground": 30.0, "dot": 25.0}.get(ab["kind"], 6.0)
-            if d > reach:
+            reach = {"bolt": ab["radius"], "ground": 30.0, "dot": 25.0, "slow": ab["radius"],
+                     "silence": ab["radius"], "feeble": ab["radius"], "heal": 99.0, "shield": 99.0,
+                     "rage": 99.0}.get(ab["kind"], 6.0)
+            if d > reach or ab["kind"] == "heal" and pct > 90 or ab["kind"] == "rage" and self.fury:
                 continue
             self.ready[i] = now + ab["cd"] * random.uniform(0.9, 1.15)
             self.gap_until = now + ABILITY_GAP * random.uniform(0.8, 1.3)
@@ -288,14 +245,14 @@ class Fight:
         auras.remove(self.s, self.cr.guid, self.cr.guid, spell)
         if self.enraged:
             self.enraged = False
-            self.cr.attack_ms, self.cr.dmg = self.base_attack_ms, self.base_dmg
+            self.calm_down()
             auras.remove(self.s, self.cr.guid, self.cr.guid, self.enrage_spell)
         log(f"boss: {name(self.cr)} calmed down by an item")
 
     # --- abilities ------------------------------------------------------------------------
     def damage(self, ab):
         lo, hi = self.cr.dmg
-        return random.randint(lo, hi) * ab["mult"]
+        return random.randint(int(lo), int(hi)) * ab["mult"]
 
     def hit_hero(self, ab, amount, label):
         import equipment
@@ -380,6 +337,93 @@ class Fight:
             secs = classfx.control(self.c, ab["spell"], stun_secs(ab["spell"]))
             if secs > 0:
                 self.c.stun(ab["spell"], self.cr, secs)
+
+    async def strike(self, ab):
+        """The hit of an ability that also leaves something on the hero: does the rest follow?"""
+        import itemfx
+        if ab["cast"] and not await self.cast_bar(ab, self.hero_target()):
+            return False
+        if self.c_dist() > (ab["radius"] + 3) ** 2:
+            castfx.stop(self.s, self.cr.guid, ab["spell"])
+            return False
+        self.anim(ab["spell"])
+        self.hit_hero(ab, self.damage(ab), self.sname(ab))
+        return not self.c.dead and not itemfx.resisted(self.c, ab["spell"])
+
+    @staticmethod
+    def lasting(ab, most):
+        r = auras.SPELLS.get(ab["spell"])
+        return min(most, max(2.0, (r[31] if r else 0) / 1000))
+
+    def show_for(self, unit, spell, secs):
+        s, by = self.s, self.cr.guid
+        auras.add(s, unit, by, spell, int(secs * 1000))
+
+        async def end():
+            await asyncio.sleep(secs)
+            auras.remove(s, unit, by, spell)
+        self.c.auras.spawn(end())
+
+    async def do_slow(self, ab):
+        if await self.strike(ab):
+            secs = classfx.control(self.c, ab["spell"], self.lasting(ab, 8.0))
+            if secs > 0:
+                self.c.auras.start_slow(ab["spell"], self.cr.guid, SLOW_PCT, secs)
+
+    async def do_silence(self, ab):
+        if await self.strike(ab):
+            secs = classfx.control(self.c, ab["spell"], self.lasting(ab, 4.0))
+            if secs > 0:
+                self.c.silenced_until = max(getattr(self.c, "silenced_until", 0), time.monotonic() + secs)
+                self.show_for(self.c.hero_guid(), ab["spell"], secs)
+
+    async def do_feeble(self, ab):
+        if await self.strike(ab):
+            secs = self.lasting(ab, 8.0)
+            self.c.feeble = (time.monotonic() + secs, FEEBLE_PCT)
+            self.show_for(self.c.hero_guid(), ab["spell"], secs)
+
+    def myself(self):
+        return struct.pack("<IQ3f", 0, self.cr.guid, *self.cr.pos)
+
+    async def do_heal(self, ab):
+        from combat import status
+        cr = self.cr
+        if not await self.cast_bar(ab, self.myself()):
+            log(f"boss: {self.sname(ab)} interrupted")
+            return
+        cr.hp = min(cr.max_hp, cr.hp + int(cr.max_hp * ab["mult"]))
+        castfx.go(self.s, cr.guid, ab["spell"], self.myself(), [cr.guid])
+        self.s.send(0x93, status(cr))
+        log(f"boss: {name(cr)} heals itself, life {cr.hp}/{cr.max_hp}")
+
+    def on_itself(self, ab):
+        cr = self.cr
+        castfx.go(self.s, cr.guid, ab["spell"], self.myself(), [cr.guid])
+        self.show_for(cr.guid, ab["spell"], ab["radius"])
+        log(f"boss: {name(cr)} uses {self.sname(ab)} for {ab['radius']:.0f} s")
+
+    async def do_shield(self, ab):
+        self.on_itself(ab)
+        self.cr.guarded = (time.monotonic() + ab["radius"], ab["mult"])
+
+    async def do_rage(self, ab):
+        self.on_itself(ab)
+        cr, self.fury = self.cr, ab
+        cr.dmg = tuple(int(x * (1 + ab["mult"])) for x in cr.dmg)
+
+        async def end():
+            await asyncio.sleep(ab["radius"])
+            if self.fury is ab:
+                self.fury = None
+                cr.dmg = tuple(round(x / (1 + ab["mult"])) for x in cr.dmg)
+        self.c.auras.spawn(end())
+
+    def calm_down(self):
+        """Back to its own strength and pace, without shield."""
+        cr = self.cr
+        cr.attack_ms, cr.dmg = self.base_attack_ms, self.base_dmg
+        self.fury, cr.guarded = None, (0.0, 0.0)
 
     async def do_dot(self, ab):
         self.anim(ab["spell"])
