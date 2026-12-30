@@ -253,7 +253,7 @@ def reset(fight, spell):
 
 def vanish(fight, spell, secs):
     import players
-    fight.unseen_until = time.monotonic() + secs
+    fight.unseen_until, fight.unseen_spell = time.monotonic() + secs, spell
     fight.auras.show(fight.hero_guid(), spell, secs * 1000)
     players.update(fight.s)
     log(f"GS   {fight.hero['name']} is invisible for {secs:.0f} s")
@@ -263,6 +263,17 @@ def vanish(fight, spell, secs):
         fight.auras.hide(fight.hero_guid(), spell)
         players.update(fight.s)
     fight.auras.spawn(back())
+
+
+def show_again(fight, spell):
+    """The invisibility of this spell is cancelled by the player."""
+    import players
+    if not unseen(fight) or getattr(fight, "unseen_spell", 0) != spell:
+        return False
+    fight.unseen_until = 0
+    fight.auras.hide(fight.hero_guid(), spell)
+    players.update(fight.s)
+    return True
 
 
 def unseen(fight):

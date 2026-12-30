@@ -1096,6 +1096,32 @@ def on_sell(s, p):
     merchants.of(s).on_sell(*struct.unpack_from("<QIQ", p))
 
 
+@handler(0x15)
+def on_heartbeat(s, p):
+    """C->S 0x15: u64 the client's clock (ms), every few seconds. S->C 0x16 (0x5717f4) gives it back: the client measures
+    the delay to the server from it, for the dot next to the hero's portrait."""
+    if len(p) >= 8:
+        s.send(0x16, p[:8], quiet=True, relay=False)
+
+
+@handler(0x525)
+def on_hide_helmet(s, p):
+    """C->S 0x525 (0x5967f8): u32 1, u8 hide (Options > Game Settings > Hide Helmet)."""
+    if getattr(s, "hero", None) is None or len(p) < 5:
+        return
+    s.hero["hide_helmet"] = bool(p[4])
+    characters.update(s.hero["id"], hide_helmet=s.hero["hide_helmet"])
+    log(f"GS helmet {'hidden' if p[4] else 'shown'}")
+    s.send(0x315, equipment.look_packet(s.hero_guid, hero_fields(s.hero), HERO_EXTRA))
+
+
+@handler(0x2b5)
+def on_cancel_aura(s, p):
+    """C->S 0x2b5 (0x59a400): u32 spell, the Cancel button in the window of the buffs."""
+    if getattr(s, "hero", None) is not None and len(p) >= 4:
+        fight(s).auras.cancel(struct.unpack_from("<I", p)[0])
+
+
 @handler(0x318)
 def on_discard(s, p):
     """C->S 0x318: u64 item, u32 position, u32 how many ("You are discarding item", after a drag out of the bag)."""
@@ -1108,7 +1134,6 @@ def on_discard(s, p):
         return
     log(f"GS discarded: {items.name(it['entry'])} x{min(n, it.get('count', 1))}")
     items.take(s, it, min(n, it.get("count", 1)))
-    items.refresh(s)
 
 
 @handler(0x32b)

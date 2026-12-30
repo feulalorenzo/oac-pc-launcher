@@ -30,6 +30,8 @@ SLOTS_OF_TYPE = {1: (0,), 2: (1,), 3: (2,), 4: (3,), 5: (4,), 6: (5,), 7: (6,), 
                  10: (10, 11), 11: (13, 14), 12: (14,), 13: (15,), 14: (12,), 15: (13,), 17: (4,),
                  18: (13,), 19: (14,), 21: (15,), 23: (16,), 24: (17,), 25: (18,), 26: (19,)}
 ANY_BAG_SLOT = 0xffffffff
+# results of S->C 0x31a (texts in the client, 0x6cf2ec)
+FULL, INVALID_SLOT, CANNOT_WEAR = 0x6001, 0x6007, 0x6012      # My bag is full. Invalid slot. You cannot equip this
 
 # look fields of the hero (1.3 fields + 1): position -> field, filled with the item entry
 # (1.3: 0 head 37, 2 shoulders 38, 3 shirt 39, 4 chest 40, 5 legs 41, 6 feet 42, 7 hands 43,
@@ -90,6 +92,8 @@ def look_fields(c):
         if it["slot"] in WEAPON_FIELDS and row(it):
             k = WEAPON_FIELDS[it["slot"]]
             f[k], f[k + 1] = row(it)[items.C_CLASS], row(it)[2]
+    if c.get("hide_helmet"):            # Options > Game Settings: the client itself clears only this field in its list
+        f[VISIBLE_FIELDS[0]] = 0        # of characters (bit 0 of the "flag" of gs.LIST_LAYOUT), not the costume's head
     return f
 
 
@@ -190,6 +194,11 @@ class Equipment:
         kind = items.kind_of(it["entry"])
         return slot in items.bag_range(c, kind) or slot in items.box_range(c, kind) or (now is not None and slot in now)
 
+    def refuse(self, code):
+        """S->C 0x31a (0x55aafc): u32 why not, a red line on the screen. The windows wait for the answer to every request:
+        without it the lists of the Character window do not open again."""
+        self.s.send(0x31a, struct.pack("<I", code))
+
     def on_equip(self, src, item_id, flag, target):
         c = self.hero
         it = next((x for x in items.carried(c) if items.guid(x) == item_id), None)
@@ -204,6 +213,7 @@ class Equipment:
             dst = target if target in EQUIP_SLOTS else slot_for(c, it)
         if dst is None:
             log(f"GS equip {items.name(it['entry'])}: no position")
+            self.refuse(CANNOT_WEAR)
             return
         self.on_move(src, item_id, dst, ANY_BAG_SLOT)
 
@@ -220,36 +230,43 @@ class Equipment:
         it = next((x for x in items.bag(c) if items.guid(x) == item_id), None)
         if it is None or it["slot"] != src:
             log(f"GS move: item {item_id:#x} not at {src}")
+            self.refuse(INVALID_SLOT)
             return
         if src in items.WORN_PRISMS:
             return                          # only from the Manaprism window (gems.on_prism)
         if items.in_box(c, src) and not storage.at_box(self.s):
             log("GS move: the storage box is far")
+            self.refuse(INVALID_SLOT)
             return
         if dst == ANY_BAG_SLOT:
             dst = free if free != ANY_BAG_SLOT else items.free_slot(c, it["entry"])
             if dst is None or dst == ANY_BAG_SLOT:
                 log(f"GS take off {items.name(it['entry'])}: bag full")
+                self.refuse(FULL)
                 return
         if dst in EQUIP_SLOTS:
             err = why_not(c, it, dst)
             if err:
                 log(f"GS equip {items.name(it['entry'])}: {err}")
+                self.refuse(CANNOT_WEAR)
                 return
         elif not (items.in_bag(c, dst) or (items.in_box(c, dst) and storage.at_box(self.s))) \
                 or not self.belongs(it, dst):
             log(f"GS move {items.name(it['entry'])}: bad position {dst}")
+            self.refuse(INVALID_SLOT)
             return
         other = at(c, dst)
         if other is not None and src in EQUIP_SLOTS and why_not(c, other, src):
             log(f"GS move: {items.name(other['entry'])} cannot go to {src}")
+            self.refuse(INVALID_SLOT)
             return
         if other is not None and src not in EQUIP_SLOTS and not self.belongs(other, src):
             log(f"GS move: {items.name(other['entry'])} cannot go to {src}")
+            self.refuse(INVALID_SLOT)
             return
         if dst in EQUIP_SLOTS and gems.twice(c, it, dst):
             log(f"GS equip {items.name(it['entry'])}: its Unique Equipped gem is already worn")
-            self.s.send(0x31a, struct.pack("<I", gems.ALREADY_WORN))
+            self.refuse(gems.ALREADY_WORN)
             return
         self.s.send(0x312, struct.pack("<QII", items.guid(it), src, dst))
         it["slot"] = dst

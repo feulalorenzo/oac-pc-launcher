@@ -108,6 +108,7 @@ class Auras:
         self.stacks = {}         # spell -> how many times a buff of self.buffs counts, if more than one
         self.slows = {}          # spell -> (end, PCT): another player slowed the hero (mounts.bonus_speed)
         self.active = {}         # spell -> end: every aura on the hero (talent procs that need one)
+        self.loops = {}          # spell -> task of its healing (or of what it does again and again) on the hero
         self.fx = {}             # (spell, caster) -> classfx.Aura: those of the classes' skills
 
     def active_buffs(self):
@@ -172,10 +173,10 @@ class Auras:
                 on_cr = True
                 log(f"GS   {r[3]}: creature {cr.guid & 0xffffffff} stunned for {dur / 1000:.0f} s")
             elif e[7] == AGAIN and self_buff(e[11]):      # "Every 2 sec., your Block level increases by 40"
-                self.spawn(self.again(e[11], base, interval, dur / 1000))
+                self.loops[spell] = self.spawn(self.again(e[11], base, interval, dur / 1000))
                 on_hero = True
             elif k == "hot" and base > 0:
-                self.spawn(self.hot(spell, int(base * (1 + 0.1 * level)), interval, dur / 1000))
+                self.loops[spell] = self.spawn(self.hot(spell, int(base * (1 + 0.1 * level)), interval, dur / 1000))
                 on_hero = True
             elif k == "buff" and e[4] == 2:              # "Reduces the Armor Value of your target"
                 if cr is not None:
@@ -291,6 +292,39 @@ class Auras:
             self.active.pop(spell, None)
             self.hide(self.s.hero_guid, spell)
             self.changed(spell)
+
+    def cancel(self, spell):
+        """The Cancel button of a buff: it ends now, whoever gave it. Not what harms the hero, nor the flag of a battlefield."""
+        import battlefield
+        import characters
+        import gearfx
+        s = self.s
+        if spell not in SPELLS or spell == battlefield.CARRYING:
+            return
+        done = False
+        for a in [a for a in list(self.fx.values()) if int(a) == spell and not a.bad]:
+            classfx.remove(s.combat, a)
+            done = True
+        if s.hero.get("buffs"):                 # of an item: it would come back at the next login
+            left = [b for b in s.hero["buffs"] if b.get("spell") != spell]
+            if len(left) != len(s.hero["buffs"]):
+                s.hero["buffs"] = left
+                characters.update(s.hero["id"], buffs=left)
+        if spell in self.buffs:
+            self.stop_buff(spell)
+            done = True
+        if spell == self.shield_spell:
+            self.drop_shield()
+            done = True
+        loop = self.loops.pop(spell, None)
+        if self.reduce.pop(spell, None) is not None or (loop is not None and not loop.done()):
+            if loop is not None:
+                loop.cancel()
+            self.active.pop(spell, None)
+            self.hide(s.hero_guid, spell)
+            done = True
+        done = gearfx.show_again(s.combat, spell) or done
+        log(f"GS {SPELLS[spell][3]}: " + ("cancelled" if done else "cannot be cancelled"))
 
     def spawn(self, coro):
         self.tasks = [t for t in self.tasks if not t.done()]
