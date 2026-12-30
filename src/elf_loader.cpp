@@ -1,5 +1,7 @@
 #include "elf_loader.h"
 #include "mem.h"
+#include "lists.h"
+#include <tuple>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -76,6 +78,8 @@ bool elf_load(const std::string& path, LoadedModule& m, const ImportResolver& re
     u64 maxv = 0;
     for (int i = 0; i < eh->phnum; i++) if (ph[i].type == PT_LOAD) maxv = std::max(maxv, ph[i].vaddr + ph[i].memsz);
     m.size = (maxv + 0xffff) & ~0xffffull;
+    const u64 lists_area = m.size;                           // trampolines of lists.cpp
+    m.size += 0x10000;
     const u64 hook_area = getenv("OAC_HOOK") ? m.size : 0;   // trampolines for OAC_HOOK (debug)
     if (hook_area) m.size += 0x10000;
     m.base = static_cast<u8*>(mem_alloc(m.size));
@@ -165,6 +169,15 @@ bool elf_load(const std::string& path, LoadedModule& m, const ImportResolver& re
         if (!memcmp(at, was, sizeof was)) memcpy(at, now, sizeof now);
         else logf("elf: rune balance handler not found");
     }
+    // The dot beside the hero's portrait (HUD, 0x691cf4): green up to 500 ms of delay to the server and yellow up to 2000 on
+    // the mobile networks of then. Here 80 and 200 (cmp w8, #n).
+    for (auto [off, was, now] : {std::tuple<u64, u32, u32>{0x691cf4, 0x7107d11fu, 0x7101411fu}, {0x691d38, 0x711f411fu, 0x7103211fu}})
+        if (m.size > off) {
+            u32* at = reinterpret_cast<u32*>(m.base + off);
+            if (*at == was) *at = now;
+            else logf("elf: the delay of the dot not found at %llx", (unsigned long long)off);
+        }
+    if (path.find("libGame") != std::string::npos) lists_install(m, lists_area);
     if (hook_area) install_hooks(m, hook_area);
     g_modules.push_back(&m);
     logf("elf: loaded %s at %p (size %zx, %zu exports, %zu init)", path.c_str(), m.base, m.size, m.exports.size(), m.init_array.size());

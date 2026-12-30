@@ -10,6 +10,7 @@
 #include "hle.h"
 #include "jni.h"
 #include "keys.h"
+#include "lists.h"
 #include "miniz.h"
 #include "overlay.h"
 #include <SDL.h>
@@ -113,6 +114,7 @@ static u64 inst(const char* cls) {
 // (0), WASD (1) and Space (2). Camera: world view *0x1644620, +0x190, +0x30; distance at +0x9c.
 static float g_zoom = 0;         // wheel notches not used yet, > 0 = closer
 static float g_zoom_to = -1;     // distance the camera is moving to, < 0 = still
+static int g_wheel_x = -1, g_wheel_y = -1;      // where the wheel turns, game coordinates (tests; -1 = where the mouse is)
 
 // The windows over which the game itself does not turn the camera (0x2a4848): the wheel does nothing there.
 static bool zoom_window_open(u64 base) {
@@ -164,6 +166,77 @@ static void zoom_update(LoadedModule& game) {
     if (end) next = g_zoom_to;
     call_guest(base + 0x3097b0, {cam}, {next});
     if (end) { g_zoom_to = -1; *(u8*)(base + 0x1646f51) = 1; }   // the game saves the distance ("cameraDist")
+}
+
+// The wheel over a window. The list under the mouse is moved directly (lists.cpp); the bag and the shop have pages, one for each
+// notch; the lists of other kinds only know a finger: it comes down where the mouse is, goes up or down, stops (or the list
+// would go on by itself) and leaves far from there, or the button it came down on would take it for a press.
+struct Scroll {
+    float left = 0;              // points still to go, > 0 = towards the top
+    int mx = 0, my = 0, still = 0;
+    u64 list = 0; bool sideways = false;
+    int x = 0, y = 0;            // the finger
+    bool down = false;
+    int page = 0, wait = 0;      // the finger turns a page, > 0 = towards the first one
+    bool tap = false;
+};
+static Scroll g_scroll;
+template <class Touch> static void scroll_end(LoadedModule& game, Touch touch) {
+    Scroll& s = g_scroll;
+    if (s.list) lists_stop(game, s.list);
+    if (s.down) {
+        if (!s.tap && !s.page) { s.x = g_gw - 2; touch("nativeTouchMoved", s.x, s.y); }
+        touch("nativeTouchReleased", s.x, s.y);
+    }
+    s = {};
+}
+template <class Touch> static void scroll_update(LoadedModule& game, bool mouse_down, Touch touch) {
+    static const float kNotch = 80, kStep = 40;              // points for a notch, and at most in a frame
+    static const int kPage = 13, kPageStep = 24;             // frames of the finger that turns a page, and points for each
+    Scroll& s = g_scroll;
+    u64 base = (u64)game.base;
+    if (g_zoom && !mouse_down && (s.list || s.down || s.wait || ((keys_window_open() || zoom_window_open(base)) && !zoom_map(base)))) {
+        s.left = std::clamp(s.left + g_zoom * kNotch, -1200.f, 1200.f);
+        g_zoom = 0;
+        if (!s.list && !s.down) {
+            if ((s.mx = g_wheel_x) >= 0) s.my = g_wheel_y;
+            else { SDL_GetMouseState(&s.mx, &s.my); s.mx = (int)gx(s.mx); s.my = (int)gy(s.my); }
+        }
+    }
+    if (mouse_down) { if (s.list || s.down) scroll_end(game, touch); s = {}; return; }
+    if (s.wait) { s.wait--; return; }
+    if (s.page) {                                            // a page is being turned
+        if (s.still++ < (s.tap ? 2 : kPage)) { if (!s.tap) touch("nativeTouchMoved", s.x += s.page * kPageStep, s.y); return; }
+        touch("nativeTouchReleased", s.x, s.y);
+        s.down = false; s.page = 0; s.still = 0; s.wait = 8;
+        return;
+    }
+    if (!s.list && !s.down) {
+        if (std::abs(s.left) < 1) return;
+        s.still = 0;
+        if (!(s.list = lists_at(game, s.mx, s.my, s.sideways))) {
+            s.x = s.mx; s.y = s.my;
+            WheelHow how = keys_wheel_at(s.x, s.y, s.left > 0);
+            if (how == WHEEL_NONE) { s = {}; return; }
+            if (how != WHEEL_FINGER) {
+                if (std::abs(s.left) < kNotch) return;       // a trackpad sends small fractions: they add up
+                s.page = s.left > 0 ? 1 : -1; s.tap = how == WHEEL_TAP;
+                s.left -= s.page * kNotch;
+                s.left = std::clamp(s.left, -2 * kNotch, 2 * kNotch);
+            }
+            s.down = true;
+            touch("nativeTouchPressed", s.x, s.y);
+            return;
+        }
+    }
+    float step = std::clamp(s.left, -kStep, kStep);
+    if (!step) { if (++s.still > 6) scroll_end(game, touch); else if (s.down) touch("nativeTouchMoved", s.x, s.y); return; }
+    s.still = 0;
+    s.left -= step;
+    if (s.list) { if (!lists_move(game, s.list, s.sideways, step)) s = {}; return; }
+    int to = std::clamp((int)std::lround(s.y + step), 1, g_gh - 2);
+    if (to == s.y) { float left = s.left + step; int mx = s.mx, my = s.my; scroll_end(game, touch); s.left = left; s.mx = mx; s.my = my; s.wait = 2; }   // the edge of the screen: from the start again
+    else touch("nativeTouchMoved", s.x, s.y = to);
 }
 
 // Camera keys: they add to the two angles of the camera (yaw +0x94, pitch +0x98) with the functions that a finger dragged on
@@ -324,6 +397,7 @@ int platform_run(LoadedModule& game) {
     set_sizes();
     keys_init();
     bool running = true, mouse_down = false;
+    auto touch0 = [&](const char* what, int x, int y) { jni_call_native(N("MainActivity", what), activity, {(u64)x, (u64)y, 0}); };
     u64 frame = 0;
     while (running) {
         SDL_Event e;
@@ -333,7 +407,7 @@ int platform_run(LoadedModule& game) {
             case SDL_MOUSEBUTTONDOWN:
                 if (e.button.button != SDL_BUTTON_LEFT) { if (!platform_kb_active()) keys_press(kMouseKey + e.button.button, SDL_GetModState() & KMOD_SHIFT); }
                 else if (keys_mouse((int)gx(e.button.x), (int)gy(e.button.y), true)) {}
-                else { mouse_down = true; jni_call_native(N("MainActivity", "nativeTouchPressed"), activity, {gx(e.button.x), gy(e.button.y), 0}); }
+                else { scroll_end(game, touch0); mouse_down = true; jni_call_native(N("MainActivity", "nativeTouchPressed"), activity, {gx(e.button.x), gy(e.button.y), 0}); }
                 break;
             case SDL_MOUSEMOTION:
                 if (mouse_down) jni_call_native(N("MainActivity", "nativeTouchMoved"), activity, {gx(e.motion.x), gy(e.motion.y), 0});
@@ -391,7 +465,10 @@ int platform_run(LoadedModule& game) {
                     else if (what == 'u') ui_dump(game);
                     else if (what == 'h') { for (size_t i = 1; i < rest.size(); i++) keys_test_hold(rest[i], (int)d); }   // "h 40:wd" keys held for 40 frames
                     else if (what == 'c') live_call(game, rest);
-                    else if (what == 'w' && !rest.empty()) g_zoom += (float)atof(rest.c_str() + 1);
+                    else if (what == 'w') {   // "w 0:-3" the wheel, "w 0:-3@x,y" with the mouse there
+                        float v = 0; int wx = -1, wy = -1; sscanf(rest.c_str(), ":%f@%d,%d", &v, &wx, &wy);
+                        g_zoom += v; g_wheel_x = wx; g_wheel_y = wy;
+                    }
                     else if (what == 'x') {   // "x 0:Shift+V" a key, as from the keyboard
                         std::string k = rest.substr(1); SDL_Event w{}; w.type = SDL_KEYDOWN;
                         if (k.rfind("Ctrl+", 0) == 0) { w.key.keysym.mod = KMOD_LCTRL; k = k.substr(5); }
@@ -564,6 +641,7 @@ int platform_run(LoadedModule& game) {
                 if (frame == f) { SDL_Event w{}; w.type = SDL_MOUSEWHEEL; w.wheel.y = (int)v; w.wheel.preciseY = v; SDL_PushEvent(&w); }
             }
         }
+        scroll_update(game, mouse_down, touch0);
         zoom_update(game);
         look_update(game);
         {

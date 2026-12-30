@@ -159,6 +159,16 @@ static bool covered() {
     for (int w : {0x338, 0x340, 0x248, 0x358, 0x5c0, 0x5c8, 0x5d8, 0x640, 0x648, 0x6d8, 0x710}) if (vis(w)) return true;
     return false;
 }
+bool keys_window_open() { return g_game && ui() && (!in_world() || menu_tab() >= 0 || covered() || vis(W_LOOT)); }
+WheelHow keys_wheel_at(int& x, int& y, bool up) {
+    bool side = x > 290 && x < 912;
+    if (menu_tab() >= 0 && x >= 912) return WHEEL_NONE;                                      // beside the menu: the world
+    if (vis(0x358) && !vis(0x378)) { x = up ? 320 : 524; y = 674; return WHEEL_TAP; }       // the shop: its two arrows
+    if (menu_tab() == 0 && vis(0x2b0) && side) { x = up ? 370 : 668; y = 294; return WHEEL_PAGE; }   // the bag: between its cells
+    // In the options a finger on a slider moves it (camera sensitivity, volume): it comes down lower, where there are none.
+    if (vis(0x408) && side) y = up ? 440 : 640;
+    return WHEEL_FINGER;
+}
 static void back() {   // what the Back button of a phone does: closes the window on top, or opens the menu
     if (vis(W_CHAT)) { show(W_CHAT, false); return; }
     call_guest(fn(0x288c74), {4}); call_guest(fn(0x288e4c), {4});
@@ -452,9 +462,10 @@ void keys_draw(LoadedModule& game) {
     if (!in_world()) { g_open = false; return; }
     if (!covered()) {
         if (bar_open()) draw_bar_tags();
-        else if (vis(W_WHEEL)) {
-            int first = (int)call_guest(fn(0x692384), {ui()});
-            for (int i = 0; i < 3; i++) if (first + i < 6) tag(kWheelPos[i][0], kWheelPos[i][1] + 20, g_a[g_first_slot - 6 + first + i].key);
+        else if (vis(W_WHEEL) && (menu_tab() < 0 || menu_tab() == 3)) {   // (of the menu only the spells show it)
+            // the turn of the wheel in twelfths, cut and not rounded: a quarter turn, the second page, gives 2 and not 3
+            int first = (int)call_guest(fn(0x692384), {ui()}) >= 2 ? 3 : 0;
+            for (int i = 0; i < 3; i++) tag(kWheelPos[i][0], kWheelPos[i][1] + 20, g_a[g_first_slot - 6 + first + i].key);
         }
         if (menu_tab() >= 0) for (int i = 0; i < 8; i++) for (auto& a : g_a) if (a.kind == TAB && a.arg == i) tag(238, 124 + 75.f * i, a.key, 0x3a2614c0);
     }

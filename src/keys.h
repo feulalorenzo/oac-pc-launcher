@@ -10,6 +10,9 @@ void keys_draw(LoadedModule& game);                    // once a frame, between 
 enum KeyHold { HOLD_UP, HOLD_DOWN, HOLD_LEFT, HOLD_RIGHT, HOLD_JUMP, LOOK_LEFT, LOOK_RIGHT, LOOK_UP, LOOK_DOWN, HOLD_COUNT };
 void keys_test_hold(char key, int frames);           // tests: w, a, s, d, space or j, l, i, k (camera) is down for some frames
 bool keys_held(KeyHold what);                          // a movement or camera key is down (or the hero walks by itself)
+bool keys_window_open();                               // a window of the game is open (or the hero is not in the world yet)
+enum WheelHow { WHEEL_NONE, WHEEL_FINGER, WHEEL_PAGE, WHEEL_TAP };  // the window under the mouse wants a drag, one sideways, or its arrow pressed
+WheelHow keys_wheel_at(int& x, int& y, bool up);       // where the finger of the wheel comes down, if not under the mouse
 bool keys_report_open();                               // "Report to GM": its field asks for a name, here it takes a whole message
 bool keys_jump_at(int& x, int& y);                     // the bar on the right is open: the jump button is there
 static const int kMouseKey = 1000;                     // key number of mouse button n = kMouseKey + n

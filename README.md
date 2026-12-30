@@ -124,7 +124,7 @@ On first start the launcher extracts `libGame.so` and the fonts from your APK in
 
 Controls: **every window and spell has a key, and F12 opens the window where they are chosen**
 (kept in `gamedata/keys.txt`). The mouse acts as a finger (click = tap, drag = swipe), its **wheel
-moves the camera closer and farther**, within the game's own limits, and on the open map it zooms the map; the other buttons can be
+moves the camera closer and farther**, within the game's own limits, on the open map it zooms the map, and over a window it scrolls the list under the mouse; the other buttons can be
 given to an action like keys.
 
 | Default keys | |
@@ -178,7 +178,7 @@ or set `OAC_NO_SERVER=1`.
 | `OAC_ARENA_SIDE=N` | server: arena matches with N players a side (1 = two friends one against one) |
 | `OAC_ARENA_LEVEL=N` | server: level needed for the arena (75) |
 | `OAC_TAPS` / `OAC_KEYS` | scripted taps (`frame:x,y;...`) and typing (`frame:text;...`) for tests |
-| `OAC_LIVE` | file with commands for a running game (tests): `t n:x,y` tap, `k n:text` typing, `s n` picture, n frames from now; `x n:Shift+V` key, `i n:text` typing without Enter, `m n:x,y` click, `w n:notches` wheel (all at once), `h n:keys` keys held for n frames (w a s d, space, j l i k = camera), `u 0` logs the open windows, `c 0:off args` calls a function of the game |
+| `OAC_LIVE` | file with commands for a running game (tests): `t n:x,y` tap, `k n:text` typing, `s n` picture, n frames from now; `x n:Shift+V` key, `i n:text` typing without Enter, `m n:x,y` click, `w n:notches` wheel (all at once; `w n:notches@x,y` with the mouse there), `h n:keys` keys held for n frames (w a s d, space, j l i k = camera), `u 0` logs the open windows, `c 0:off args` calls a function of the game |
 | `OAC_WASD` | scripted movement keys for tests (`frame:wa@frames;...`) |
 | `OAC_JUMP` / `OAC_JUMP_AT` | scripted jump key for tests (`frame@frames;...`) / jump button position (`x,y`, game coordinates) |
 | `OAC_WHEEL` | scripted mouse wheel for tests (`frame:notches;...`, more than 0 = closer) |

@@ -69,7 +69,8 @@ place of the bar on the right, then press the new key (saved in gamedata/keys.tx
   7 8 9 0 - =  Shift+1 ... Shift+=  F1-F10      the 28 places of that bar
   Shift+V            other page of the bar
 The mouse acts as a finger: click = tap, drag = swipe; the wheel moves the camera
-closer and farther, and zooms the map while it is open. Where the game asks for text a box shows what you write:
+closer and farther, zooms the map while it is open and scrolls the lists of the
+windows. Where the game asks for text a box shows what you write:
 Enter confirms, Esc cancels, Tab shows the password.
 
 DEBUG (environment variables)
