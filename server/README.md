@@ -42,7 +42,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `lobby.py` | GLXFaceBookLobby lobby (TCP 9002, same as 1.3): login, room list, joining a room |
 | `world.py` | creatures and NPCs of the world from the client's tables (creature_spawns, creature_proto, creature_appearance) |
 | `gs.py` | game server (plain TCP 9001): login, list, name check, character creation and entering the world |
-| `characters.py` | characters saved in `data/characters.json` (per account) |
+| `characters.py` | characters saved in `data/characters.json` (per account); Delete on the character list removes one for good, and its number is never used again |
 | `combat.py` | combat: automatic attack, abilities with their cast time (moving interrupts it) and cooldown, monsters that fight back (with the pack they belong to), death, revival, regeneration |
 | `chase.py` | monsters notice a hero who comes near (about 8 m, more or less with the level), run after it and, beyond 40 m from their place (bosses 60), go back with full life: distances and speed are ours |
 | `starter.py` | new heroes: start in front of the first quest of their race, clothes and weapon of their class (unused level 1 items of the client: our choice) |

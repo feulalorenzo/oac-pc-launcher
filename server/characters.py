@@ -7,6 +7,7 @@ import copy
 import datetime
 import json
 
+import accounts
 from savefile import SaveFile, plain
 
 
@@ -55,7 +56,11 @@ def by_name(name):
 
 
 def create(uid, name, **fields):
-    cid = max([*FILE.data, 1000]) + 1
+    # never the number of a deleted character: its letters, its place in lists of friends... would be the new one's
+    ids = accounts.FILE.data
+    cid = max(*FILE.data, 1000, ids.get("last_character", 0)) + 1
+    ids["last_character"] = cid
+    accounts.FILE.save()
     c = {"id": cid, "account": int(uid), "name": name, "level": 1,
          "creation": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), **plain(fields)}
     FILE.data[cid] = c
@@ -67,6 +72,9 @@ def delete(uid, cid):
     c = FILE.data.get(cid)
     if c is None or str(c.get("account")) != str(uid):
         return None
+    ids = accounts.FILE.data
+    ids["last_character"] = max(*FILE.data, ids.get("last_character", 0))
+    accounts.FILE.save()
     del FILE.data[cid]
     FILE.changed(cid)
     return c

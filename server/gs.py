@@ -188,7 +188,7 @@ class Session:
 
 
 # What the login and character select screens receive: everything else is world traffic.
-SELECT_OPS = {0x05, 0x07, 0x2d, 0x33, 0x44, 0x46, 0x48, 0x4c, 0x4d, 0x5d}
+SELECT_OPS = {0x05, 0x07, 0x2d, 0x33, 0x44, 0x46, 0x48, 0x4a, 0x4c, 0x4d, 0x5d}
 # Session attributes that belong to the connection, not to the hero in the world.
 SESSION_KEYS = {"r", "w", "peer", "ip", "uid", "token"}
 BEFORE_LOGIN = {0x04, 0x18}
@@ -452,6 +452,29 @@ def on_create(s, p):
 def on_char_login(s, p):
     cid = Reader(p).u64() & 0xffffffff
     c = next((c for c in characters.of_account(s.uid) if c["id"] == cid), None)
+@handler(0x49)  # Delete on the character list, after "are you sure": u64 id, name string
+def on_delete(s, p):
+    """-> 0x4a (libGame 0x54dc34) u32 result, u32: with DELETE_OK the client asks for the list again. (0x5013 and some
+    seconds is "wait before deleting": nobody has to wait here)."""
+    cid = Reader(p).u64() & 0xffffffff
+    if not any(c["id"] == cid for c in characters.of_account(s.uid)):
+        log(f"GS delete character: {cid} is not of this account")
+        s.send(0x4a, struct.pack("<II", 0x5004, 0))
+        return
+    old = chat.ONLINE.get(cid)
+    if old is not None:                        # still in the world from another client
+        leave_world(old)
+        old.w.close()
+    if cid in group.GROUPS:
+        group.GROUPS[cid].remove(cid)
+    c = characters.delete(s.uid, cid)
+    g = guild.of_id(cid)
+    if g is not None:
+        guild.prune(g)
+    log(f"GS deleted character {c['name']!r} id={cid}, level {c.get('level', 1)}")
+    s.send(0x4a, struct.pack("<II", DELETE_OK, 1))
+
+
     if c is None:
         log(f"GS character login: {cid} not found")
         s.send(0x44, struct.pack("<I", 0x4002))
