@@ -7,16 +7,15 @@ item ids (items.tbl) separated by dots; empty fields when the page has nothing. 
 table has them (creature_proto col 53/54); the file's are for the others. The lines of 2651, 2654, 2655,
 2670, 3651, 3711, 4229 and 4231 are not from there: loot from the wiki, coins ours (lostbosses.py).
 
-boss_loot.txt: the loot of the bosses that the database lacks (Legend mode, the dungeons after the Hall of Nightmares,
-World Boss), as haradon-world.com and oac-head.com list it: "creature,creature|names of the items", "=id" the same as
-another line, "@name" one of the shared lists, "Name*" every piece to wear whose name begins so (a set). Names because those pages have no item ids: found here in the tables.
+bossloot.py: the loot of the bosses that the database lacks, by item name.
 """
 import os
 
+import bossloot
 import tables
+from common import HERE, log
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "creature_loot.txt")
+PATH = os.path.join(HERE, "creature_loot.txt")
 
 
 def _range(f):
@@ -69,13 +68,13 @@ def plain(name):
     return "".join(c for c in name.lower() if c.isalnum())
 
 
-def _boss_loot(path):
+def _boss_loot(text):
     """creature -> item ids. Of several items with the same name: the one that a hero of the boss's level can wear, the
     best of those."""
     found, lists, missing = _by_name(plain), {}, set()
     sets = _by_name(str.lower)
     level = {r[0]: r[4] for r in tables.load("creature_proto")[1]}
-    for ln in open(path, encoding="utf-8"):
+    for ln in text.splitlines():
         if "|" in ln and not ln.startswith("#"):
             who, names = ln.rstrip("\n").split("|", 1)
             for w in who.split(","):
@@ -115,8 +114,11 @@ def _boss_loot(path):
     return out, sorted(missing)
 
 
-LOOT_PATH = os.path.join(HERE, "boss_loot.txt")
-BOSS_LOOT, MISSING = _boss_loot(LOOT_PATH) if os.path.exists(LOOT_PATH) else ({}, [])
+BOSS_LOOT, MISSING = _boss_loot(bossloot.LOOT)
+if not DB:
+    log("ERROR: creature_loot.txt is missing or empty: monsters leave only generic loot")
+if not BOSS_LOOT:
+    log("ERROR: the loot of the bosses is empty (bossloot.py, or the item names of the tables): they leave generic loot")
 for _i, _its in BOSS_LOOT.items():
     _d = DB.setdefault(_i, {"coins": None, "damage": None, "drops": [], "given": []})
     _d["drops"] = _its
