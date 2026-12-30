@@ -25,8 +25,8 @@ Tapping the merchant sends C->S 0x138 like any NPC: the server answers with the 
 
 Buyback Merchant ("The Merchant's Employee", creature_proto col 74 & 4): a tap sends C->S 0x325 like the shops. This
 client has no window for what was sold (1.3 had a tab, with packets of its own), only the goods list: the last KEPT
-items the hero sold, anywhere, are its goods. The price is the one the client writes there, the buying price of the
-item (about three times what it was sold for), never less than what the merchant gave.
+items the hero sold, anywhere, are its goods. The price is the one the client writes there: what the item was
+sold for.
 """
 import re
 import struct
