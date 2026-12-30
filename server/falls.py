@@ -7,7 +7,8 @@ f32 speed, 3 f32 direction at the moment of the landing. Seen in the game: 5.5 s
 The damage was up to the original server. That fall damage was there is certain ("If the player dies due to fall damage, they
 will have no choice but to revive at the nearest graveyard", wiki, "Death"; a spell "decreases Falling Damage by 80%"), its
 numbers are not written anywhere: ours are those of the servers the game's packets come from (MaNGOS), where nothing happens up
-to 14 m and then each metre takes 1.8% of the life: 5% at 16 m, 48% at 40, all of it from 69.
+to 14 m and all the life goes at 69, brought to this world's size: a jump is 0.78 m high here and 1.64 there, so half of each.
+From 7 m on: 8% at 9 m, 26% at 14, 55% at 22, all of it from 35.
 """
 import math
 import random
@@ -20,7 +21,7 @@ from common import log
 
 LANDING = 0x226
 GRAVITY = 17.3
-SAFE_M, PER_M, LESS = 13.5, 0.018, 0.2426
+SAFE_M, PER_M, LESS = 6.8, 0.036, 0.2426
 SOFT, SOFT_PART = 2246, 0.2         # Blessing of the Mendel Tree: "Decreases Falling Damage by 80%"
 SETTLE_S = 4.0              # after a loading the hero drops to the ground by itself
 NO_REVIVE = "You died from a fall: you can only revive at the cemetery."
