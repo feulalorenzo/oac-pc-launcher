@@ -142,6 +142,8 @@ OWN = {
     "Poison Thorn": A("dot", 14991, 0.4, 14),
     "Wraith Blast": A("dot", 14992, 0.5, 16),
     "Wraith Explosion": A("nova", 2381, 2.8, 24, 4000, 10),     # Wraith Blast too
+    # Yilhdaan
+    "Shock Wave": A("nova", 18872, 2.6, 20, 2500, 8),           # Shock
     # World Bosses
     "Open Wound": A("dot", 13093, 0.4, 14),
     "Freeze": A("stun", 5187, 1.0, 22),
@@ -155,9 +157,16 @@ OWN = {
     "Brutality": A("rage", 20856, 0.4, 35, 0, 8),
 }
 
+# What the players read: the names inside spell_new are the developers' ("Pain_Field", "forst blast")
+SAME = {"Quake": "Earthquake", "Great Freeze": "Freeze", "Great Stun": "Stun", "Shock Wave": "Shock",
+        "Wraith Explosion": "Wraith Blast"}
+for _n, _a in OWN.items():
+    _a["name"] = SAME.get(_n, _n)
 
-def P(*names, phases=((50, "adds:2"), (20, "enrage")), enrage=0):
-    out = {"abilities": [OWN[n] for n in names], "phases": list(phases)}
+
+def P(*names, phases=((50, "adds:2"), (20, "enrage")), enrage=0, more=False):
+    """more: the pages have others without a name or an effect: the generic ones of its kind fill up to three."""
+    out = {"abilities": [OWN[n] for n in names], "phases": list(phases), "more": more}
     if enrage:
         out["enrage"] = enrage
     return out
@@ -186,10 +195,10 @@ SCRIPTS = {
             phases=[(80, "stronger"), (60, "stronger"), (40, "stronger"), (20, "enrage")], enrage=6665),  # Endless Power
     3110: P("Nightmare", enrage=7446),
     3111: P("Asphyxia", "Lethargy", "Sleepwalking", enrage=7446),
-    3129: P("Courage", "Hypersomnia", phases=[(50, "adds:3"), (20, "enrage")], enrage=7446),
-    3680: P("Electrostatic Field"),
-    3740: P("Mangle", "Impale"),
-    3742: P("Quake", "Electrostatic Field"),
+    3129: P("Courage", "Hypersomnia", phases=[(50, "adds:3"), (20, "enrage")], enrage=7446, more=True),
+    3680: P("Electrostatic Field", more=True),
+    3740: P("Mangle", "Impale", more=True),
+    3742: P("Quake", "Electrostatic Field", more=True),
     4929: P("Brutal Impact", "Phase Silence", "Furious Frosts", "The Grasping Flames", "Frost Bolt", "Nightmare Net"),
     4354: P("Holy Punishment", "Mind Control", "Holy Storm", "Holy Symbol", "Infect"),
     4358: P("Fire Explosion", "Mind Control", "Evil Stare", "Defense Break", "Beast Dance"),
@@ -209,6 +218,11 @@ SCRIPTS = {
     5739: _DEBRONEE,
     5743: P("Charm", "Shadow Mire", "Poison Thorn", "Wraith Blast", "Shield Bash"),
     5780: P("Wraith Blast", "Wraith Explosion"),
+    7049: P("Shock Wave", more=True),
+    7158: P("Stun", more=True),
+    7165: P("Shadow Fog", more=True),
+    7166: P("Fear", more=True),
+    7346: P("Stun", "Slow", more=True),
     6838: P("Open Wound", "Freeze", "Aquarius", "Shock"),
     7320: P("Nerve Poison", "Slow", "Stun", "Great Freeze", "Toxic"),
     7521: P("Great Stun", "Brutality"),

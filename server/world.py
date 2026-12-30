@@ -40,6 +40,20 @@ def fl(x):
 TELEPORTER_RANGE = 8.0
 
 
+_boss_damage = {}
+
+
+def boss_damage(level):
+    """For the bosses that hit for 1 in the table (Healique, Nacher, Teresa, Syphax Zotar: a script did the rest): the
+    median of the hits of the other bosses of about that level. Our estimate."""
+    if level not in _boss_damage:
+        hits = sorted((int(p[14] * p[12] / 1000), int(p[15] * p[12] / 1000)) for p in _proto.values()
+                      if p[3] >= BOSS_RANK and p[6] != FRIENDLY and p[12] and abs(p[4] - level) <= 2
+                      and p[15] * p[12] / 1000 >= level)
+        _boss_damage[level] = hits[len(hits) // 2] if hits else None
+    return _boss_damage[level]
+
+
 DUMMIES = {784, 1040, 1041, 1042, 1043, 1226, 2885, 2886, 2887, 3270, 4275, 5030}   # "Dummy", "Training Dummy"
 QUEST_DUMMIES = {1042, 5030}          # a quest wants them down: never more life than in the table
 
@@ -78,6 +92,8 @@ class Creature:
         # col 3: rank (2 elite, 4 boss, 5 world boss). The client's bosses are meant for a
         # group: for solo play their life and damage are reduced (SOLO_BOSS_HP / SOLO_BOSS_DMG)
         self.rank = p[3] if p else 0
+        if self.rank >= BOSS_RANK and self.dmg[1] < self.level and p[6] != FRIENDLY:
+            self.dmg = boss_damage(self.level) or self.dmg
         if self.rank >= BOSS_RANK:
             self.max_hp = max(1, int(self.max_hp * SOLO_BOSS_HP))
             self.dmg = (max(1, int(self.dmg[0] * SOLO_BOSS_DMG)), max(1, int(self.dmg[1] * SOLO_BOSS_DMG)))

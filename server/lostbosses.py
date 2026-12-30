@@ -74,8 +74,9 @@ CORE, EMBLEMACH = 26530, 28739
 LINES = [([SHADOW_PRINCE, FIRST + 12, FIRST + 13, FIRST + 14, FIRST + 15], False),
          ([CORE, EMBLEMACH], True)]
 # Rows of creature_spawns that must not be there: the device of Mechanical Origin's fight (hostile, 100 millions of
-# life, in the place of the boss); a friendly copy of Core, a prop of its script, standing inside the real one
-OUT = {26657, 26540}
+# life, in the place of the boss); a friendly copy of Core, a prop of its script, standing inside the real one;
+# the hidden creatures that called in the World Bosses, in the same place as theirs
+OUT = {26657, 26540, 35076, 35077, 35263}
 # Their loot comes from the wiki, that lists only the pieces of the boss: one is always there (our estimate)
 OWN_LOOT = {2651, 2654, 2655, 2670, 3651, 3711, 4229, 4231}
 

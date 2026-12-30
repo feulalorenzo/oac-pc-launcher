@@ -147,7 +147,9 @@ class Fight:
     def __init__(self, combat, cr):
         self.c, self.cr, self.s = combat, cr, combat.s
         sc = script(cr)
-        self.abilities = sc["abilities"]
+        self.abilities = list(sc["abilities"])
+        if sc.get("more"):
+            self.abilities += GENERIC.get(cr.mob_class, GENERIC[0])[:max(0, 3 - len(self.abilities))]
         self.phases = sorted(sc["phases"], key=lambda p: -p[0])
         self.enrage_spell = sc.get("enrage", ENRAGE.get(cr.mob_class, 6572))
         now = time.monotonic()
@@ -448,7 +450,7 @@ class Fight:
 
     def sname(self, ab):
         import skills
-        return skills.name(ab["spell"])
+        return ab.get("name") or skills.name(ab["spell"])
 
     # --- helpers -------------------------------------------------------------------------
     def add_entry(self):

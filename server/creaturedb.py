@@ -9,7 +9,7 @@ table has them (creature_proto col 53/54); the file's are for the others. The li
 
 boss_loot.txt: the loot of the bosses that the database lacks (Legend mode, the dungeons after the Hall of Nightmares,
 World Boss), as haradon-world.com and oac-head.com list it: "creature,creature|names of the items", "=id" the same as
-another line, "@name" one of the shared lists. Names because those pages have no item ids: found here in the tables.
+another line, "@name" one of the shared lists, "Name*" every piece to wear whose name begins so (a set). Names because those pages have no item ids: found here in the tables.
 """
 import os
 
@@ -94,6 +94,14 @@ def _boss_loot(path):
         lv = max(level.get(int(who), 70), 60)
         its = []
         for n in names_of(who):
+            if n.endswith("*"):
+                first = plain(n)
+                rows = [r for k, rs in found.items() if k.startswith(first) for r in rs
+                        if r[1] in (2, 4) and r[16] <= lv + 3 and r[5] >= 3 and "test" not in k]
+                its += sorted({r[0] for r in rows} - set(its))
+                if not rows:
+                    missing.add(n)
+                continue
             rows = found.get(plain(n))
             if not rows:
                 missing.add(n)
