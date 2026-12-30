@@ -130,8 +130,7 @@ def sold(c):
 
 
 def back_price(it):
-    r = items.ITEMS[it["entry"]]
-    return max(r[items.C_BUY], r[items.C_SELL]) * it.get("count", 1)
+    return items.ITEMS[it["entry"]][items.C_SELL] * it.get("count", 1)       # what the client's window shows
 
 
 def buyback_packet(its):
@@ -189,8 +188,7 @@ class Merchant:
         loot.give_money(self.s, -price)
         self.s.send(BUY_RESULT, struct.pack("<I", OK))
         log(f"GS bought back {items.name(entry)} x{it.get('count', 1)} for {price} copper")
-        self.back = list(c["sold"])
-        self.s.send(LIST, buyback_packet(self.back))
+        # the window goes on showing it until it is opened again (a new list does not change it): a second try is refused
 
     def on_buy(self, npc, pos, entry, n):
         cr = getattr(self.s, "creatures", {}).get(npc)
