@@ -164,7 +164,7 @@ async def battle(npc, cr):
     swing, bite = now + npc.attack_ms / 2000, now + max(cr.attack_ms, 800) / 1000
     chase.send(npc, 0x13a, struct.pack("<QQ", npc.guid, cr.guid))
     try:
-        while not (npc.dead or cr.dead or cr.hp <= 0 or cr.returning) and chase.flat(npc.pos, npc.home) <= LEASH \
+        while not (npc.dead or npc.hp <= 0 or cr.dead or cr.hp <= 0 or cr.returning) and chase.flat(npc.pos, npc.home) <= LEASH \
                 and chase.flat(npc.pos, cr.pos) <= LEASH and any(npc.guid in s.creatures for s in list(chat.ONLINE.values())
                                                                  if players.in_world(s)):
             now, d = time.monotonic(), chase.flat(npc.pos, cr.pos)
