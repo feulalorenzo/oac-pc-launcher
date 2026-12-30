@@ -98,7 +98,7 @@ def _boss_loot(path):
             if n.endswith("*"):
                 first = n[:-1].lower() + " "
                 rows = [r for k, rs in sets.items() if k.startswith(first) for r in rs
-                        if r[1] in (2, 4) and (r[16] == 0 or lv - 7 <= r[16] <= lv + 3) and r[5] >= 3]
+                        if r[1] in (2, 4) and (r[16] == 0 or lv - 8 <= r[16] <= lv + 3) and r[5] >= 3]
                 its += sorted({r[0] for r in rows} - set(its))
                 if not rows:
                     missing.add(n)
