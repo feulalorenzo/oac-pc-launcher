@@ -48,6 +48,7 @@ from common import log
 
 SWING_S = 2.0       # pace of the automatic attack
 MELEE_RANGE = 4.0
+BOW_RANGE = 25.0    # as Split Shot, Rapid Shot...
 # what the client writes (0x3047fc): "Miss", "Dodge", "Parry", "Block"; the damage left goes with a block too
 HIT_NORMAL, HIT_CRIT, HIT_BLOCK, HIT_PARRY, HIT_DODGE, HIT_MISS = 7, 5, 4, 2, 1, 0
 CORPSE_S, RESPAWN_S = 15, 20
@@ -57,6 +58,9 @@ MOB_TEST_DMG = float(os.environ.get("OAC_TEST_MOB_DMG", "1"))   # tests: damage 
 TEST_AURA = int(os.environ.get("OAC_TEST_AURA", "0"))   # tests: every cast also applies this spell's auras
 TEST_STUN = int(os.environ.get("OAC_TEST_STUN", "0"))   # tests: every monster hit stuns the hero with this spell
 CAST_MOVE = 0.5     # a step this long (m) stops the spell being cast
+# The client tells where the hero is twice a second, and where it stopped a moment after the button of a skill pressed at the
+# end of a run: until then the server believes it further back, and that last step is none
+CAST_SETTLE_S = 0.6
 TARGET_ALLY = 4                                             # spell_new col 30: an ally (the hero, solo)
 FREE_CAST = os.environ.get("OAC_TEST_FREE_CAST") == "1"   # tests: spells cost no rage/mana/energy
 if os.environ.get("OAC_TEST_PROC"):                         # tests: chance in % of every talent proc
@@ -141,6 +145,7 @@ def death_cost(level):
 REGEN_S, REGEN_PCT, PEACE_S = 3.0, 0.05, 6.0   # out of combat for PEACE_S: +5% life every 3 s
 PACK_RANGE = 10.0                                 # mates of a pack this near fight together (our guess)
 REACH = MELEE_RANGE                               # a monster hits from here, otherwise it comes nearer (chase.py)
+CLOSER = 0.5                                      # and between two hits as well, down to chase.STOP and this
 UNIT_DIED = 0x507
 UNIT_REVIVE = 0x92   # S->C u64 unit -> unit vfunc +0x298 (next to status +0x2c0): guess for 1.3 0x105
 
@@ -194,9 +199,11 @@ class Combat:
         self.auras.spawn(self.auras.worn_loop())
         self.auras.spawn(classfx.loop(self))
         self.auras.spawn(gearfx.footprints(self))
+        self.channel_at = 0.0    # when the skill below began
         self.channel = None      # (task, spell, where the hero was, end) of a skill that lasts as long as the hero stands still
         self.cooldowns = spells.Cooldowns(s)
         self.casting = None      # (task, spell, where the hero was) of a spell with a casting time
+        self.cast_at = 0.0       # when that began
         self.power = power.Power(s, lambda: bool(self.aggro) or (self.task is not None and not self.task.done()))
 
     def close(self):
@@ -315,7 +322,11 @@ class Combat:
                     if not await chase.step(self, cr):
                         break
                 elif now < swing:
-                    await asyncio.sleep(min(0.2, swing - now))
+                    if chase.flat(cr.pos, self.hero["pos"]) > chase.STOP + CLOSER:      # it hits from here, but comes on
+                        if not await chase.step(self, cr):
+                            break
+                    else:
+                        await asyncio.sleep(min(0.2, swing - now))
                 else:
                     if classfx.charmed(cr) is not None:
                         classfx.turncoat(cr)
@@ -528,6 +539,12 @@ class Combat:
         return True
 
     # ------------------------------------------------------------------ automatic attack
+    def reach(self):
+        """How far the automatic attack goes: a ranger with a bow shoots as far as with its skills."""
+        if classfx.archer(self.hero) and spells.weapon_at(self.hero, 15) is not None:
+            return BOW_RANGE
+        return MELEE_RANGE
+
     def start_auto(self, guid):
         cr = self.creature(guid)
         if cr is None or cr.hp <= 0 or self.dead or isinstance(cr, pvp.Rival) and classfx.hidden(cr.f):
@@ -549,7 +566,7 @@ class Combat:
                 cr = self.creature(self.target)
                 if cr is None or cr.hp <= 0:
                     break
-                if self.in_range(cr) and not self.stunned and self.casting is None:
+                if self.in_range(cr, self.reach()) and not self.stunned and self.casting is None:
                     rival = isinstance(cr, pvp.Rival)
                     kind = cr.f.avoid() if rival else None
                     if kind is not None:
@@ -779,6 +796,7 @@ class Combat:
             return
         on = target_struct(cr.guid, cr.pos) if cr else target_struct(self.hero_guid(), tuple(self.hero["pos"]))
         castfx.start(self.s, self.hero_guid(), spell, ms, on)
+        self.cast_at = time.monotonic()
         self.casting = (asyncio.ensure_future(self.cast_later(spell, cr.guid if cr else guid, ms)), spell,
                         tuple(self.hero["pos"]))
         log(f"GS {spell}: casting for {ms / 1000:.1f} s")
@@ -796,6 +814,7 @@ class Combat:
             ms = int(ms * racial.time(self.hero, racial.MINERALS))
         on = target_struct(ob.guid, ob.pos)
         castfx.start(self.s, self.hero_guid(), spell, ms, on)
+        self.cast_at = time.monotonic()
         self.casting = asyncio.ensure_future(self.work_later(spell, on, ms, then)), spell, tuple(self.hero["pos"])
 
     async def work_later(self, spell, on, ms, then):
@@ -868,7 +887,9 @@ class Combat:
 
     def on_move(self):
         classfx.on_move(self)
-        if self.casting is not None:
+        if self.casting is not None and time.monotonic() - self.cast_at < CAST_SETTLE_S:
+            self.casting = (*self.casting[:2], tuple(self.hero["pos"]))
+        elif self.casting is not None:
             (x, _, z), (a, _, b) = self.hero["pos"], self.casting[2]
             if (x - a) ** 2 + (z - b) ** 2 > CAST_MOVE ** 2:
                 self.interrupt("the hero moved")

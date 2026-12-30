@@ -86,6 +86,7 @@ CHANNELS = {16805, 17235, 17291, 17312, 17856, 17770, 18001, racial.NOCTURNE, ra
 SPENDS = {16833}                # Shredder: all the morale, not its cost
 PEACEFUL = {16376, 17977, 17424, 17568, 17577, *racial.ACTIVE}     # "You cannot use this skill during combat"
 RUSH, RUSH_STOP = 0x252, 2.0    # packet of a Charge; metres from the target where it stops (estimate)
+BODY = 1.0                      # m: a trap feels the side of a monster, not its middle (estimate)
 KILLS = 17961                   # Deadly Strike
 # passive spells that only another talent mentions, and what a talent that shares its 5th effect's mask really turns on
 WITH = {17105: (17106, 17107, 17108, 17989), 16591: (17079,)}
@@ -573,6 +574,7 @@ class Act:
                         self.at_once(e)
         t = self.f.auras.spawn(waves())
         if first in CHANNELS:
+            self.f.channel_at = time.monotonic()
             self.f.channel = (t, self.spell, where(self.f), time.monotonic() + secs)
 
     def length(self):
@@ -729,7 +731,7 @@ class Act:
         self.f.traps = {**old, self.spell: at}
         await asyncio.sleep(e[9] / 1000)
         while time.monotonic() < end and self.f.traps.get(self.spell) is at:
-            near = self.near([u for u in self.f.foes() if alive(u)], at, (e[5] or 200) / 100)
+            near = self.near([u for u in self.f.foes() if alive(u)], at, (e[5] or 200) / 100 + BODY)
             if near:
                 self.f.traps.pop(self.spell, None)
                 show_at(self.f, e[11], at)
@@ -1244,9 +1246,14 @@ def drop(u, flag):
 
 def on_move(f):
     """The hero took a step."""
+    import combat
     drop(f, B_MOVED)
-    ch = getattr(f, "channel", None)
-    if ch is not None and time.monotonic() < ch[3] and math.dist(ch[2][::2], where(f)[::2]) > 0.5:
+    ch, now = getattr(f, "channel", None), time.monotonic()
+    if ch is None or now >= ch[3] or math.dist(ch[2][::2], where(f)[::2]) <= 0.5:
+        return
+    if now - f.channel_at < combat.CAST_SETTLE_S:       # still the last step before the skill
+        f.channel = (*ch[:2], where(f), ch[3])
+    else:
         stop_channel(f, "the hero moved")
 
 
@@ -1500,6 +1507,7 @@ def launch(f, spell, guid_, main):
         if a in NEXT and touches(a, spell):
             remove(f, a)
     if base_of(real) in CHANNELS and row[31]:
+        f.channel_at = time.monotonic()
         f.channel = (None, real, where(f), time.monotonic() + act.length())
     hit = act.run()
     f.was_hidden = False
