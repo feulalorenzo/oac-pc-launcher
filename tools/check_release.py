@@ -14,10 +14,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = "Order and Chaos.app/"
 COMMON = {"README.txt", "gamedata/hosts.txt.example", "gamedata/server.txt"}
 KINDS = {       # name -> (files allowed, files required)
-    "OaC-Setup-windows-x64.exe": (COMMON | {"oac.exe", "SDL2.dll", "uninstall.exe"},
-                                  {"oac.exe", "SDL2.dll", "uninstall.exe", "gamedata/server.txt"}),
-    "OaC-Setup-linux-x64.tar.gz": (COMMON | {"oac"}, {"oac", "gamedata/server.txt"}),
-    "OaC-Mac.zip": ({APP + "Contents/" + f for f in ("Info.plist", "PkgInfo", "MacOS/oac", "Resources/server.txt",
+    "OaC-Setup-windows-x64.exe": (COMMON | {"oac.exe", "SDL2.dll", "uninstall.exe", "icon.ico"},
+                                  {"oac.exe", "SDL2.dll", "uninstall.exe", "icon.ico", "gamedata/server.txt"}),
+    "OaC-Setup-linux-x64.tar.gz": (COMMON | {"oac", "icon.png"}, {"oac", "icon.png", "gamedata/server.txt"}),
+    "OaC-Mac.zip": ({APP + "Contents/" + f for f in ("Info.plist", "PkgInfo", "MacOS/oac", "Resources/server.txt", "Resources/oac.icns",
                                                     "_CodeSignature/CodeResources")},
                     {APP + "Contents/MacOS/oac", APP + "Contents/Resources/server.txt"}),
 }

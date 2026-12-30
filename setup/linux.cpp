@@ -104,7 +104,7 @@ static void add_menu_entry(const std::string& dir) {
         else q += c;
     }
     std::ofstream(menu_entry()) << "[Desktop Entry]\nType=Application\nName=Order & Chaos Online\nComment=Order & Chaos Online 4.2.5 on PC\n"
-        "Exec=\"" << q << "\"\nIcon=" << dir << "/" << kIcon << "\nTerminal=false\nCategories=Game;\nX-OaC-Folder=" << dir << "\n";
+        "Exec=\"" << q << "\"\nIcon=" << dir << "/" << kIcon << "\nTerminal=false\nCategories=Game;\nStartupWMClass=oac\nX-OaC-Folder=" << dir << "\n";
 }
 
 static int do_install(InstallJob& job, bool quiet) {

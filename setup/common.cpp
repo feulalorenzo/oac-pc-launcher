@@ -22,7 +22,6 @@ static const uint64_t kLibSize = 23274816;
 static const uint32_t kLibCrc = 0x8f6ba11e;
 static const uint64_t kObbSize = 1976542673;
 static const uint32_t kObbCrc = 0x96ab744d;
-static const char* const kApkIcon = "res/0E.png";
 
 static fs::path P(const std::string& s) { return fs::u8path(s); }
 static std::string U(const fs::path& p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
@@ -188,26 +187,6 @@ struct Installer {
             ok = ok && mz_zip_writer_finalize_archive(&w);
             return (bool)mz_zip_writer_end(&w) && ok;
         }, damaged);
-        icon(r);
-    }
-
-    // the game's own icon for the shortcuts; without it the system's one is used
-    void icon(ZipReader& r) {
-        size_t n = 0;
-        std::unique_ptr<void, void (*)(void*)> png(mz_zip_reader_extract_file_to_heap(&r.z, kApkIcon, &n, 0), mz_free);
-        auto* b = (const unsigned char*)png.get();
-        if (!b || n < 24 || memcmp(b, "\x89PNG", 4) != 0) return;
-        std::string head;
-#ifdef _WIN32
-        // .ico = a small header and the PNG itself
-        auto le = [&](uint32_t v, int bytes) { while (bytes--) { head += (char)(v & 255); v >>= 8; } };
-        le(0, 2); le(1, 2); le(1, 2);
-        head += (char)b[19]; head += (char)b[23];           // width and height (0 = 256)
-        le(0, 2); le(1, 2); le(32, 2); le((uint32_t)n, 4); le(22, 4);
-#endif
-        FILE* f = open_file(dir / kIcon, true);
-        if (!f) return;
-        fwrite(head.data(), 1, head.size(), f); fwrite(b, 1, n, f); fclose(f);
     }
 
     void obb() {

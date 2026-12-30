@@ -5,6 +5,7 @@
     <key>CFBundleName</key><string>Order and Chaos</string>
     <key>CFBundleDisplayName</key><string>Order and Chaos</string>
     <key>CFBundleExecutable</key><string>oac</string>
+    <key>CFBundleIconFile</key><string>oac</string>
     <key>CFBundleIdentifier</key><string>oac-pc-launcher</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

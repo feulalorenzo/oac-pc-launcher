@@ -7,7 +7,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 APP="$1/Order and Chaos.app"; shift
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 sed "s/@VERSION@/${VER:-0.4.6}/" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
-cp "$HERE/server.txt" "$APP/Contents/Resources/"
+cp "$HERE/server.txt" "$HERE/../icon/oac.icns" "$APP/Contents/Resources/"
 lipo -create "$@" -output "$APP/Contents/MacOS/oac"
 strip -S -x "$APP/Contents/MacOS/oac"
 chmod 755 "$APP/Contents/MacOS/oac"

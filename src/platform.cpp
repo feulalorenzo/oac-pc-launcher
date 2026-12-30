@@ -10,6 +10,7 @@
 #include "hle.h"
 #include "jni.h"
 #include "keys.h"
+#include "miniz.h"
 #include "overlay.h"
 #include <SDL.h>
 #include <chrono>
@@ -216,6 +217,22 @@ static void live_call(LoadedModule& game, const std::string& line) {
          (unsigned long long)a[3], (unsigned long long)r);
 }
 
+#ifdef OAC_WINDOW_ICON
+asm(".section .rodata\n.balign 16\noac_icon:\n.incbin \"" OAC_WINDOW_ICON "\"\noac_icon_end:\n.previous");
+extern "C" const u8 oac_icon[] asm("oac_icon"), oac_icon_end[] asm("oac_icon_end");
+static void set_icon() {                        // 128x128 RGBA, compressed (icon/)
+    std::vector<u8> px(128 * 128 * 4);
+    mz_ulong n = (mz_ulong)px.size();
+    if (mz_uncompress(px.data(), &n, oac_icon, (mz_ulong)(oac_icon_end - oac_icon)) != MZ_OK) return;
+    if (SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(px.data(), 128, 128, 32, 128 * 4, SDL_PIXELFORMAT_RGBA32)) {
+        SDL_SetWindowIcon(g_win, s);
+        SDL_FreeSurface(s);
+    }
+}
+#else
+static void set_icon() {}
+#endif
+
 void platform_open_window() {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) fatal("SDL_Init: %s", SDL_GetError());
     if (const char* ws = getenv("OAC_WINDOW")) sscanf(ws, "%dx%d", &g_w, &g_h);   // initial window size
@@ -255,6 +272,7 @@ void platform_open_window() {
         if (!make_window(false)) fatal("no usable OpenGL ES 2 or desktop OpenGL context");
         desktop = true;
     }
+    set_icon();
     gles_set_desktop(desktop);
     SDL_GL_SetSwapInterval(getenv("OAC_NO_VSYNC") ? 0 : 1);   // test in background: no vsync wait
     auto glGetString_ = (const char* (*)(unsigned))SDL_GL_GetProcAddress("glGetString");

@@ -70,6 +70,7 @@ static void register_app(const std::wstring& dir, bool desktop) {
     auto s = shortcuts();
     shortcut(s[0], dir);
     if (desktop) shortcut(s[1], dir);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);     // the icon may be new: draw it again
 }
 
 // ------------------------------------------------------------- the window
@@ -207,7 +208,7 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 static int window() {
     INITCOMMONCONTROLSEX ic{sizeof ic, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES}; InitCommonControlsEx(&ic);
     WNDCLASSW c{}; c.lpfnWndProc = proc; c.hInstance = GetModuleHandleW(nullptr); c.lpszClassName = L"OacSetup";
-    c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); c.hbrBackground = GetSysColorBrush(COLOR_WINDOW); c.hIcon = LoadIconW(nullptr, (LPCWSTR)IDI_APPLICATION);
+    c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); c.hbrBackground = GetSysColorBrush(COLOR_WINDOW); c.hIcon = LoadIconW(c.hInstance, MAKEINTRESOURCEW(1));
     RegisterClassW(&c);
     HDC dc = GetDC(nullptr); int dpi = GetDeviceCaps(dc, LOGPIXELSX); ReleaseDC(nullptr, dc);
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;

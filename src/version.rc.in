@@ -1,5 +1,6 @@
 // Who this program is, in Properties > Details and for the antivirus programs. Filled in by CMake.
 1 24 "@RC_MANIFEST@"
+1 ICON "@RC_ICON@"
 1 VERSIONINFO
 FILEVERSION @RC_NUMBERS@,0
 PRODUCTVERSION @RC_NUMBERS@,0

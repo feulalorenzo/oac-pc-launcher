@@ -29,6 +29,8 @@ STAGE=$ROOT/build/stage
 rm -rf "$STAGE"
 mkdir -p "$STAGE/linux/gamedata" "$STAGE/windows/gamedata" "$DIST"
 cp "$ROOT/build/linux-rel/oac" "$STAGE/linux/oac"
+cp "$ROOT/icon/oac.png" "$STAGE/linux/icon.png"             # for the menu entry and the shortcuts (setup.h, kIcon)
+cp "$ROOT/icon/oac.ico" "$STAGE/windows/icon.ico"
 cp "$ROOT/build/windows-rel/oac.exe" "$ROOT/build/windows-rel/SDL2.dll" "$STAGE/windows/"
 for d in "$STAGE/linux" "$STAGE/windows"; do
     cp "$ROOT/dist-files/README.txt" "$d/"
