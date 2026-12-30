@@ -24,7 +24,7 @@ GRAVITY = 17.3
 SAFE_M, PER_M, LESS = 6.8, 0.036, 0.2426
 SOFT, SOFT_PART = 2246, 0.2         # Blessing of the Mendel Tree: "Decreases Falling Damage by 80%"
 SETTLE_S = 4.0              # after a loading the hero drops to the ground by itself
-NO_REVIVE = "You died from a fall: you can only revive at the cemetery."
+NO_REVIVE = "You died from a fall: you revive at the cemetery."
 
 
 def height(p):
@@ -73,9 +73,12 @@ def on_land(s, p):
 
 
 def on_revive_here(s):
-    """True if the hero cannot revive on the spot: a fall killed it."""
+    """True if the hero cannot revive on the spot: a fall killed it. The client has closed the window by itself at the tap on
+    "Revive here": the hero goes to the cemetery at once, without paying."""
+    import gs
     if not getattr(s.combat, "fell", False):
         return False
     log("GS revive here: not after a fall")
     chat.system(s, NO_REVIVE)
+    gs.on_revive_cemetery(s, b"")
     return True
