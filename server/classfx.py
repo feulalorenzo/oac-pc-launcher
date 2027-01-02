@@ -1454,7 +1454,7 @@ def haste(f, shot):
 def button(f, spell):
     """The skill the hero has now for a button: its current rank, or what a talent put in its place."""
     import skills
-    spell = skills.rank(f.hero, spell)
+    spell = skills.current(skills.skill_level(f.hero), spell)
     return skills.replaced(f.hero).get(base_of(spell), spell)
 
 

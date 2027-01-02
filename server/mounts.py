@@ -129,11 +129,10 @@ def can_learn(c, spell):
         return False
     import crafting
     import itemfx
-    import skills
     if r[1] in crafting.SKILLSETS or spell in crafting.RECIPES:
         return True                     # professions and recipes (crafting.py)
     return r[1] in (SKILLSET_MOUNT, SKILLSET_RIDING) or spell in ANY_RANK.values() or spell == MECHANICAL \
-        or spell in itemfx.LEARNED or spell in skills.BOOKS.values()
+        or spell in itemfx.LEARNED
 
 
 def learn_spells_of(entry):
@@ -168,17 +167,6 @@ def learn(s, spells, entry=0):
     if isinstance(spells, int):
         spells = [spells]
     level = ITEMS[entry][16] if entry else 0
-    if entry and all(x in skills.BOOKS for x in spells):
-        spells = [skills.BOOKS[x] for x in spells]
-        level = max(level, *(SPELLS[x][skills.C_LEVEL] for x in spells))
-        mine = next((s for s in skills.from_talents(c) if skills.same(s, spells[0])), None)
-        if mine is None:                    # the talent gives the first rank, the one that the book asks for
-            log(f"GS {items_name(entry)}: the talent is needed")
-            chat.system(s, f"You need the talent that gives {spell_title(spells[0])} first.")
-            return False
-        if SPELLS[mine][skills.C_RANK] >= SPELLS[spells[0]][skills.C_RANK]:
-            chat.system(s, f"You already know {spell_title(mine)}, rank {SPELLS[mine][skills.C_RANK]}.")
-            return False
     if all(x in learned(c) for x in spells):
         log(f"GS {items_name(entry)}: already known")
         chat.system(s, f"You already know {spell_title(spells[0])}.")
@@ -187,7 +175,7 @@ def learn(s, spells, entry=0):
         log(f"GS {items_name(entry)}: level {level} is needed")
         chat.system(s, f"You need to be level {level}.")
         return False
-    if entry and spells[0] not in skills.OURS and not has_required(c, entry):
+    if entry and not has_required(c, entry):
         req = spell_title(ITEMS[entry][19])
         log(f"GS {items_name(entry)}: {req} is needed")
         chat.system(s, f"You need {req} first.")
@@ -204,8 +192,7 @@ def learn(s, spells, entry=0):
     import crafting
     if crafting.fields(c):
         s.send(0x9e, combat.value_update(s.hero_guid, crafting.fields(c)))
-    of_rank = f", rank {SPELLS[new[0]][skills.C_RANK]}" if new[0] in skills.OURS else ""
-    chat.system(s, f"You have learned {spell_title(new[0])}{of_rank}.")
+    chat.system(s, f"You have learned {spell_title(new[0])}.")
     log("GS learned " + ", ".join(f"{SPELLS[x][3]} ({x})" for x in new))
     return True
 

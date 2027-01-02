@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The ranks of the skills of the talents come from the books, they leave the bar with their talent, and the cooldowns hold.
+"""The skills of the talents grow with the level, leave the bar with their talent, and the cooldowns hold.
 
   OAC_OBB=main....obb python3 tools/check_ranks.py
 """
@@ -8,7 +8,6 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server"))
-import characters  # noqa: E402
 import classfx  # noqa: E402
 import merchants  # noqa: E402
 import mounts  # noqa: E402
@@ -23,15 +22,12 @@ def ranger(level, ups=(SPLIT,), **more):
     return {"id": 1, "kind": 3, "mastery": 130, "level": level, "talents": list(ups), **more}
 
 
-for books, rank in (((), 17084), ((18154,), 18154), ((18157, 18154), 18157)):      # never with the level alone
-    c = ranger(75, slots=[17084, 0, 0, 0, 0, 0], shortcuts={"3": [17084, 0, 0]}, learned=list(books))
-    level = books
+for level, rank in ((15, 17084), (21, 17084), (22, 18154), (63, 18159), (64, 18160), (72, 18584), (75, 18584)):
+    c = ranger(level, slots=[17084, 0, 0, 0, 0, 0], shortcuts={"3": [17084, 0, 0]})
     assert skills.from_talents(c) == [rank] and [s for s in skills.known(c) if skills.same(s, rank)] == [rank], level
     assert skills.bar(c)[0] == rank and skills.shortcuts(c)[3] == (rank, 0, 0), level
-c = ranger(75, (), slots=[18160, 0, 0, 0, 0, 0], learned=[18160])             # talents reset
-assert 18160 not in skills.known(c) and 18160 not in skills.bar(c)
-c["talents"] = [SPLIT]                                       # taken again: what was read stays
-assert skills.from_talents(c) == [18160]
+c = ranger(75, (), slots=[18584, 0, 0, 0, 0, 0])             # talents reset
+assert 18584 not in skills.known(c) and 18584 not in skills.bar(c)
 
 classes = {t: k for k, r in talents.CLASSES.items() for t in r[3:5] if t}
 for up, r in talents.UPGRADES.items():                       # every talent of every class, at its level and at 75
@@ -41,6 +37,10 @@ for up, r in talents.UPGRADES.items():                       # every talent of e
             assert s in classfx.MINE and skills.SPELLS[s][skills.C_LEVEL] <= max(level, 65 if c["kind"] == 5 else 0), (up, level, s)
         skills.spell_init(c)
 
+for npc in (4870, 4871, 4872, 4873):                         # the trainers: the Reset Scroll is left, no old books
+    goods = [r[2] for _, rows, _ in merchants.priced_tabs(npc) for r in rows]
+    assert goods and not any(mounts.learn_spells_of(e) for e in goods), npc
+
 
 class Session:
     hero = ranger(75)
@@ -48,28 +48,6 @@ class Session:
     def send(self, *a):
         pass
 
-
-# the books: the trainers sell them, each teaches its rank to who has the talent and the level
-characters.update = lambda *a, **k: None
-goods = {r[2] for n in (4870, 4872, 4873) for _, rows, _ in merchants.priced_tabs(n) for r in rows}
-taught = {e: skills.BOOKS[mounts.learn_spells_of(e)[0]] for e in goods if mounts.learn_spells_of(e)}
-assert [taught[e] for e in range(6952, 6959)] == list(range(18154, 18161))       # Split Shot II-VIII
-for hero, book, ok in ((ranger(75, ()), 6952, False), (ranger(21), 6952, False), (ranger(22), 6952, True),
-                       (ranger(75, learned=[18156]), 6953, False), (ranger(75, learned=[18156]), 6958, True)):
-    s = Session()
-    s.hero = hero
-    before = skills.from_talents(hero)
-    assert mounts.learn(s, mounts.learn_spells_of(book), book) == ok, book
-    assert skills.from_talents(hero) == ([taught[book]] if ok else before), book
-read = set()
-for up, r in talents.UPGRADES.items():                       # every book on sale can be read by someone
-    for s in skills.given(up) if r[3] in classes else ():
-        for e in [e for e, x in taught.items() if skills.same(x, s)]:
-            h = Session()
-            h.hero = {"id": 1, "kind": classes[r[3]], "mastery": r[3], "level": 75, "talents": [up]}
-            assert mounts.learn(h, mounts.learn_spells_of(e), e) and taught[e] in skills.known(h.hero), (up, e)
-            read.add(e)
-assert read == set(taught), set(taught) - read
 
 now = [100.0]
 time.monotonic = lambda: now[0]

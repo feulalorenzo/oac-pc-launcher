@@ -25,8 +25,8 @@ UPDATES = [
         "The automatic attack uses the weapon for the distance: the one in hand up to 4 metres, the bow or crossbow up to 25.",
         "Selecting an enemy no longer attacks it: start with Auto Attack or an attack skill. Clearing the target stops the attack.",
         "Arrows, bolts and spells that fly take effect when they reach the enemy.",
-        "The trainers sell books again: with the talent, they teach the next ranks of Split Shot, Sonic Slash, Lion King Strike,"
-        " Phoenix Storm, Fire of Faith and Ring of Healing. Each rank asks for its level.",
+        "Skills from talents (Split Shot, Scatter Shot, Blade Blast, Iron Smite...) grow with your level, up to their last rank.",
+        "The trainers no longer sell the old skill books, which taught nothing: every rank comes with your level.",
         "All class skills were checked against their descriptions: wrong damage, healing and durations were corrected.",
         "Pick All takes everything in the window, also from the other corpses around.",
         "Dungeons: who leaves the team or the game is taken out, and can go back into the same run if still in the team.",
