@@ -25,6 +25,8 @@ UPDATES = [
         "Selecting an enemy no longer attacks it: start with Auto Attack or an attack skill. Clearing the target stops the attack.",
         "Arrows, bolts and spells that fly take effect when they reach the enemy.",
         "Pick All takes everything in the window, also from the other corpses around.",
+        "Dungeons: who leaves the team or the game is taken out, and can go back into the same run if still in the team.",
+        "A dungeon starts over 5 minutes after the last player has left it, or when you change its difficulty.",
         "These notes: what is new, every time you start the game.",
     ]),
     ("December 30, 2026 - game version 0.4.7", [

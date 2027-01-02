@@ -334,6 +334,8 @@ def on_leave(s):
         return
     g.heroes[s.hero["id"]] = s.hero
     if not g.sessions():
+        import instances
+        instances.asleep(g)
         g.disband()
         return
     if g.leader == s.hero["id"]:

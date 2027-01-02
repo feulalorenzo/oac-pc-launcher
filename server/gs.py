@@ -206,6 +206,7 @@ def leave_world(s):
     next character login starts clean."""
     if getattr(s, "hero", None) is not None and chat.ONLINE.get(s.hero["id"]) is s:
         arena.on_leave_world(s)
+        instances.seen(s)
     players.leave(s)
     cb = getattr(s, "combat", None)
     if cb is not None:
@@ -499,6 +500,7 @@ def on_char_login(s, p):
         c.update(starter.place(c.get("race", 0)))
     arena.go_back(c)               # the server stopped during a match
     s.hero_guid = guid(c)
+    instances.outside(c)
     c["map"] = instances.place(s, c.get("map", 1))
     m, (x, y, z) = c.get("map", 1), c.get("pos", (0.0, 0.0, 0.0))
     log(f"GS character login {c['name']!r} id={cid} map={m} pos={x:.1f},{y:.1f},{z:.1f}")

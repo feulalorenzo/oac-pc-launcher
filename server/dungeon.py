@@ -65,6 +65,9 @@ def on_set_mode(s, new):
         log(f"GS dungeon mode: refused ({new}), the hero is inside a dungeon")
         s.send(0x691, struct.pack("<BI", new, 1))
         return
+    if new != mode(c):
+        import instances
+        instances.forget(s)
     c["dungeon_mode"] = new
     characters.update(c["id"], dungeon_mode=new)
     s.send(0x691, struct.pack("<BI", new, 0))
