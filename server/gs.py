@@ -53,6 +53,7 @@ import summons
 import guildrivals
 import guildspells
 import usable
+import visits
 import merchants
 import mail
 import lottery
@@ -217,6 +218,7 @@ def leave_world(s):
     trade.leave(s)
     chat.leave(s)
     if was_online:
+        visits.leave(s)
         group.on_leave(s)
         friends.tell_friends(s)
     if c is not None and "pos" in c:
@@ -563,6 +565,7 @@ def on_load_map_finish(s, p):
     group.on_enter(s)
     friends.send_lists(s)
     if first:
+        visits.enter(s)
         friends.tell_friends(s)
         asyncio.get_running_loop().call_later(8, in_world(lambda s, p: friends.on_enter(s)), s, b"")
         daily.on_enter(s)

@@ -34,6 +34,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `accounts.py` | local accounts (from 1.3), created at the first login |
 | `savefile.py` | the files in `data/`: in memory, written together a moment after a change, daily copies |
 | `guard.py` | limits for a server open to everybody: connections and new accounts per address, wrong passwords, packets, chat |
+| `visits.py` | the players page, `https://ADDRESS:8443/players`, for who runs the server: who is playing, where and since when, and the last 200 visits (5000 in `data/visits.json`). Behind a password, chosen with a link that is in the log. `python3 tools/check_visits.py` tries it without the game's tables |
 | `tools/admin.py` | accounts: list, new password, ban (with the server stopped) |
 | `tools/export_tables.py` | takes the game tables out of the OBB, for a server without the game |
 | `deploy/` | installer and systemd service for a machine that is always on (`../package-server.sh`) |

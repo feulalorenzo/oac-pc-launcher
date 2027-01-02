@@ -118,6 +118,19 @@ These need the server **stopped** first, and started again after:
 | New password for an account | `sudo /opt/oac-server/admin.sh password NAME` |
 | Keep an account out / let it in | `sudo /opt/oac-server/admin.sh ban NAME` / `unban NAME` |
 
+## Who is playing
+
+`https://ADDRESS:8443/players` shows who is playing and who came. The first time, take from the log the link to choose
+its password (it works once, and changes at every start until then):
+
+```sh
+sudo journalctl -u oac-server | grep "players page" | tail -n 1
+```
+
+The browser warns about the certificate, because the server makes its own: go on all the same. For another password,
+stop the server, delete `/opt/oac-server/data/players_page.json` and start it: there is a new link in the log. Entries
+and exits are counted from the first start with this page on.
+
 ## Update
 
 With a copy of the repository on the machine:

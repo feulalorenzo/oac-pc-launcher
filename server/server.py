@@ -17,6 +17,7 @@ import web  # noqa: E402
 import lobby  # noqa: E402
 import gs  # noqa: E402
 import savefile  # noqa: E402
+import visits  # noqa: E402
 from common import log  # noqa: E402
 
 
@@ -27,6 +28,7 @@ async def main():
     servers.append(await lobby.start_lobby(lobby.LOBBY_PORT))
     servers.append(await gs.start_gs())
     log("server ready")
+    visits.announce()
     work = asyncio.gather(savefile.run(), *(s.serve_forever() for s in servers))
     if sys.platform != "win32":
         for sig in (signal.SIGTERM, signal.SIGINT):
