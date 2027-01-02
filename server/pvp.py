@@ -134,7 +134,7 @@ def reduced(attacker, victim, dmg, magic, blocked=0):
 _depth = 0          # a talent that answers to damage with damage must not go back and forth for ever
 
 
-def hit(attacker, rival, dmg, crit, magic, blocked=0, dot=False):
+def hit(attacker, rival, dmg, crit, magic, blocked=0, dot=False, shot=False):
     """blocked: the damage that the rival's shield stops, if it blocks (an automatic attack)."""
     import itemfx
     global _depth
@@ -142,20 +142,21 @@ def hit(attacker, rival, dmg, crit, magic, blocked=0, dot=False):
     import arena
     import combat
     import procs
+    op = combat.RANGED_HIT if shot else combat.MELEE_HIT
     v = rival.f
     if v.dead or target(attacker.s, rival.guid) is None:
         return
     m = arena.match_of(v.s)
     if m is not None and m.immune(attacker.s, v.s):
-        attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, 0), quiet=True)
+        attacker.s.send(op, combat.melee_hit(attacker.hero_guid(), rival.guid, 0), quiet=True)
         return
     dmg = reduced(attacker, v, itemfx.taken(v, itemfx.dealt(attacker, dmg)), magic, blocked)
     beaten = duel.opponent(v.s) is attacker.s and dmg >= v.hp
     if beaten:                          # a duel ends before anybody dies
         dmg = v.hp - 1
     v.last_hit = attacker.last_hit = v.rival_hit = attacker.rival_hit = time.monotonic()
-    attacker.s.send(0x13e, combat.melee_hit(attacker.hero_guid(), rival.guid, dmg, crit,
-                                                     combat.HIT_BLOCK if blocked else None), quiet=True)
+    attacker.s.send(op, combat.melee_hit(attacker.hero_guid(), rival.guid, dmg, crit,
+                                                  combat.HIT_BLOCK if blocked else None), quiet=True)
     attacker.power.on_hit_dealt()
     v.power.on_hit_taken()
     v.set_hp(v.hp - dmg)

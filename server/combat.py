@@ -5,9 +5,12 @@ Packets (libGame 4.2.5; the 1.3 number in brackets):
   C->S 0x247 SPELL_CAST         u32 ability, u64 target (0x243)
   S->C 0x13a..0x143 single handler 0x55534c: u64 attacker, then by kind:
        0x13a MELEE_ATTACK_START u64 target (0x202)
+       0x13c RANGED_READY       u64 target, u32 visual: takes the bow in the hands (0x302168)
        0x13d ATTACK_STOP        nothing else (0x204)
        0x13e ATTACK_MELEE_HIT   u64 attacker, u64 victim, u64 victim, u32 kind, u32 damage,
                                 u32, u32 (0x206; kind 7 normal, 5 critical, 0 missed)
+       0x13f RANGED_SHOOT       u64 target, u32 visual, f32 speed of the arrow: gesture and arrow (0x302464)
+       0x140 ATTACK_RANGED_HIT  as 0x13e, without the gesture of the attacker
   S->C 0x93  OBJECT_STATUS      u64 unit (0x20a/0x40a), then vtable+0x2c0 (creature 0x2f1510): u32 level,
                                 life, mana, max life, max mana, u32; with life 0 the client makes it die
                                 (vtable+0x218: animation die_ground) (0x106)
@@ -51,9 +54,9 @@ from common import log
 SWING_S = 2.0       # pace of the automatic attack
 MELEE_RANGE = 4.0
 BOW_RANGE = 25.0    # of the weapon in position 15, for every class; as Split Shot, Rapid Shot...
-# An automatic shot has no packet of its own here: the blow's (0x13e) alone swings the blade, so the shot is shown as this
-# skill, the ranger's Split Shot (no cast bar), and then the blow, as the skills themselves do.
-SHOT_LOOK = 17084
+RANGED_READY, RANGED_SHOOT, MELEE_HIT, RANGED_HIT = 0x13c, 0x13f, 0x13e, 0x140
+SHOT_VISUAL = 81    # the client's own number for the plain shot (0x3021b8, 0x302598)
+ARROW_SPEED = 30.0  # metres a second, as in the 1.3
 # what the client writes (0x3047fc): "Miss", "Dodge", "Parry", "Block"; the damage left goes with a block too
 HIT_NORMAL, HIT_CRIT, HIT_BLOCK, HIT_PARRY, HIT_DODGE, HIT_MISS = 7, 5, 4, 2, 1, 0
 CORPSE_S, RESPAWN_S = 15, 20
@@ -598,11 +601,11 @@ class Combat:
         """Seconds between two hits, with the haste levels of gear and buffs."""
         return SWING_S * 100 / max(20, 100 + stats.haste_pct(self.hero, self.mods()) + classfx.haste(self, shot))
 
-    def misses(self, cr, magic=False):
+    def misses(self, cr, magic=False, shot=False):
         """The hero's hit on cr misses: 5%, less with the hit levels (stats.miss_pct)."""
         if random.random() * 100 >= stats.miss_pct(self.hero, self.mods(), magic):
             return False
-        self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=HIT_MISS), quiet=True)
+        self.s.send(RANGED_HIT if shot else MELEE_HIT, melee_hit(self.hero_guid(), cr.guid, 0, kind=HIT_MISS), quiet=True)
         log(f"GS the hero misses {cr.guid:#x}")
         self.provoke(cr)
         return True
@@ -617,6 +620,21 @@ class Combat:
             return bow and equipment.weapon(self.hero) is None
         return True if bow and self.in_range(cr, BOW_RANGE) else None
 
+    drawn = None        # guid of the target the ranged weapon is out for
+
+    def draw(self, cr, shot):
+        """Shows the weapon of the next automatic hit in the hands, and the shot if it is one."""
+        me = self.hero_guid()
+        if shot:
+            if self.drawn != cr.guid:
+                self.drawn = cr.guid
+                self.s.send(RANGED_READY, struct.pack("<QQI", me, cr.guid, SHOT_VISUAL))
+            self.s.send(RANGED_SHOOT, struct.pack("<QQIf", me, cr.guid, SHOT_VISUAL, ARROW_SPEED), quiet=True)
+        elif self.drawn is not None:
+            self.drawn = None
+            self.s.send(0x13d, struct.pack("<Q", me))       # the only way out of the ranged stance
+            self.s.send(0x13a, struct.pack("<QQ", me, cr.guid))
+
     def start_auto(self, guid):
         cr = self.creature(guid)
         if cr is None or cr.hp <= 0 or self.dead or isinstance(cr, pvp.Rival) and classfx.hidden(cr.f):
@@ -630,6 +648,7 @@ class Combat:
         if self.task and not self.task.done():
             self.task.cancel()
         self.task = None
+        self.drawn = None
         self.s.send(0x13d, struct.pack("<Q", self.hero_guid()))
 
     async def auto_loop(self):
@@ -641,19 +660,20 @@ class Combat:
                 shot = self.aim(cr)
                 if shot is not None and not self.stunned and self.casting is None:
                     rival = isinstance(cr, pvp.Rival)
-                    if shot:
-                        castfx.go(self.s, self.hero_guid(), SHOT_LOOK, target_struct(cr.guid, cr.pos), [cr.guid])
+                    self.draw(cr, shot)
                     kind = cr.f.avoid() if rival else None
                     if kind is not None:
-                        self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=kind), quiet=True)
+                        self.s.send(RANGED_HIT if shot else MELEE_HIT, melee_hit(self.hero_guid(), cr.guid, 0, kind=kind),
+                                    quiet=True)
                         await asyncio.sleep(self.swing(shot))
                         continue
-                    if self.misses(cr):
+                    if self.misses(cr, shot=shot):
                         await asyncio.sleep(self.swing(shot))
                         continue
                     blocked = cr.f.block() if rival else 0
                     crit = not blocked and random.random() < self.crit_chance()
-                    self.hit(cr, int(self.damage(cr, shot) * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked)
+                    self.hit(cr, int(self.damage(cr, shot) * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked,
+                             shot=shot)
                     done = 0
                     if not shot or classfx.archer(self.hero):
                         done = procs.MELEE_CRIT if crit else procs.MELEE_NORMAL
@@ -665,14 +685,14 @@ class Combat:
             return
         self.task = None
 
-    def hit(self, cr, dmg, crit=False, magic=False, blocked=0, spell=None, dot=False):
+    def hit(self, cr, dmg, crit=False, magic=False, blocked=0, spell=None, dot=False, shot=False):
         """magic: the school of a spell (1 fire .. 6 shadow), or True for one without a school; spell: the class skill
-        that does it; dot: not a blow (an aura, a reflection)."""
+        that does it; dot: not a blow (an aura, a reflection); shot: of the automatic attack with the ranged weapon."""
         import bosses
         import itemfx
         dmg = classfx.received(self, cr, dmg, magic, spell)
         if isinstance(cr, pvp.Rival):
-            pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic, blocked, dot)
+            pvp.hit(self, cr, int(dmg * TEST_DMG), crit, magic, blocked, dot, shot)
             classfx.after_hit(self, cr, dot)
             return
         if cr.returning:
@@ -687,7 +707,7 @@ class Combat:
         dmg = min(dmg, cr.hp)
         cr.hp -= dmg
         cr.tapped = self
-        self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
+        self.s.send(RANGED_HIT if shot else MELEE_HIT, melee_hit(self.hero_guid(), cr.guid, dmg, crit))
         if not dot:
             self.power.on_hit_dealt()
         self.s.send(0x93, status(cr))

@@ -28,8 +28,8 @@ MOVE_LEN, STOP_LEN = 45, 29
 STOPPED, CAST_START, CAST_GO, CAST_STOP = 0x224, 0x24a, 0x24b, 0x24d
 CAST_REST_S = 0.8               # after a spell with a casting time: the gesture is over
 # unit first: revive, death, life, fields, hits, casts, auras, transformation, look, mounts
-UNIT_FIRST = {0x92, 0x507, STATUS, VALUES, 0x13a, 0x13d, 0x13e, 0x24a, 0x24b, 0x24d, 0x252, AURA_ADD, 0x2ba, 0x315,
-              0x900, 0x901, 0x89d}
+UNIT_FIRST = {0x92, 0x507, STATUS, VALUES, 0x13a, 0x13c, 0x13d, 0x13e, 0x13f, 0x140, 0x24a, 0x24b, 0x24d,
+              0x252, AURA_ADD, 0x2ba, 0x315, 0x900, 0x901, 0x89d}
 SHOUT = 0x421                   # of a boss; the players' chat has its own rules (chat.py)
 RELAYED = UNIT_FIRST | {AURA_REMOVE, REMOVE, 0x96, SHOUT}
 # hero fields the others may know: level, sex, race, model, life, mana, speed, class, look, equipment
