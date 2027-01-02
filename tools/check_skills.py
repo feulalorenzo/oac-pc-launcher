@@ -227,7 +227,7 @@ async def check(cls, only, verbose, text):
         base = Fight(kind, mastery)
         known = [s for s in skills.known(base.f.hero) if s in classfx.MINE]
         jobs = [(s, None) for s in known if not talents.passive(s)]
-        jobs += [(s, u) for u in ups for s in skills.given(u)]
+        jobs += [(skills.current(75, s), u) for u in ups for s in skills.given(u)]
         base.close()
         for spell, up in jobs:
             if only and spell not in only and up not in only:

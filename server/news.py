@@ -24,6 +24,8 @@ UPDATES = [
         "The automatic attack uses the weapon for the distance: the one in hand up to 4 metres, the bow or crossbow up to 25.",
         "Selecting an enemy no longer attacks it: start with Auto Attack or an attack skill. Clearing the target stops the attack.",
         "Arrows, bolts and spells that fly take effect when they reach the enemy.",
+        "Skills from talents (Split Shot, Scatter Shot, Blade Blast, Iron Smite...) grow with your level, up to their last rank.",
+        "All class skills were checked against their descriptions: wrong damage, healing and durations were corrected.",
         "Pick All takes everything in the window, also from the other corpses around.",
         "Dungeons: who leaves the team or the game is taken out, and can go back into the same run if still in the team.",
         "A dungeon starts over 5 minutes after the last player has left it, or when you change its difficulty.",

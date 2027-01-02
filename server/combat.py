@@ -626,6 +626,7 @@ class Combat:
             return bow and equipment.weapon(self.hero) is None
         return True if bow and self.in_range(cr, BOW_RANGE) else None
 
+    was_full = False    # was the resource full when the last class skill left
     drawn = None        # guid of the target the ranged weapon is out for
     shot_at = -1e9      # when the last automatic shot left
 
@@ -1046,6 +1047,7 @@ class Combat:
         cr = self.creature(guid or self.target)
         row = talents.SPELLS.get(spell)
         if skills.of_class(spell):
+            self.was_full = self.power.cur >= self.power.max
             if not FREE_CAST and spell not in classfx.SPENDS:
                 self.power.pay(spell, self.hero)
             self.cooldowns.start(self.hero, classfx.cools(classfx.stand_in(self, spell)), spell)

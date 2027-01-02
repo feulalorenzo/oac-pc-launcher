@@ -83,6 +83,8 @@ MORPH_S, NO_TIME_S = 4.0, 3.0
 WAVES = {16805, 17201, 17770, 18001, racial.NOCTURNE, racial.EDIFICATION}
 # "The caster must channel": they end when the hero moves
 CHANNELS = {16805, 17235, 17291, 17312, 17856, 17770, 18001, racial.NOCTURNE, racial.EDIFICATION}
+DECAPITATE = 16774              # "When Morale is fully recovered, the damage [...] will increase by 20%"
+EINHERJAR = 16786               # "... for 30 sec or until you use up all your Morale"
 SPENDS = {16833}                # Shredder: all the morale, not its cost
 PEACEFUL = {16376, 17977, 17424, 17568, 17577, *racial.ACTIVE}     # "You cannot use this skill during combat"
 RUSH, RUSH_STOP = 0x252, 2.0    # packet of a Charge; metres from the target where it stops (estimate)
@@ -177,7 +179,7 @@ LIFE_TEXT = re.compile(r"(?:HP|Health) is (?:under|lower than|below) (\d+)%", re
 
 def life_limit(spell):
     """The life threshold written in the text of a talent (its own, or the one that gives the spell)."""
-    up = next((u for u, v in talents.SKILLS.items() if spell in v), None)
+    up = next((u for u, v in talents.SKILLS.items() if spell in v or base_of(spell) in v), None)
     texts = [talents.TEXTS.get(talents.UPGRADES[up][7], "")] if up in talents.UPGRADES else []
     m = next((m for m in map(LIFE_TEXT.search, texts + [TEXTS.get(SPELLS[spell][7], "")]) if m), None)
     return int(m.group(1)) if m else None
@@ -553,6 +555,8 @@ class Act:
     def start_waves(self, es, first):
         secs, step = self.length(), self.row[32] / 1000
         n = max(1, int(secs / step + 0.01))
+        if first in WAVES:                                           # Lava Flow: 4 times in 2 s, at 0, 0.6, 1.2, 1.8
+            n = math.ceil(secs / step - 0.01)
         fixed = self.pos
         if fixed is None and any(e[4] == 2 for e in es) and self.main is not None:
             fixed = where(self.main)
@@ -789,6 +793,8 @@ class Act:
         if self.missed.get(u):
             return
         if self.spell != KILLS:
+            if base_of(self.spell) == DECAPITATE and self.f.was_full:
+                n *= 1.2
             n = self.change(n, DAMAGE) + (gearfx.torn(getattr(u, "f", u)) if self.c.get("kind") == WARRIOR else 0)
             n *= (100 + abs(self.kinds.get(10, (0, 0))[1]) + self.m.get("skill_damage", (0, 0))[0]
                   + self.m.get("skill_damage", (0, 0))[1]) / 100
@@ -821,7 +827,7 @@ class Act:
             return
         secs, brk = self.length(), self.row[C_BREAK]
         if not self.row[31]:
-            if self.spell in KEYNOTE | NEXT:
+            if base_of(self.spell) in KEYNOTE or self.spell in NEXT:
                 secs = FOREVER
             elif any(e[7] in STUNS for e in es):
                 secs = NO_TIME_S
@@ -1074,6 +1080,9 @@ def tick(u, a, moved=False):
             by.count_healing(f.heal(roll(e) * a.n), f)
         elif t == POWER_TICK and f is not None:
             f.power.gain(e[11], e[9] * a.n)
+            if base_of(a) == EINHERJAR and f.power.cur <= 0:
+                remove(u, a, over=True)
+                return
         elif t == MANA_TICK and f is not None:
             f.power.gain(e[11], f.power.top(e[11]) * e[9] // 10000)
         elif t == LIFE_TICK:
@@ -1491,7 +1500,7 @@ def launch(f, spell, guid_, main):
     on = None
     if row[30] in (4, 5, 6) or main is None and row[30] not in (1, 8):
         on = friend(f, guid_, spell, dead=row[30] == 5)
-    if spell in KEYNOTE and stacks(f, spell):                  # used again: over
+    if base_of(spell) in KEYNOTE and stacks(f, spell):                  # used again: over
         castfx.go(f.s, f.hero_guid(), spell, combat.target_struct(f.hero_guid(), where(f)), [f.hero_guid()])
         for a in auras_on(f):
             if a == spell:

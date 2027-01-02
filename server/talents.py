@@ -34,6 +34,7 @@ their aura is on the hero. What the talents do besides these numbers is in class
 import struct
 
 import characters
+import skilltext
 import tables
 from common import log
 
@@ -42,6 +43,7 @@ UPGRADES = {r[0]: r for r in tables.load("spell_talent_upgrade")[1]}
 SPELLS = {r[0]: r for r in tables.load("spell_new")[1]}
 TEXTS = {r[0]: r[1].rstrip("\0") for r in tables.load("String_Talent_en")[1]}
 EFFECTS = {r[0]: r for r in tables.load("spell_effect")[1]}
+skilltext.correct(SPELLS, EFFECTS)
 SKILLS = {}
 for _r in tables.load("spell_talent_skills")[1]:
     if _r[3] == 1 and _r[2] in SPELLS:
@@ -77,7 +79,9 @@ def learned(c):
 
 
 def spells(c):
-    return [sp for u in learned(c) for sp in SKILLS.get(u, [])]
+    """What the talents of the hero give, each at the rank of its level."""
+    import skills
+    return [skills.current(skills.skill_level(c), sp) for u in learned(c) for sp in SKILLS.get(u, [])]
 
 
 def passive(spell):
@@ -184,6 +188,10 @@ NAMED = {
     19771: {17632, 17857, 17856},       # Phoenix Storm, Fire of Faith: 1 s longer
     19772: {16178, 16306, 16307},       # Iron Smite, Mega Crush, Starcrusher: cooldown
     19774: {17098, 17100, 17103},       # Fancy Footwork, Festering Wound, Sonic Boom: cooldown
+    # talents whose mask misses some ranks of the skill they name
+    17255: {17156},                     # Flame Master: Fireball
+    17326: {17257},                     # Nebula Blessing: Celestial Light
+    17713: {17648},                     # Flame Shock: Flame Vortex
 }
 
 ANY_SKILL = {6838}                      # "Increases any Ranger Skill Damage by 137 points"

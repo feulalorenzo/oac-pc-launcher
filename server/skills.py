@@ -34,9 +34,18 @@ _RANKS = {}
 for _r in SPELLS.values():
     if _r[C_BASE] and _r[C_RANK] and _r[C_LEVEL]:
         _RANKS.setdefault(_r[C_BASE], []).append((_r[C_LEVEL], _r[C_RANK], _r[0]))
+# what the talents of the classes give: it grows with the level too (Split Shot: 45 more damage at rank 1, 773 at rank 9).
+# The first rank often has no level in the table
+_TREES = {t for r in _CLASS.values() for t in r[3:5] if t}
+_TREE = {r[0]: r[3] for r in tables.load("spell_talent_upgrade")[1]}
+TALENTED = {r[2] for r in tables.load("spell_talent_skills")[1] if r[3] == 1 and _TREE.get(r[1]) in _TREES and r[2] in SPELLS}
+for _s in TALENTED:
+    _r = SPELLS[_s]
+    if _r[C_BASE] and _r[C_RANK] and not _r[C_LEVEL]:
+        _RANKS.setdefault(_r[C_BASE], []).append((1, _r[C_RANK], _s))
 for _v in _RANKS.values():
     _v.sort()
-OURS = {r[2] for rows in _SETS.values() for r in rows}        # every skill of every class
+OURS = {r[2] for rows in _SETS.values() for r in rows} | TALENTED        # every skill of every class
 OURS |= {x for s in OURS for _, _, x in _RANKS.get(SPELLS[s][C_BASE] if s in SPELLS else 0, [])}
 # not to cast: "Warrior", "Mage"... (marks of the class), Internal Injury and Bruise (what the monk's kicks leave), a
 # trigger, and the Flame Knight's skills that take the place of others during Metamorphosis (spell_effect col 7 = 66)
@@ -112,7 +121,7 @@ def replaced(c):
     out = {}
     for up in talents.learned(c):
         for old, new in zip(_TAKEN.get(up, []), given(up)):
-            out[SPELLS[old][C_BASE] or old] = new
+            out[SPELLS[old][C_BASE] or old] = current(skill_level(c), new)
     return out
 
 
@@ -149,8 +158,14 @@ def known(c):
     out += [s for s in gearfx.abilities(c) if s not in out]
     import racial
     out += [s for s in racial.known(c) if s not in out]
-    ups = [s for u in talents.learned(c) for s in talents.SKILLS.get(u, []) if talents.passive(s) or s in given(u)]
+    ups = [s for s in talents.spells(c) if talents.passive(s)] + from_talents(c)
     return out + [s for s in dict.fromkeys(ups) if s not in out]
+
+
+def from_talents(c):
+    """The skills to cast that the hero's talents give, at their current rank."""
+    import talents
+    return [current(skill_level(c), s) for u in talents.learned(c) for s in given(u)]
 
 
 def bar(c):
@@ -159,7 +174,7 @@ def bar(c):
     saved = c.get("slots")
     slots = [0] * 6
     if saved:
-        have = [s for s, _ in mine]
+        have = [s for s, _ in mine] + from_talents(c)
         instead = replaced(c)
         slots = [current(skill_level(c), s) for s in saved]
         slots = ([instead.get(SPELLS[s][C_BASE] or s, s) if s in SPELLS else 0 for s in slots] + slots)[:6]
@@ -210,8 +225,8 @@ SHORTCUTS = 49
 def shortcuts(c):
     """The bar that opens on the right: 49 x (u32 ability or item, u8 1 = item, u16). A phone layout shows the first 28."""
     out = [(0, 0, 0)] * SHORTCUTS
-    for i, x in (c.get("shortcuts") or {}).items():
-        out[int(i)] = tuple(x)
+    for i, (what, item, extra) in (c.get("shortcuts") or {}).items():
+        out[int(i)] = (what if item else current(skill_level(c), what), item, extra)
     return out
 
 

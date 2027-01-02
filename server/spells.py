@@ -287,10 +287,16 @@ class Cooldowns:
         left = self.left(spell)
         return left <= LATENCY_S, left
 
+    @staticmethod
+    def begin(end):
+        """When the next cooldown starts to count: a cast let in early (LATENCY_S) must not shorten it every time."""
+        now = time.monotonic()
+        return min(max(now, end), now + LATENCY_S)
+
     def start_global(self, spell):
         r = SPELLS.get(spell)
         if r is not None and r[28]:
-            self.gcd = time.monotonic() + r[28] / 1000
+            self.gcd = self.begin(self.gcd) + r[28] / 1000
             castfx.global_cooldown(self.s, r[28])
 
     def start(self, c, spell, button=None):
@@ -301,7 +307,8 @@ class Cooldowns:
             return
         cd = talents.modify(c, spell, talents.COOLDOWN, int(r[17] or 0))
         if cd > 0:
-            self.until[self.key(button)] = time.monotonic() + cd / 1000
+            key = self.key(button)
+            self.until[key] = self.begin(self.until.get(key, 0)) + cd / 1000
             for x in {button, *self.sharing(self.key(button))}:
                 castfx.cooldown(self.s, x, cd)
 
