@@ -1023,6 +1023,12 @@ class Combat:
             if (x - a) ** 2 + (z - b) ** 2 > CAST_MOVE ** 2:
                 self.interrupt("the hero moved")
 
+    def flight(self, spell, cr):
+        """Seconds the projectile of a spell takes to reach cr, 0 without one or when it is not worth waiting."""
+        v = castfx.speed(spell) if castfx.visual(spell) else 0
+        secs = math.dist(self.hero["pos"], classfx.where(cr)) / v if v > 0 else 0
+        return secs if secs >= 0.1 else 0
+
     def launch(self, spell, guid, slack=0.0):
         """The spell takes effect."""
         import guildspells

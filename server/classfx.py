@@ -86,6 +86,7 @@ CHANNELS = {16805, 17235, 17291, 17312, 17856, 17770, 18001, racial.NOCTURNE, ra
 SPENDS = {16833}                # Shredder: all the morale, not its cost
 PEACEFUL = {16376, 17977, 17424, 17568, 17577, *racial.ACTIVE}     # "You cannot use this skill during combat"
 RUSH, RUSH_STOP = 0x252, 2.0    # packet of a Charge; metres from the target where it stops (estimate)
+RUSHES = 14                     # effect: the hero rushes to the target, no projectile to wait for
 BODY = 1.0                      # m: a trap feels the side of a monster, not its middle (estimate)
 KILLS = 17961                   # Deadly Strike
 # passive spells that only another talent mentions, and what a talent that shares its 5th effect's mask really turns on
@@ -1509,6 +1510,25 @@ def launch(f, spell, guid_, main):
     if base_of(real) in CHANNELS and row[31]:
         f.channel_at = time.monotonic()
         f.channel = (None, real, where(f), time.monotonic() + act.length())
+    wait = f.flight(real, enemy) if enemy is not None and row[30] in (1, 8) and base_of(real) not in CHANNELS else 0
+    if wait and not any(e[7] == RUSHES for _, e in rows(real)):
+        f.was_hidden, hid, aimed = False, f.was_hidden, f.target
+        f.auras.spawn(arrive(f, wait, act, spell, enemy, hid, aimed))
+    else:
+        finish(f, act, spell, enemy)
+
+
+async def arrive(f, wait, act, spell, enemy, hid, aimed):
+    """The projectile of a skill reaches the enemy, or the place where it fell."""
+    await asyncio.sleep(wait)
+    f.was_hidden = hid
+    finish(f, act, spell, enemy, f.target == aimed)
+
+
+def finish(f, act, spell, enemy, attack=True):
+    """A class skill takes effect; attack: the automatic attack starts after it."""
+    import spells
+    row = SPELLS[spell]
     hit = act.run()
     f.was_hidden = False
     when = CAST
@@ -1523,7 +1543,7 @@ def launch(f, spell, guid_, main):
     fire(f, when, enemy if alive(enemy) else next((u for u in hit if alive(u)), None), spell, hit)
     old_procs(f, when, enemy, spell)
     target = enemy if alive(enemy) and (enemy in hit or row[30] == spells.TARGET_ENEMY) else next((u for u in hit if alive(u)), None)
-    if target is not None and spell not in MORPHS and not act.missed.get(target) and not asleep(target):
+    if attack and target is not None and spell not in MORPHS and not act.missed.get(target) and not asleep(target):
         f.start_auto(guid(target))
 
 
