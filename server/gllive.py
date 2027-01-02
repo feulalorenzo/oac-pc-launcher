@@ -11,6 +11,7 @@ import datetime
 import struct
 
 import accounts
+import news
 from common import DATA_DIR, PUBLIC_HOST, log
 from web import response, route_prefix, xp_fields
 
@@ -142,7 +143,7 @@ def api_verify_token(req):
 
 @webapi("getmessages")
 def api_messages(req):
-    return {"status": "0", "msg": "", "messages": []}
+    return {"status": "0", "msg": "", "messages": news.messages(req.arg("type"))}
 
 
 # The fifth class (Knight) can be chosen only if max_user_chars_level >= 70 (libGame 0x3c1f60):
