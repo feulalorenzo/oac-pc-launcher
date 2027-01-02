@@ -7,7 +7,7 @@ next update. No new client is needed. Plain ASCII, without the signs the client 
 (tools/check_news.py).
 """
 
-GAME_VERSION = "0.4.7"      # the last installer handed out
+GAME_VERSION = "0.4.8"      # the last installer handed out
 
 SERVER_NEWS = f"""Welcome to the server!
 
@@ -20,7 +20,8 @@ Something does not work? Options, Gameloft Connect, Report to GM: write what hap
 
 # (date, lines), the latest first
 UPDATES = [
-    ("January 2, 2027", [
+    ("January 2, 2027 - game version 0.4.8", [
+        "New installer: the key that clears the target also stops your attack at once.",
         "The automatic attack uses the weapon for the distance: the one in hand up to 4 metres, the bow or crossbow up to 25.",
         "Selecting an enemy no longer attacks it: start with Auto Attack or an attack skill. Clearing the target stops the attack.",
         "Arrows, bolts and spells that fly take effect when they reach the enemy.",
