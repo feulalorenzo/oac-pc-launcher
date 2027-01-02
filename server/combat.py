@@ -3,6 +3,7 @@
 Packets (libGame 4.2.5; the 1.3 number in brackets):
   C->S 0x138 SELECT_TARGET      u64 target, 0 for none: it does not attack, Auto Attack (0x247, ability 5) does
   C->S 0x137 ATTACK_START       u32 0: the client adds it to some touches on a monster; not followed, for the same reason
+  C->S 0x139 ATTACK_STOP        u32 0
   C->S 0x247 SPELL_CAST         u32 ability, u64 target (0x243)
   S->C 0x13a..0x143 single handler 0x55534c: u64 attacker, then by kind:
        0x13a MELEE_ATTACK_START u64 target (0x202)
@@ -59,6 +60,7 @@ BOW_RANGE = 25.0    # of the weapon in position 15, for every class; as Split Sh
 RANGED_READY, RANGED_SHOOT, MELEE_HIT, RANGED_HIT = 0x13c, 0x13f, 0x13e, 0x140
 SHOT_VISUAL = 81    # the client's own number for the plain shot (0x3021b8, 0x302598)
 ARROW_SPEED = 30.0  # metres a second, as in the 1.3
+SHOT_ECHO_S = 0.5   # how long after a shot the client may answer that it has no target
 AIM_S = 0.25        # how often a hero that cannot hit yet (too far, stunned, casting) tries again
 # what the client writes (0x3047fc): "Miss", "Dodge", "Parry", "Block"; the damage left goes with a block too
 HIT_NORMAL, HIT_CRIT, HIT_BLOCK, HIT_PARRY, HIT_DODGE, HIT_MISS = 7, 5, 4, 2, 1, 0
@@ -625,6 +627,7 @@ class Combat:
         return True if bow and self.in_range(cr, BOW_RANGE) else None
 
     drawn = None        # guid of the target the ranged weapon is out for
+    shot_at = -1e9      # when the last automatic shot left
 
     def draw(self, cr, shot):
         """Shows the weapon of the next automatic hit in the hands, and the shot if it is one."""
@@ -633,6 +636,7 @@ class Combat:
             if self.drawn != cr.guid:
                 self.drawn = cr.guid
                 self.s.send(RANGED_READY, struct.pack("<QQI", me, cr.guid, SHOT_VISUAL))
+            self.shot_at = time.monotonic()
             self.s.send(RANGED_SHOOT, struct.pack("<QQIf", me, cr.guid, SHOT_VISUAL, ARROW_SPEED), quiet=True)
         elif self.drawn is not None:
             self.drawn = None
@@ -645,6 +649,13 @@ class Combat:
             if self.task is not None and not self.task.done():
                 self.stop_auto()
             self.target = guid
+
+    def deselect(self):
+        """C->S 0x138 with 0: the player has no target any more. The client also says so by itself, and keeps its target,
+        when it gets a shot that it would not have made (not facing the target, something between: 0x3024dc)."""
+        # shortcut: a real one in that half second is lost; tell them apart if players notice
+        if time.monotonic() - self.shot_at > SHOT_ECHO_S:
+            self.select(0)
 
     def start_auto(self, guid):
         cr = self.creature(guid)

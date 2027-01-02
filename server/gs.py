@@ -838,6 +838,9 @@ async def start_gs(port=GS_PORT):
 def on_select_target(s, p):
     """C->S 0x138: u64 guid of the creature tapped (target)."""
     s.target = struct.unpack_from("<Q", p)[0] if len(p) >= 8 else 0
+    if not s.target:
+        fight(s).deselect()
+        return
     if s.target >> 32 == quests.OBJECT_TYPE:
         ob = objects.get(s.target, s.hero.get("map", 1))
         if ob is None or not ob.datum:              # the others are touched with a spell: on_cast
@@ -853,6 +856,13 @@ def on_select_target(s, p):
         return
     if fight(s).creature(s.target) is not None:
         fight(s).select(s.target)
+
+
+@handler(0x139)
+def on_attack_stop(s, p):
+    """C->S 0x139 (0x54edec): u32 0, the automatic attack ends; also our key "Clear target"."""
+    if getattr(s, "hero", None) is not None:
+        fight(s).select(0)
 
 
 def fight(s):
