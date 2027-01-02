@@ -51,6 +51,9 @@ from common import log
 SWING_S = 2.0       # pace of the automatic attack
 MELEE_RANGE = 4.0
 BOW_RANGE = 25.0    # of the weapon in position 15, for every class; as Split Shot, Rapid Shot...
+# An automatic shot has no packet of its own here: the blow's (0x13e) alone swings the blade, so the shot is shown as this
+# skill, the ranger's Split Shot (no cast bar), and then the blow, as the skills themselves do.
+SHOT_LOOK = 17084
 # what the client writes (0x3047fc): "Miss", "Dodge", "Parry", "Block"; the damage left goes with a block too
 HIT_NORMAL, HIT_CRIT, HIT_BLOCK, HIT_PARRY, HIT_DODGE, HIT_MISS = 7, 5, 4, 2, 1, 0
 CORPSE_S, RESPAWN_S = 15, 20
@@ -638,6 +641,8 @@ class Combat:
                 shot = self.aim(cr)
                 if shot is not None and not self.stunned and self.casting is None:
                     rival = isinstance(cr, pvp.Rival)
+                    if shot:
+                        castfx.go(self.s, self.hero_guid(), SHOT_LOOK, target_struct(cr.guid, cr.pos), [cr.guid])
                     kind = cr.f.avoid() if rival else None
                     if kind is not None:
                         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=kind), quiet=True)
