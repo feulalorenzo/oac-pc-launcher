@@ -285,7 +285,10 @@ static void run(int i, bool retry) {
         break;
     case AUTOWALK: g_autowalk = !g_autowalk && !covered() && menu_tab() < 0; break;
     case INTERACT: g_autowalk = false; call_guest(fn(0x2bbb24), {0, h}); g_talk = *(u64*)(h + 0x520); g_talk_frames = 0; break;
-    case CALL: call_guest(fn(a.arg), {0, h}); break;
+    case CALL:
+        call_guest(fn(a.arg), {0, h});
+        if (a.arg == 0x2bc05c && !*(u64*)(h + 0x520)) call_guest(fn(0x54edec), {at(0x1644630)});   // the server is told: no more attack
+        break;
     case ENEMY: if (!covered()) nearest_enemy(h); break;
     case BAR: toggle_bar(); break;
     case PAGE: if (u64 b = win(W_BAR); b && bar_open()) call_guest(fn(0x48c1cc), {b}); break;
