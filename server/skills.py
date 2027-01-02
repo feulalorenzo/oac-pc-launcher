@@ -34,8 +34,7 @@ _RANKS = {}
 for _r in SPELLS.values():
     if _r[C_BASE] and _r[C_RANK] and _r[C_LEVEL]:
         _RANKS.setdefault(_r[C_BASE], []).append((_r[C_LEVEL], _r[C_RANK], _r[0]))
-# what the talents of the classes give: it grows with the level too (Split Shot: 45 more damage at rank 1, 773 at rank 9).
-# The first rank often has no level in the table
+# what the talents of the classes give. The first rank often has no level in the table
 _TREES = {t for r in _CLASS.values() for t in r[3:5] if t}
 _TREE = {r[0]: r[3] for r in tables.load("spell_talent_upgrade")[1]}
 TALENTED = {r[2] for r in tables.load("spell_talent_skills")[1] if r[3] == 1 and _TREE.get(r[1]) in _TREES and r[2] in SPELLS}
@@ -45,6 +44,19 @@ for _s in TALENTED:
         _RANKS.setdefault(_r[C_BASE], []).append((1, _r[C_RANK], _s))
 for _v in _RANKS.values():
     _v.sort()
+# The ranks of a skill to cast that a talent gives do not come with the level: books teach them (our choice). The books
+# of the trainers still teach the spells of an older version: here each is the rank with the same name and number.
+BY_BOOK = {SPELLS[s][C_BASE] for s in TALENTED if len(_RANKS.get(SPELLS[s][C_BASE], [])) > 1 and not SPELLS[s][43] & 4}       # not the passive ones
+_TITLES = {r[0]: str(r[1]).strip("\0 ") for r in tables.load("String_Spell_en")[1]}
+
+
+def _title(r):
+    return _TITLES.get(r[5]), r[C_RANK]
+
+
+_RANK_OF = {_title(SPELLS[s]): s for b in BY_BOOK for _, _, s in _RANKS.get(b, []) if _TITLES.get(SPELLS[s][5])}
+BOOK_SETS = {111, 112, 114, 115, 117, 118} | _TREES             # skills of the classes, of the older version and of this
+BOOKS = {r[0]: _RANK_OF[_title(r)] for r in SPELLS.values() if r[1] in BOOK_SETS and r[C_RANK] > 1 and _title(r) in _RANK_OF}
 OURS = {r[2] for rows in _SETS.values() for r in rows} | TALENTED        # every skill of every class
 OURS |= {x for s in OURS for _, _, x in _RANKS.get(SPELLS[s][C_BASE] if s in SPELLS else 0, [])}
 # not to cast: "Warrior", "Mage"... (marks of the class), Internal Injury and Bruise (what the monk's kicks leave), a
@@ -65,6 +77,15 @@ def current(level, spell):
     if spell not in [x for _, _, x in ranks]:
         return spell
     return next((x for lv, _, x in reversed(ranks) if lv <= level), ranks[0][2])
+
+
+def rank(c, spell):
+    """The rank of `spell` that the hero has: the best one read in a book for what the talents give, else by level."""
+    r = SPELLS.get(spell)
+    if not r or r[C_BASE] not in BY_BOOK or spell not in OURS:
+        return current(skill_level(c), spell)
+    read = [s for s in c.get("learned", []) if s in OURS and SPELLS[s][C_BASE] == r[C_BASE]]
+    return max(read, key=lambda s: SPELLS[s][C_RANK], default=r[C_BASE])
 
 
 def same(a, b):
@@ -121,7 +142,7 @@ def replaced(c):
     out = {}
     for up in talents.learned(c):
         for old, new in zip(_TAKEN.get(up, []), given(up)):
-            out[SPELLS[old][C_BASE] or old] = current(skill_level(c), new)
+            out[SPELLS[old][C_BASE] or old] = rank(c, new)
     return out
 
 
@@ -149,7 +170,7 @@ def known(c):
     out = BASE_SPELLS + TOUCH_SPELLS + [s for s, _ in own(c)]
     out += [s for s in bar(c) if s and s not in out]
     import mounts
-    out += [s for s in mounts.learned(c) if s not in out]          # mounts, permits
+    out += [s for s in mounts.learned(c) if s not in out and s not in OURS]          # mounts, permits; not the books
     import pets
     out += [s for s in pets.known(c) if s not in out]
     import guildspells
@@ -163,9 +184,9 @@ def known(c):
 
 
 def from_talents(c):
-    """The skills to cast that the hero's talents give, at their current rank."""
+    """The skills to cast that the hero's talents give, at the rank the hero has."""
     import talents
-    return [current(skill_level(c), s) for u in talents.learned(c) for s in given(u)]
+    return [rank(c, s) for u in talents.learned(c) for s in given(u)]
 
 
 def bar(c):
@@ -176,7 +197,7 @@ def bar(c):
     if saved:
         have = [s for s, _ in mine] + from_talents(c)
         instead = replaced(c)
-        slots = [current(skill_level(c), s) for s in saved]
+        slots = [rank(c, s) for s in saved]
         slots = ([instead.get(SPELLS[s][C_BASE] or s, s) if s in SPELLS else 0 for s in slots] + slots)[:6]
         slots = [0 if s in OURS and s not in have else s for s in slots]      # of the other mastery, or not learned yet
     placed = [s for s in slots if s]
@@ -226,7 +247,7 @@ def shortcuts(c):
     """The bar that opens on the right: 49 x (u32 ability or item, u8 1 = item, u16). A phone layout shows the first 28."""
     out = [(0, 0, 0)] * SHORTCUTS
     for i, (what, item, extra) in (c.get("shortcuts") or {}).items():
-        out[int(i)] = (what if item else current(skill_level(c), what), item, extra)
+        out[int(i)] = (what if item else rank(c, what), item, extra)
     return out
 
 

@@ -79,9 +79,9 @@ def learned(c):
 
 
 def spells(c):
-    """What the talents of the hero give, each at the rank of its level."""
+    """What the talents of the hero give, each at the rank the hero has."""
     import skills
-    return [skills.current(skills.skill_level(c), sp) for u in learned(c) for sp in SKILLS.get(u, [])]
+    return [skills.rank(c, sp) for u in learned(c) for sp in SKILLS.get(u, [])]
 
 
 def passive(spell):

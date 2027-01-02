@@ -45,6 +45,8 @@ from common import log
 PROGRAM_ITEMS = {}
 for _r in tables.load("creature_machant_sell_program_item")[1]:
     PROGRAM_ITEMS.setdefault(_r[1], []).append(_r)
+# The ranger trainers ("Marksman", "Assassin") have lost their books: theirs are still in a program that no NPC has
+PROGRAM_ITEMS[45] = PROGRAM_ITEMS.get(45, []) + [r for r in PROGRAM_ITEMS.get(411, []) if r[2] not in {x[2] for x in PROGRAM_ITEMS.get(45, [])}]
 PROTO = {r[0]: r for r in tables.load("creature_proto")[1]}
 BUYBACK = {e for e, r in PROTO.items() if r[74] & 4}
 BUYBACK_TITLE = 37144       # String_Creature "Buyback Merchant"
@@ -82,6 +84,14 @@ def programs(entry):
     return [int(x) for x in p[55].split(",") if x.strip().isdigit()][:4]
 
 
+def stale(entry):
+    """A book of a class skill that teaches nothing here: that rank comes with the level, or is no more."""
+    import mounts
+    import skills
+    teach = mounts.learn_spells_of(entry)
+    return bool(teach) and all(skills.SPELLS[x][1] in skills.BOOK_SETS and x not in skills.BOOKS for x in teach)
+
+
 def priced_tabs(npc):
     """[(title, [program row, ...], mode) per tab] of what the NPC sells (only items with an icon in this client). A tab
     has one kind of price: goods for items and goods for copper of the same program go in two, if there is room; else the
@@ -89,7 +99,7 @@ def priced_tabs(npc):
     programs_, whole, split = programs(npc), [], []
     for i, pr in enumerate(programs_):
         rows = [r for r in PROGRAM_ITEMS.get(pr, []) if r[2] in items.ITEMS and items.has_icon(r[2])
-                and (r[2] not in NOT_SOLD or npc == RUNE_SHOP)]
+                and (r[2] not in NOT_SOLD or npc == RUNE_SHOP) and not stale(r[2])]
         if npc == RUNE_SHOP and i == len(programs_) - 1:
             rows = rows + [(_GOODS_ID + e, pr, e, 1) for e in questdata.RUNE_GOODS]
         if not rows:

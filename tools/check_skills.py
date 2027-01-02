@@ -85,6 +85,7 @@ class Wire:
 class Session:
     def __init__(self, cid, kind, mastery, ups, pos):
         self.hero = {"id": cid, "name": f"Hero{cid}", "kind": kind, "mastery": mastery, "level": 75, "talents": list(ups),
+                     "learned": [skills.current(75, b) for b in skills.BY_BOOK],     # every rank
                      "pos": list(pos), "map": 1, "facing": 0.0, "slots": []}
         self.hero_guid = (players.PLAYER_TYPE << 32) | cid
         self.creatures, self.players, self.visible, self.w, self.sent = {}, {}, True, Wire(), []
