@@ -1435,9 +1435,9 @@ def archer(c):
     return c.get("kind") == 3 and c.get("mastery") != 131
 
 
-def haste(f):
+def haste(f, shot):
     """% of attack speed from the skills (26 melee, 27 ranged)."""
-    kind = HASTE[1] if archer(f.hero) else HASTE[0]
+    kind = HASTE[1] if shot else HASTE[0]
     return sum(e[9] * a.n for a in passives(f.hero) + auras_on(f) for e in a.es if e[7] == kind)
 
 

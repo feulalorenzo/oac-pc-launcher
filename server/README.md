@@ -44,7 +44,7 @@ its files while the server runs. A server open to others writes a short log (`OA
 | `world.py` | creatures and NPCs of the world from the client's tables (creature_spawns, creature_proto, creature_appearance) |
 | `gs.py` | game server (plain TCP 9001): login, list, name check, character creation and entering the world |
 | `characters.py` | characters saved in `data/characters.json` (per account); Delete on the character list removes one for good, and its number is never used again |
-| `combat.py` | combat: automatic attack, abilities with their cast time (moving interrupts it) and cooldown, monsters that fight back (with the pack they belong to), death, revival, regeneration |
+| `combat.py` | combat: automatic attack (with the weapon in the hands up to 4 m, with the ranged one from there to 25 m, for every class), abilities with their cast time (moving interrupts it) and cooldown, monsters that fight back (with the pack they belong to), death, revival, regeneration |
 | `chase.py` | monsters notice a hero who comes near (about 8 m, more or less with the level), run after it and, beyond 40 m from their place (bosses 60), go back with full life: distances and speed are ours |
 | `life.py` | what goes on around the heroes: monsters take a few steps within a metre of their place, the characters of the towns fight the monsters that come near or are after a hero (the hero that hit them keeps experience and loot) and are back 25 s after they fall; only for the creatures somebody has on screen |
 | `falls.py` | damage from falling: from 7 m on, a quarter of the life at 14 m, death at 35 (our estimate); who dies from it can only revive at the cemetery |

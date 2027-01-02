@@ -50,7 +50,7 @@ from common import log
 
 SWING_S = 2.0       # pace of the automatic attack
 MELEE_RANGE = 4.0
-BOW_RANGE = 25.0    # as Split Shot, Rapid Shot...
+BOW_RANGE = 25.0    # of the weapon in position 15, for every class; as Split Shot, Rapid Shot...
 # what the client writes (0x3047fc): "Miss", "Dodge", "Parry", "Block"; the damage left goes with a block too
 HIT_NORMAL, HIT_CRIT, HIT_BLOCK, HIT_PARRY, HIT_DODGE, HIT_MISS = 7, 5, 4, 2, 1, 0
 CORPSE_S, RESPAWN_S = 15, 20
@@ -201,9 +201,12 @@ def pack_mates(creatures, cr):
             and (o.pos[0] - cr.pos[0]) ** 2 + (o.pos[2] - cr.pos[2]) ** 2 <= PACK_RANGE ** 2]
 
 
-def damage_range(c, m=None, more=0):
-    """Melee hit of the hero: our level base + weapon + attack power x swing / 14 (as in WoW: the wiki
-    gives what each attribute adds to the attack power, not how it turns into damage). more: attack power added."""
+def damage_range(c, m=None, more=0, shot=None):
+    """Hit of the hero: our level base + weapon + attack power x swing / 14 (as in WoW: the wiki
+    gives what each attribute adds to the attack power, not how it turns into damage). more: attack power added.
+    shot: with the attack power of the ranged weapon or of the melee ones (None, the skills: by the mastery)."""
+    if shot is None:
+        shot = classfx.archer(c)
     lvl = c.get("level", 1)
     lo, hi = 4 + 2 * lvl, 7 + 3 * lvl
     w = equipment.weapon(c)
@@ -212,8 +215,8 @@ def damage_range(c, m=None, more=0):
     a = stats.buffed(c, m)
     ap = a[stats.STR] + a[stats.AGI] if c.get("kind", 1) == 3 else 2 * a[stats.STR]
     ap += a.get(stats.ITEM_AP, 0) + more
-    if classfx.archer(c):                   # the bow: 2 per agility
-        ap = 2 * a[stats.AGI] + a.get(stats.ITEM_RAP, 0) + more
+    if shot:                                # 2 per agility for a ranger, 1 for the others
+        ap = (2 if c.get("kind", 1) == 3 else 1) * a[stats.AGI] + a.get(stats.ITEM_RAP, 0) + more
     bonus = int(ap * SWING_S / 14)
     return lo + bonus, hi + bonus
 
@@ -558,16 +561,19 @@ class Combat:
         import gearfx
         return max(0, int(gearfx.cursed(self, talents.apply(equipment.armor(self.hero), self.mods(), "armor"), gearfx.ARMOR)))
 
-    def damage(self, cr=None):
-        """A normal hit (on cr: with the attack power against its kind)."""
+    def damage(self, cr=None, shot=None):
+        """A normal hit (on cr: with the attack power against its kind). shot: with the ranged weapon or the melee
+        one (None, the skills: by the mastery)."""
+        if shot is None:
+            shot = classfx.archer(self.hero)
         m = self.mods()
         more = defence.against(self.hero, cr, defence.AP_AGAINST)
-        lo, hi = damage_range(self.hero, m, more)
-        bow = spells.weapon_at(self.hero, 15) if classfx.archer(self.hero) else None
+        lo, hi = damage_range(self.hero, m, more, shot)
+        bow = spells.weapon_at(self.hero, 15) if shot else None
         if bow is not None:
-            lo, hi = (v + int(more * SWING_S / 14) for v in spells.combat_range(self.hero, m, bow))
+            lo, hi = (v + int(more * SWING_S / 14) for v in spells.combat_range(self.hero, m, bow, shot))
         return talents.apply(talents.apply(random.randint(lo, hi), m, "attack"), m,
-                             "ranged_damage" if classfx.archer(self.hero) else "damage")
+                             "ranged_damage" if shot else "damage")
 
     def crit_chance(self):
         return stats.crit_pct(self.hero, self.mods()) / 100
@@ -585,9 +591,9 @@ class Combat:
         m = self.mods()
         return stats.block_value(self.hero, m) if random.random() * 100 < stats.block_pct(self.hero, m) else 0
 
-    def swing(self):
+    def swing(self, shot=False):
         """Seconds between two hits, with the haste levels of gear and buffs."""
-        return SWING_S * 100 / max(20, 100 + stats.haste_pct(self.hero, self.mods()) + classfx.haste(self))
+        return SWING_S * 100 / max(20, 100 + stats.haste_pct(self.hero, self.mods()) + classfx.haste(self, shot))
 
     def misses(self, cr, magic=False):
         """The hero's hit on cr misses: 5%, less with the hit levels (stats.miss_pct)."""
@@ -599,11 +605,14 @@ class Combat:
         return True
 
     # ------------------------------------------------------------------ automatic attack
-    def reach(self):
-        """How far the automatic attack goes: a ranger with a bow shoots as far as with its skills."""
-        if classfx.archer(self.hero) and spells.weapon_at(self.hero, 15) is not None:
-            return BOW_RANGE
-        return MELEE_RANGE
+    def aim(self, cr):
+        """The weapon of the next automatic hit on cr, by the distance: False the one in the hands, True the ranged one
+        (every class that wears one), None when cr is too far. With nothing in the main hand the ranged one is used
+        from near too. Who is hidden does not shoot: a touch on a far monster would give it away."""
+        bow = spells.weapon_at(self.hero, 15) is not None and not classfx.hidden(self)
+        if self.in_range(cr):
+            return bow and equipment.weapon(self.hero) is None
+        return True if bow and self.in_range(cr, BOW_RANGE) else None
 
     def start_auto(self, guid):
         cr = self.creature(guid)
@@ -626,24 +635,27 @@ class Combat:
                 cr = self.creature(self.target)
                 if cr is None or cr.hp <= 0:
                     break
-                if self.in_range(cr, self.reach()) and not self.stunned and self.casting is None:
+                shot = self.aim(cr)
+                if shot is not None and not self.stunned and self.casting is None:
                     rival = isinstance(cr, pvp.Rival)
                     kind = cr.f.avoid() if rival else None
                     if kind is not None:
                         self.s.send(0x13e, melee_hit(self.hero_guid(), cr.guid, 0, kind=kind), quiet=True)
-                        await asyncio.sleep(self.swing())
+                        await asyncio.sleep(self.swing(shot))
                         continue
                     if self.misses(cr):
-                        await asyncio.sleep(self.swing())
+                        await asyncio.sleep(self.swing(shot))
                         continue
                     blocked = cr.f.block() if rival else 0
                     crit = not blocked and random.random() < self.crit_chance()
-                    self.hit(cr, int(self.damage(cr) * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked)
-                    done = procs.MELEE_CRIT if crit else procs.MELEE_NORMAL
-                    if classfx.archer(self.hero):
+                    self.hit(cr, int(self.damage(cr, shot) * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked)
+                    done = 0
+                    if not shot or classfx.archer(self.hero):
+                        done = procs.MELEE_CRIT if crit else procs.MELEE_NORMAL
+                    if shot:
                         done |= procs.RANGED_CRIT if crit else procs.RANGED_NORMAL
                     procs.fire(self, done, cr)
-                await asyncio.sleep(self.swing())
+                await asyncio.sleep(self.swing(shot))
         except asyncio.CancelledError:
             return
         self.task = None

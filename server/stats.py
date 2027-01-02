@@ -22,6 +22,7 @@ import struct
 import combat
 import equipment
 import gems
+import spells
 
 N = 72
 PROBE = os.environ.get("OAC_TEST_STATS") == "probe"   # tests: value 100 + position, to map the UI
@@ -281,8 +282,11 @@ def values(c):
     v[2], v[3], v[4], v[5] = a[STR], a[AGI], a[STA], a[WIS]
     v[6] = talents.apply(equipment.armor(c), m, "armor")
     v[19], v[35] = attack_power(c, m)
-    lo, hi = combat.damage_range(c, m)
+    lo, hi = combat.damage_range(c, m, shot=False)
     v[7], v[8], v[9] = lo, hi, int(combat.SWING_S * 1000)
+    bow = spells.weapon_at(c, 15)
+    if bow is not None:
+        v[27:30] = [*spells.combat_range(c, m, bow, True), int(combat.SWING_S * 1000)]
     v[21], v[23], v[25] = round(hit_level(c, m)), levels(c, m, "crit_lv"), levels(c, m, "haste_lv")
     v[22], v[24], v[26] = 1 - miss_pct(c, m) / 100, crit_pct(c, m) / 100, haste_pct(c, m) / 100
     v[33] = v[22]
