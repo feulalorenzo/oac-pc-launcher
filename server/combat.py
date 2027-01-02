@@ -1,7 +1,8 @@
 """Combat (client 4.2.5), first version: automatic attack and abilities on the target.
 
 Packets (libGame 4.2.5; the 1.3 number in brackets):
-  C->S 0x138 ATTACK_START       u64 target: tapping a monster starts the automatic attack (0x200)
+  C->S 0x138 SELECT_TARGET      u64 target, 0 for none: it does not attack, Auto Attack (0x247, ability 5) does
+  C->S 0x137 ATTACK_START       u32 0: the client adds it to some touches on a monster; not followed, for the same reason
   C->S 0x247 SPELL_CAST         u32 ability, u64 target (0x243)
   S->C 0x13a..0x143 single handler 0x55534c: u64 attacker, then by kind:
        0x13a MELEE_ATTACK_START u64 target (0x202)
@@ -22,6 +23,7 @@ Packets (libGame 4.2.5; the 1.3 number in brackets):
        target (0x33afc0): u32 0, u64 guid, 3f position
 """
 import asyncio
+import math
 import os
 import random
 import struct
@@ -57,6 +59,7 @@ BOW_RANGE = 25.0    # of the weapon in position 15, for every class; as Split Sh
 RANGED_READY, RANGED_SHOOT, MELEE_HIT, RANGED_HIT = 0x13c, 0x13f, 0x13e, 0x140
 SHOT_VISUAL = 81    # the client's own number for the plain shot (0x3021b8, 0x302598)
 ARROW_SPEED = 30.0  # metres a second, as in the 1.3
+AIM_S = 0.25        # how often a hero that cannot hit yet (too far, stunned, casting) tries again
 # what the client writes (0x3047fc): "Miss", "Dodge", "Parry", "Block"; the damage left goes with a block too
 HIT_NORMAL, HIT_CRIT, HIT_BLOCK, HIT_PARRY, HIT_DODGE, HIT_MISS = 7, 5, 4, 2, 1, 0
 CORPSE_S, RESPAWN_S = 15, 20
@@ -240,6 +243,7 @@ class Combat:
         self.s = s
         self.target = 0
         self.task = None
+        self.next_swing = 0.0    # when the next automatic hit may fall, also on another target
         self.aggro = {}          # creature guid -> its attack task
         self.bosses = {}         # creature guid -> bosses.Fight
         self.last_hit = 0.0      # when a monster last hit the hero
@@ -635,6 +639,13 @@ class Combat:
             self.s.send(0x13d, struct.pack("<Q", me))       # the only way out of the ranged stance
             self.s.send(0x13a, struct.pack("<QQ", me, cr.guid))
 
+    def select(self, guid):
+        """Another target: the automatic attack on the one before ends, and none starts."""
+        if guid != self.target:
+            if self.task is not None and not self.task.done():
+                self.stop_auto()
+            self.target = guid
+
     def start_auto(self, guid):
         cr = self.creature(guid)
         if cr is None or cr.hp <= 0 or self.dead or isinstance(cr, pvp.Rival) and classfx.hidden(cr.f):
@@ -657,33 +668,49 @@ class Combat:
                 cr = self.creature(self.target)
                 if cr is None or cr.hp <= 0:
                     break
+                wait = self.next_swing - time.monotonic()
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                    continue
                 shot = self.aim(cr)
-                if shot is not None and not self.stunned and self.casting is None:
-                    rival = isinstance(cr, pvp.Rival)
-                    self.draw(cr, shot)
-                    kind = cr.f.avoid() if rival else None
-                    if kind is not None:
-                        self.s.send(RANGED_HIT if shot else MELEE_HIT, melee_hit(self.hero_guid(), cr.guid, 0, kind=kind),
-                                    quiet=True)
-                        await asyncio.sleep(self.swing(shot))
-                        continue
-                    if self.misses(cr, shot=shot):
-                        await asyncio.sleep(self.swing(shot))
-                        continue
-                    blocked = cr.f.block() if rival else 0
-                    crit = not blocked and random.random() < self.crit_chance()
-                    self.hit(cr, int(self.damage(cr, shot) * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked,
-                             shot=shot)
-                    done = 0
-                    if not shot or classfx.archer(self.hero):
-                        done = procs.MELEE_CRIT if crit else procs.MELEE_NORMAL
-                    if shot:
-                        done |= procs.RANGED_CRIT if crit else procs.RANGED_NORMAL
-                    procs.fire(self, done, cr)
-                await asyncio.sleep(self.swing(shot))
+                if shot is None or self.stunned or self.casting is not None:
+                    await asyncio.sleep(AIM_S)
+                    continue
+                self.next_swing = time.monotonic() + self.swing(shot)
+                self.draw(cr, shot)
+                if shot:
+                    self.auras.spawn(self.arrow(cr))
+                else:
+                    self.blow(cr, False)
         except asyncio.CancelledError:
             return
         self.task = None
+
+    async def arrow(self, cr):
+        """An automatic shot hits when its arrow arrives, whatever the hero does meanwhile."""
+        await asyncio.sleep(math.dist(self.hero["pos"], cr.pos) / ARROW_SPEED)
+        cr = self.creature(cr.guid)
+        if cr is not None and cr.hp > 0:
+            self.blow(cr, True)
+
+    def blow(self, cr, shot):
+        """An automatic hit falls on cr."""
+        rival = isinstance(cr, pvp.Rival)
+        kind = cr.f.avoid() if rival else None
+        if kind is not None:
+            self.s.send(RANGED_HIT if shot else MELEE_HIT, melee_hit(self.hero_guid(), cr.guid, 0, kind=kind), quiet=True)
+            return
+        if self.misses(cr, shot=shot):
+            return
+        blocked = cr.f.block() if rival else 0
+        crit = not blocked and random.random() < self.crit_chance()
+        self.hit(cr, int(self.damage(cr, shot) * (stats.CRIT_MULT if crit else 1)), crit, blocked=blocked, shot=shot)
+        done = 0
+        if not shot or classfx.archer(self.hero):
+            done = procs.MELEE_CRIT if crit else procs.MELEE_NORMAL
+        if shot:
+            done |= procs.RANGED_CRIT if crit else procs.RANGED_NORMAL
+        procs.fire(self, done, cr)
 
     def hit(self, cr, dmg, crit=False, magic=False, blocked=0, spell=None, dot=False, shot=False):
         """magic: the school of a spell (1 fire .. 6 shadow), or True for one without a school; spell: the class skill
@@ -851,8 +878,8 @@ class Combat:
         if self.dead:
             return
         if spell == skills.AUTO_ATTACK:
-            cr = self.enemy_for(talents.SPELLS.get(spell), guid)
-            if cr is not None:
+            cr = self.creature(guid) or self.creature(self.target)
+            if cr is not None and not getattr(cr, "friendly", False):
                 self.start_auto(cr.guid)
             return
         import guildspells

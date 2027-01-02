@@ -851,8 +851,8 @@ def on_select_target(s, p):
     if cr is not None and cr.friendly:
         quests.of(s).on_talk(cr, log)
         return
-    log(f"GS attack on {s.target:#x}")
-    fight(s).start_auto(s.target)
+    if fight(s).creature(s.target) is not None:
+        fight(s).select(s.target)
 
 
 def fight(s):
