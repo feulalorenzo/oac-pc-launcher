@@ -3,12 +3,14 @@
 Packets (libGame 4.2.5; 1.3 numbers in brackets):
   S->C 0x303 LOOTABLE       u64 corpse, u32 state (0x558c1c -> creature +0x70c): with 1 the client shows the gold
                             sparkles on the dead creature (visual 22, "SHINNING OBJ"), 0 = nothing to take
-  S->C 0x304 LOOT_RESPONSE  u64 corpse, u32 money, u8 n, n x (u64 item id, item data, u32 position)
-                            (0x558680: same layout as 1.3 0x301, item data as in items.data)
+  S->C 0x304 LOOT_RESPONSE  u64 corpse, u32 money, u8 n, n x (u64 item id, item data, u32 state)
+                            (0x558680: item data as in items.data, its slot is the position; n <= 21, the client's
+                            buffer). State (0x426484 -> entry +0x100): 0 free, 1 can be tapped but "Pick All" leaves it,
+                            2 or more greyed out. "Pick All" (0x42580c) sends the money, then every entry with state 0
   C->S 0x301 LOOT_ITEM      u64 corpse, u32 position (0xffffffff = money / take all) (0x303)
   S->C 0x302 LOOT_REMOVED   u64 corpse, u32 position (0xffffffff = money), u64 player (0x55895c -> loot window
                             0x4270c0): the entry is taken; the window closes by itself after the last one
-  (S->C 0x30b, u64 corpse, u32 position, only makes an entry free again: 0x558cc4 -> 0x42874c)
+  (S->C 0x30b, u64 corpse, u32 position, u32 state, changes the state of an entry: 0x558cc4 -> 0x42874c)
 In a group (group.py has the rules):
   S->C 0x309 DICE           u64 corpse, u32 position, u64 item id, item data (0x55be68, DlgLootDice)
   C->S 0x30a DICE_ANSWER    u64 corpse, u32 item data's slot (= position), u8 1 wants it / 0 no
@@ -42,7 +44,7 @@ ALL = 0xffffffff
 MONEY = 59           # hero field with the copper (top bar of the menu: verified in game)
 CORPSE_LOOT_S = 60  # a corpse with loot stays this long
 DICE_S = 60.0       # the client's dice window answers "no" by itself after 60 s (0x42bb98)
-TOGETHER, WINDOW_MOST = 15.0, 60      # m; items in one window
+TOGETHER, WINDOW_MOST = 15.0, 21      # m; items in one window (more would overflow the client's buffer)
 ASSIGN_S = 60.0     # leader allotment: then "Leader allotment timed out." and the dice
 
 ITEMS = items.ITEMS
@@ -406,7 +408,7 @@ class Loot:
         for k, (lt, i) in enumerate(places):
             it = lt["items"][i]
             fake = {"id": 0x8000 + k, "entry": it["entry"], "count": it["count"], "slot": k}
-            d += struct.pack("<Q", items.guid(fake)) + items.data(fake) + struct.pack("<I", k)
+            d += struct.pack("<Q", items.guid(fake)) + items.data(fake) + struct.pack("<I", bool(it.get("leader")))
         return d
 
     def open(self, corpse):

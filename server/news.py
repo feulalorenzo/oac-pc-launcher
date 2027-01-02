@@ -24,6 +24,7 @@ UPDATES = [
         "The automatic attack uses the weapon for the distance: the one in hand up to 4 metres, the bow or crossbow up to 25.",
         "Selecting an enemy no longer attacks it: start with Auto Attack or an attack skill. Clearing the target stops the attack.",
         "Arrows, bolts and spells that fly take effect when they reach the enemy.",
+        "Pick All takes everything in the window, also from the other corpses around.",
         "These notes: what is new, every time you start the game.",
     ]),
     ("December 30, 2026 - game version 0.4.7", [
